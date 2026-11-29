@@ -286,8 +286,13 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// Local discovery: append on-disk git repos not already configured (or
 	// already queued by a source above). Matched by path, then URL, so a repo
 	// pulled in by a source isn't added a second time from disk.
+	//
+	// The directory that a repo of a source is to be cloned into may hold a
+	// clone of another repo. It is found here, and is not free.
+	var foreignDirs map[string]bool
 	if autoDisc {
-		local, err := discoverLocalProjects(filepath.Dir(configPath), projectDir, existing, result.Added, configured, ofSource, isGone)
+		var local []Project
+		local, foreignDirs, err = discoverLocalProjects(filepath.Dir(configPath), projectDir, existing, result.Added, configured, ofSource, isGone)
 		if err != nil {
 			return nil, fmt.Errorf("discovering local repositories in %s: %w", filepath.Dir(configPath), err)
 		}
@@ -318,6 +323,10 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// be cloned into one directory. What is discovered on disk stays where it
 	// is.
 	//
+	// The same goes for a repo of a source whose directory holds a clone of
+	// another repo: that repo would never be cloned, and the clone would be
+	// taken for it.
+	//
 	// The directory it is moved to must be free as well: not the one of a
 	// project there already is, of another added project, or of a clone that
 	// is discovered on disk in this run.
@@ -333,7 +342,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		addedDirs[dirOf(p.Path, p.Name)] = true
 	}
 	occupied := func(dir string) bool {
-		if addedDirs[dir] {
+		if addedDirs[dir] || foreignDirs[dir] {
 			return true
 		}
 		key, ok := projectDirs[dir]
@@ -346,7 +355,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			name = uniqueProjectName(base, taken)
 		}
 
-		if i < fromSources && addedDirs[dirOf(result.Added[i].Path, name)] {
+		if dir := dirOf(result.Added[i].Path, name); i < fromSources && (addedDirs[dir] || foreignDirs[dir]) {
 			parent := path.Dir(filepath.ToSlash(result.Added[i].Path))
 
 			// The names that are passed over are only taken while looking
@@ -367,7 +376,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		addedDirs[dirOf(result.Added[i].Path, name)] = true
 	}
 
-	result.Kept = keptProjects(existing, result.Added, result.Removed, result.Stale)
+	result.Kept = keptProjects(existing, result.Added, result.Removed, result.Stale, result.Unconfirmed)
 
 	if len(result.Added) == 0 && len(result.Removed) == 0 {
 		return result, nil
@@ -663,6 +672,25 @@ func parseGitURL(rawURL string) (host, repo string, ok bool) {
 	return strings.ToLower(host), strings.ToLower(repo), true
 }
 
+// sameRepository reports whether two git URLs are of one repository: the same
+// owner and name. The host is not compared: a clone that is made through an ssh
+// host alias (git@work:acme/api.git) is a clone of the repository that a source
+// lists as git@github.com:acme/api.git. A repo without a remote is no clone of
+// anything.
+func sameRepository(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+
+	_, repoA, okA := parseGitURL(a)
+	_, repoB, okB := parseGitURL(b)
+	if okA && okB {
+		return repoA == repoB
+	}
+
+	return strings.TrimSpace(a) == strings.TrimSpace(b)
+}
+
 // urlOwnedBy reports whether a git URL is a repository of owner on one of
 // hosts: the host has to match, and owner has to be the first segment of the
 // repository path. Source "bar" matches neither a URL owned by "foobar" nor a
@@ -687,9 +715,9 @@ func uniqueProjectName(base string, taken map[string]bool) string {
 	}
 }
 
-func keptProjects(existing, added, removed, stale []Project) []Project {
+func keptProjects(existing, added, removed, stale, unconfirmed []Project) []Project {
 	excluded := map[string]bool{}
-	for _, set := range [][]Project{added, removed, stale} {
+	for _, set := range [][]Project{added, removed, stale, unconfirmed} {
 		for _, p := range set {
 			excluded[projectKey(p)] = true
 		}
@@ -718,10 +746,15 @@ func keptProjects(existing, added, removed, stale []Project) []Project {
 // ofSource reports whether a URL is of a repo of a source (its host and owner),
 // and gone whether such a repo no longer exists upstream. The clone of a repo
 // that is gone is left alone.
-func discoverLocalProjects(dir, projectDir string, existing, alreadyAdded, configured []Project, ofSource func(url string) bool, gone func(url string) (bool, error)) ([]Project, error) {
+//
+// A repo that is queued by a source is not cloned yet, or cloned into its
+// directory. When that directory holds a clone of another repo, it is returned
+// in foreign: the directory is taken, whether or not the clone in it becomes a
+// project.
+func discoverLocalProjects(dir, projectDir string, existing, alreadyAdded, configured []Project, ofSource func(url string) bool, gone func(url string) (bool, error)) (local []Project, foreign map[string]bool, err error) {
 	found, err := discoverLocal(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// A repo is known by its directory. It's also known by its URL if it is a
@@ -731,10 +764,12 @@ func discoverLocalProjects(dir, projectDir string, existing, alreadyAdded, confi
 	// directory, is a project of its own, as it is for `mani init`.
 	knownDir := map[string]bool{}
 	knownURL := map[string]bool{}
+	queuedDir := map[string]string{} // the URL of the repo that is queued for a directory
+	foreign = map[string]bool{}
 	for _, p := range existing {
 		absPath, err := core.GetAbsolutePath(projectDir, p.Path, p.Name)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		knownDir[filepath.Clean(absPath)] = true
 		if p.URL != "" && ofSource != nil && ofSource(p.URL) {
@@ -750,19 +785,25 @@ func discoverLocalProjects(dir, projectDir string, existing, alreadyAdded, confi
 	for _, p := range alreadyAdded {
 		absPath, err := core.GetAbsolutePath(projectDir, p.Path, p.Name)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		knownDir[filepath.Clean(absPath)] = true
+		queuedDir[filepath.Clean(absPath)] = p.URL
 		if p.URL != "" {
 			knownURL[urlKey(p.URL)] = true
 		}
 	}
 
-	var local []Project
 	for _, p := range found {
 		absPath := filepath.Join(dir, p.Path)
 		if knownDir[filepath.Clean(absPath)] {
 			continue
+		}
+		if queued, ok := queuedDir[filepath.Clean(absPath)]; ok {
+			// The repo of the source, cloned already
+			if sameRepository(p.URL, queued) {
+				continue
+			}
+			foreign[filepath.Clean(absPath)] = true
 		}
 		if p.URL != "" && knownURL[urlKey(p.URL)] {
 			continue
@@ -770,7 +811,7 @@ func discoverLocalProjects(dir, projectDir string, existing, alreadyAdded, confi
 		if p.URL != "" && gone != nil {
 			isGone, err := gone(p.URL)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if isGone {
 				continue
@@ -789,7 +830,7 @@ func discoverLocalProjects(dir, projectDir string, existing, alreadyAdded, confi
 		p.WorktreeList = nil
 		local = append(local, p)
 	}
-	return local, nil
+	return local, foreign, nil
 }
 
 // projectDirOf returns the directory that the project paths in a config are

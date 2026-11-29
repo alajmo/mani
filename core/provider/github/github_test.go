@@ -304,3 +304,21 @@ func TestListAll_OrganizationListingIsPartial(t *testing.T) {
 		t.Fatalf("repos = %d, partial = %t; want 1 repo of a partial listing", len(repos), partial)
 	}
 }
+
+func TestGhEnv(t *testing.T) {
+	// With these two `gh` colours its JSON also when it writes to a pipe.
+	// Everything else is passed on: the token, the host, PATH.
+	got := ghEnv([]string{
+		"PATH=/usr/bin",
+		"CLICOLOR_FORCE=1",
+		"GH_TOKEN=secret",
+		"GH_FORCE_TTY=100",
+		"GH_HOST=github.example.com",
+		"CLICOLOR=1",
+		"NO_COLOR=",
+	})
+	want := []string{"PATH=/usr/bin", "GH_TOKEN=secret", "GH_HOST=github.example.com", "CLICOLOR=1", "NO_COLOR="}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ghEnv = %q\nwant    %q", got, want)
+	}
+}

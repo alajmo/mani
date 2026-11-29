@@ -1,6 +1,7 @@
 package dao
 
 import (
+	"reflect"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -161,5 +162,44 @@ func TestReconcileDiscovered_SecondCloneOfTheRootRemote(t *testing.T) {
 	// With a source, a clone of one of its repos is that repo
 	if g := names(reconcileDiscovered(collected, discovered, true)); !equalStrings(g, []string{"other"}) {
 		t.Fatalf("names = %v, want [other]", g)
+	}
+}
+
+func TestReconcileDiscovered_SourcePathHoldsAnotherRepo(t *testing.T) {
+	// `mani init --source … --auto-discovery`: the path of a repo of the source
+	// holds a clone of another repo. The repo of the source moves out of its
+	// way, to a path that nothing else has.
+	collected := []Project{
+		{Name: "alpha", Path: "acme/alpha", URL: "git@github.com:acme/alpha.git"},
+		{Name: "beta", Path: "acme/beta", URL: "git@github.com:acme/beta.git"},
+		{Name: "gamma", Path: "acme/gamma", URL: "git@github.com:acme/gamma.git"},
+	}
+	discovered := []Project{
+		{Name: "alpha", Path: "acme/alpha", URL: "git@github.com:me/alpha.git"}, // a fork
+		{Name: "alpha-2", Path: "acme/alpha-2", URL: "git@gitlab.com:x/y.git"},  // where alpha would move to
+		{Name: "beta", Path: "acme/beta", URL: "git@work:acme/beta.git"},        // the repo itself
+		{Name: "gamma", Path: "acme/gamma"},                                     // no remote
+	}
+
+	got := map[string]string{}
+	for _, p := range reconcileDiscovered(collected, discovered, true) {
+		got[p.Name] = p.URL + " in " + p.Path
+	}
+	for _, p := range collected {
+		if _, ok := got[p.Name]; ok {
+			t.Fatalf("the name %s is used twice", p.Name)
+		}
+		got[p.Name] = p.URL + " in " + p.Path
+	}
+	want := map[string]string{
+		"alpha":   "git@github.com:me/alpha.git in acme/alpha",
+		"alpha-2": "git@gitlab.com:x/y.git in acme/alpha-2",
+		"alpha-3": "git@github.com:acme/alpha.git in acme/alpha-3",
+		"beta":    "git@github.com:acme/beta.git in acme/beta",
+		"gamma":   " in acme/gamma",
+		"gamma-2": "git@github.com:acme/gamma.git in acme/gamma-2",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("projects = %v\nwant       %v", got, want)
 	}
 }

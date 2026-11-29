@@ -95,6 +95,13 @@ second line" --color=false
 			TestCmd:    "mani project add git@github.com:org/new-repo.git --tags 'backend,?wip' --color=false",
 			WantErr:    true,
 		},
+
+		{
+			TestName:   "Error when adding a project with an empty name",
+			InputFiles: []string{"mani-project-add/mani.yaml"},
+			TestCmd:    "mani project add '' --url git@github.com:org/new-repo.git --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

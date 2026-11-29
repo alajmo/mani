@@ -628,3 +628,16 @@ func TestEdit_DuplicateKeyOutsideProjects(t *testing.T) {
 	check("add", AddProject(path, Project{Name: "b", Path: "b", URL: "y"}))
 	check("remove", RemoveProject(path, "a"))
 }
+
+func TestAddProject_NameIsRequired(t *testing.T) {
+	input := "projects:\n  a:\n    url: x\n"
+	path := writeConfig(t, input)
+	for _, name := range []string{"", " ", "\t"} {
+		if err := AddProject(path, Project{Name: name, Path: name, URL: "y"}); err == nil || !strings.Contains(err.Error(), "name is required") {
+			t.Fatalf("name %q: err = %v; expected the name to be required", name, err)
+		}
+		if got := readConfig(t, path); got != input {
+			t.Fatalf("name %q: the config was modified: %q", name, got)
+		}
+	}
+}

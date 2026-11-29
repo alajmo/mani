@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -58,6 +59,11 @@ when the URLs differ. A repository on disk is a project by its directory: a
 second clone of a remote, in another directory, is added as a project of its
 own. The clone of a repository that is gone upstream is not added again.
 
+A directory can only hold one repository. When two sources have a repository
+of the same name, or the directory of a repository of a source holds a clone of
+another repository, the repository of the source is added under another name
+(name-2), in a directory of that name.
+
 The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI
 to be installed and authenticated:
@@ -81,6 +87,10 @@ to be installed and authenticated:
 
 		Run: func(cmd *cobra.Command, args []string) {
 			core.CheckIfError(*configErr)
+
+			if force && !prune {
+				core.CheckIfError(fmt.Errorf("--force requires --prune"))
+			}
 
 			// Only override the config's auto_discovery field when the user
 			// actually passed --auto-discovery.
@@ -161,15 +171,16 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 		prefix = "[dry-run] "
 	}
 
-	changed := len(res.Added) > 0 || len(res.Removed) > 0
+	// The config is only written when projects are added or removed
+	name := filepath.Base(res.ConfigPath)
 	switch {
-	case !changed && len(res.Stale) == 0 && len(res.Unconfirmed) == 0:
-		fmt.Printf("%smani.yaml is up to date.\n", prefix)
-	case !changed && (pruned == pruneDeclined || pruned == pruneNoTerminal):
-		// Nothing is removed, and there was nothing to add
-		fmt.Printf("%smani.yaml is unchanged.\n", prefix)
-	default:
+	case len(res.Added) > 0 || len(res.Removed) > 0:
 		fmt.Printf("%sRefreshed %s\n", prefix, res.ConfigPath)
+	case len(res.Stale) == 0 && len(res.Unconfirmed) == 0:
+		fmt.Printf("%s%s is up to date.\n", prefix, name)
+	default:
+		// There was nothing to add, and what is gone upstream is kept
+		fmt.Printf("%s%s is unchanged.\n", prefix, name)
 	}
 
 	if len(res.Added) > 0 {

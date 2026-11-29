@@ -188,6 +188,11 @@ Supported providers:
   - gitea-org/<name>, forgejo-org/<name>, codeberg-org/<name>        (requires 'tea')
   - gitea-user/<name>, forgejo-user/<name>, codeberg-user/<name>    (requires 'tea')
 
+With --source, the repositories that are cloned locally already are not added,
+unless --auto-discovery is given. 'mani refresh' adds them later, as it does
+for every repository that is cloned by hand: set 'auto_discovery: false' in
+mani.yaml to keep them out.
+
 The provider's CLI must be installed and authenticated before use.
 The auto-detect form (github/, gitea/, …) probes the org endpoint first
 and falls back to the user endpoint; explicit -org/-user forms skip the
@@ -202,7 +207,7 @@ probe and go directly to the right endpoint.
 include archived repositories (default: exclude)
 .TP
 \fB--auto-discovery[=true]\fR
-automatically discover and add Git repositories to mani.yaml
+discover local Git repositories and add them to mani.yaml (off with --source, unless given)
 .TP
 \fB--fork[=true]\fR
 include forked repositories
@@ -268,6 +273,11 @@ of a source that belongs in the directory of a project is that project, also
 when the URLs differ. A repository on disk is a project by its directory: a
 second clone of a remote, in another directory, is added as a project of its
 own. The clone of a repository that is gone upstream is not added again.
+
+A directory can only hold one repository. When two sources have a repository
+of the same name, or the directory of a repository of a source holds a clone of
+another repository, the repository of the source is added under another name
+(name-2), in a directory of that name.
 
 The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI
@@ -382,7 +392,7 @@ project description
 project name (defaults to the repo name derived from a URL argument)
 .TP
 \fB--path=""\fR
-local directory path relative to mani.yaml (defaults to the project name)
+local directory path, relative to project_dir (defaults to the project name)
 .TP
 \fB--tags=""\fR
 comma-separated tags

@@ -34,6 +34,15 @@ func TestInit(t *testing.T) {
 			TestCmd:    "mani init --color=false",
 			WantErr:    true,
 		},
+
+		{
+			// The flags that say what is fetched from a source do nothing
+			// without one
+			TestName:   "Throw error when a source flag is given without a source",
+			InputFiles: []string{},
+			TestCmd:    "mani init --limit 50 --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

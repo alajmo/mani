@@ -93,7 +93,7 @@ The project is appended to the 'projects:' mapping and cloned on the next
 	}
 
 	cmd.Flags().StringVar(&name, "name", "", "project name (defaults to the repo name derived from a URL argument)")
-	cmd.Flags().StringVar(&path, "path", "", "local directory path relative to mani.yaml (defaults to the project name)")
+	cmd.Flags().StringVar(&path, "path", "", "local directory path, relative to project_dir (defaults to the project name)")
 	cmd.Flags().StringVar(&url, "url", "", "git repository URL (cloned on next sync)")
 	cmd.Flags().StringVar(&desc, "desc", "", "project description")
 	cmd.Flags().StringVar(&tags, "tags", "", "comma-separated tags")

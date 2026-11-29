@@ -21,6 +21,10 @@ import (
 // the current directory. It errors if a project with the same key already
 // exists, and never writes a file that yaml.v3 cannot parse.
 func AddProject(configPath string, p Project) error {
+	if strings.TrimSpace(p.Name) == "" {
+		return errors.New("a project name is required")
+	}
+
 	for _, tag := range p.Tags {
 		if err := validateTag(tag); err != nil {
 			return err

@@ -1,0 +1,8 @@
+Index: 12
+Name: Error when force is given without prune
+WantErr: true
+Cmd:
+mani refresh --force --color=false
+
+---
+error: --force requires --prune

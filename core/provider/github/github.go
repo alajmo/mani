@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -56,6 +57,7 @@ type Runner func(ctx context.Context, args ...string) ([]byte, error)
 // DefaultRunner invokes the real `gh` binary.
 func DefaultRunner(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd.Env = ghEnv(os.Environ())
 	out, err := cmd.Output()
 	if err != nil {
 		var exitErr *exec.ExitError
@@ -65,6 +67,22 @@ func DefaultRunner(ctx context.Context, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("gh %s: %w", strings.Join(args, " "), err)
 	}
 	return out, nil
+}
+
+// ghEnv returns the environment that `gh` is run in: the given one, without
+// the variables that make `gh` write to a pipe as it does to a terminal. With
+// those it colours the JSON that is read from it here, which then can't be
+// decoded.
+func ghEnv(environ []string) []string {
+	env := make([]string, 0, len(environ))
+	for _, entry := range environ {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.EqualFold(name, "CLICOLOR_FORCE") || strings.EqualFold(name, "GH_FORCE_TTY") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	return env
 }
 
 // CheckGhAvailable returns nil if `gh` is on PATH, else a friendly error.

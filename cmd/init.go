@@ -34,6 +34,11 @@ Supported providers:
   - gitea-org/<name>, forgejo-org/<name>, codeberg-org/<name>        (requires 'tea')
   - gitea-user/<name>, forgejo-user/<name>, codeberg-user/<name>    (requires 'tea')
 
+With --source, the repositories that are cloned locally already are not added,
+unless --auto-discovery is given. 'mani refresh' adds them later, as it does
+for every repository that is cloned by hand: set 'auto_discovery: false' in
+mani.yaml to keep them out.
+
 The provider's CLI must be installed and authenticated before use.
 The auto-detect form (github/, gitea/, …) probes the org endpoint first
 and falls back to the user endpoint; explicit -org/-user forms skip the
@@ -65,8 +70,13 @@ probe and go directly to the right endpoint.`,
 
 		Args: cobra.MaximumNArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
-			if initFlags.SourcePath != "" && initFlags.Source == "" {
-				core.CheckIfError(fmt.Errorf("--source-path requires --source"))
+			// The flags that say what is fetched from a source
+			if initFlags.Source == "" {
+				for _, flag := range []string{"source-path", "limit", "archived", "fork", "no-tags", "no-topic-tags"} {
+					if cmd.Flags().Changed(flag) {
+						core.CheckIfError(fmt.Errorf("--%s requires --source", flag))
+					}
+				}
 			}
 
 			initFlags.AutoDiscoverySet = cmd.Flags().Changed("auto-discovery")
@@ -84,7 +94,7 @@ probe and go directly to the right endpoint.`,
 		DisableAutoGenTag: true,
 	}
 
-	cmd.Flags().BoolVar(&initFlags.AutoDiscovery, "auto-discovery", true, "automatically discover and add Git repositories to mani.yaml")
+	cmd.Flags().BoolVar(&initFlags.AutoDiscovery, "auto-discovery", true, "discover local Git repositories and add them to mani.yaml (off with --source, unless given)")
 	cmd.Flags().BoolVarP(&initFlags.SyncGitignore, "sync-gitignore", "g", true, "synchronize .gitignore file")
 
 	cmd.Flags().StringVar(&initFlags.Source, "source", "", "remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)")

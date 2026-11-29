@@ -1,0 +1,15 @@
+Index: 11
+Name: A repo of a source whose directory holds a clone of another repo gets its own directory
+WantErr: false
+Cmd:
+(mkdir -p beta && cd beta && git init -b main && git remote add origin https://github.com/me/beta && touch empty);
+mani refresh --color=false
+
+
+---
+Initialized empty Git repository in /home/test/test/tmp/golden/refresh/golden-11/beta/.git/
+Refreshed /home/test/test/tmp/golden/refresh/golden-11/mani.yaml
+
+Added (2):
+  + beta-2
+  + beta

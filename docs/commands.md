@@ -153,6 +153,11 @@ Supported providers:
   - gitea-org/&lt;name&gt;, forgejo-org/&lt;name&gt;, codeberg-org/&lt;name&gt;        (requires 'tea')
   - gitea-user/&lt;name&gt;, forgejo-user/&lt;name&gt;, codeberg-user/&lt;name&gt;    (requires 'tea')
 
+With --source, the repositories that are cloned locally already are not added,
+unless --auto-discovery is given. 'mani refresh' adds them later, as it does
+for every repository that is cloned by hand: set 'auto_discovery: false' in
+mani.yaml to keep them out.
+
 The provider's CLI must be installed and authenticated before use.
 The auto-detect form (github/, gitea/, …) probes the org endpoint first
 and falls back to the user endpoint; explicit -org/-user forms skip the
@@ -194,7 +199,7 @@ init [flags]
 
 ```
       --archived             include archived repositories (default: exclude)
-      --auto-discovery       automatically discover and add Git repositories to mani.yaml (default true)
+      --auto-discovery       discover local Git repositories and add them to mani.yaml (off with --source, unless given) (default true)
       --fork                 include forked repositories (default true)
   -h, --help                 help for init
       --limit int            maximum number of repositories to fetch from the remote source (default 1000)
@@ -251,6 +256,11 @@ of a source that belongs in the directory of a project is that project, also
 when the URLs differ. A repository on disk is a project by its directory: a
 second clone of a remote, in another directory, is added as a project of its
 own. The clone of a repository that is gone upstream is not added again.
+
+A directory can only hold one repository. When two sources have a repository
+of the same name, or the directory of a repository of a source holds a clone of
+another repository, the repository of the source is added under another name
+(name-2), in a directory of that name.
 
 The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI
@@ -497,7 +507,7 @@ project add <name|url> [flags]
       --desc string   project description
   -h, --help          help for add
       --name string   project name (defaults to the repo name derived from a URL argument)
-      --path string   local directory path relative to mani.yaml (defaults to the project name)
+      --path string   local directory path, relative to project_dir (defaults to the project name)
       --tags string   comma-separated tags
       --url string    git repository URL (cloned on next sync)
 ```

@@ -116,6 +116,27 @@ func TestRefresh(t *testing.T) {
 			TestCmd:    "mani refresh --prune --color=false",
 			WantErr:    false,
 		},
+
+		{
+			// The source has a repo beta, which belongs in the directory
+			// beta. That directory holds a clone of another repo: it is a
+			// project of its own, and the repo of the source gets a directory
+			// that is free.
+			TestName:   "A repo of a source whose directory holds a clone of another repo gets its own directory",
+			InputFiles: []string{"mani-refresh-add/mani.yaml"},
+			TestCmd: `
+			(mkdir -p beta && cd beta && git init -b main && git remote add origin https://github.com/me/beta && touch empty);
+			mani refresh --color=false
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "Error when force is given without prune",
+			InputFiles: []string{"mani-refresh-add/mani.yaml"},
+			TestCmd:    "mani refresh --force --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

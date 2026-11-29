@@ -763,24 +763,61 @@ func RenameDuplicates(projects []Project) {
 // Without it, a repo with the URL of a collected project is kept: two local
 // clones of one remote are two distinct projects, as for plain `mani init`.
 // So are duplicate URLs *within* the discovered set, in both cases.
+//
+// The path of a repo of a source may hold a clone of another repo. That path is
+// taken: the repo of the source would never be cloned, and the clone would be
+// taken for it. The repo of the source is given another name and a path of that
+// name, in collected, as `mani refresh` does.
 func reconcileDiscovered(collected, discovered []Project, fromSource bool) []Project {
 	urls := make(map[string]bool)
-	paths := make(map[string]bool)
+	paths := make(map[string]int)
 	names := make(map[string]bool)
-	for _, p := range collected {
+	for i, p := range collected {
 		if p.URL != "" && fromSource {
 			urls[urlKey(p.URL)] = true
 		}
-		paths[filepath.Clean(p.Path)] = true
+		paths[filepath.Clean(p.Path)] = i
 		names[p.Name] = true
+	}
+	onDisk := make(map[string]bool, len(discovered))
+	for _, p := range discovered {
+		onDisk[filepath.Clean(p.Path)] = true
 	}
 
 	var out []Project
 	for _, p := range discovered {
-		if p.URL != "" && urls[urlKey(p.URL)] {
-			continue
+		if i, ok := paths[filepath.Clean(p.Path)]; ok {
+			// The collected project itself, on disk. A project without a
+			// URL is not a repo of a source.
+			if !fromSource || collected[i].URL == "" || sameRepository(p.URL, collected[i].URL) {
+				continue
+			}
+
+			// Another repo: move the repo of the source out of its way
+			base, parent := collected[i].Name, filepath.Dir(filepath.Clean(collected[i].Path))
+			delete(names, base)
+			delete(paths, filepath.Clean(collected[i].Path))
+
+			var passed []string
+			name := base
+			for {
+				_, taken := paths[filepath.Join(parent, name)]
+				if !names[name] && !taken && !onDisk[filepath.Join(parent, name)] {
+					break
+				}
+				names[name] = true
+				passed = append(passed, name)
+				name = uniqueProjectName(base, names)
+			}
+			for _, n := range passed {
+				delete(names, n)
+			}
+			collected[i].Name = name
+			collected[i].Path = filepath.ToSlash(filepath.Join(parent, name))
+			names[name] = true
+			paths[filepath.Join(parent, name)] = i
 		}
-		if paths[filepath.Clean(p.Path)] {
+		if p.URL != "" && urls[urlKey(p.URL)] {
 			continue
 		}
 		if names[p.Name] {

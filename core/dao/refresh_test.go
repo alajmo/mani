@@ -1738,3 +1738,104 @@ projects:
 		t.Fatalf("after a prune: added = %v\nwant    %v", got, want)
 	}
 }
+
+func TestRefresh_SourceRepoWhoseDirectoryHoldsAnotherRepo(t *testing.T) {
+	// The directory that a repo of the source is to be cloned into holds a
+	// clone of something else. That clone is not the repo of the source: the
+	// repo gets a directory of its own, and the clone is a project as any
+	// other clone on disk.
+	input := "sources:\n  - source: github/acme\nprojects:\n"
+	fetch := fixedFetch([]Project{
+		{Name: "alpha", Path: "alpha", URL: "git@github.com:acme/alpha.git"},
+		{Name: "beta", Path: "beta", URL: "git@github.com:acme/beta.git"},
+		{Name: "gamma", Path: "gamma", URL: "git@github.com:acme/gamma.git"},
+		{Name: "delta", Path: "delta", URL: "git@github.com:acme/delta.git"},
+		{Name: "omega", Path: "omega", URL: "git@github.com:acme/omega.git"},
+	})
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "alpha", Path: "alpha", URL: "git@github.com:me/alpha.git"},   // a fork
+			{Name: "beta", Path: "beta"},                                         // no remote
+			{Name: "gamma", Path: "gamma", URL: "git@work:acme/gamma.git"},       // the repo, cloned through an ssh host alias
+			{Name: "delta", Path: "delta", URL: "https://github.com/acme/delta"}, // the repo, cloned over https
+			{Name: "omega", Path: "omega", URL: "git@github.com:acme/delta.git"}, // another repo of the source
+		}, nil
+	})
+
+	added := func(res *RefreshResult) map[string]string {
+		got := map[string]string{}
+		for _, p := range res.Added {
+			got[p.Name] = p.URL + " in " + p.Path
+		}
+		return got
+	}
+	want := map[string]string{
+		"alpha-2": "git@github.com:acme/alpha.git in alpha-2",
+		"alpha":   "git@github.com:me/alpha.git in alpha",
+		"beta-2":  "git@github.com:acme/beta.git in beta-2",
+		"beta":    " in beta",
+		"gamma":   "git@github.com:acme/gamma.git in gamma",
+		"delta":   "git@github.com:acme/delta.git in delta",
+		// The clone in omega is delta, which is a project already. It is
+		// not added again, and omega is not cloned into its directory.
+		"omega-2": "git@github.com:acme/omega.git in omega-2",
+	}
+
+	// A dry run reports what the run does
+	path := writeConfig(t, input)
+	res, err := refreshMani(path, false, true, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := added(res); !reflect.DeepEqual(got, want) {
+		t.Fatalf("dry run: added = %v\nwant           %v", got, want)
+	}
+
+	res, err = refreshMani(path, false, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := added(res); !reflect.DeepEqual(got, want) {
+		t.Fatalf("added = %v\nwant    %v", got, want)
+	}
+
+	// The next refresh has nothing to do, with or without prune
+	before := readConfig(t, path)
+	for _, prune := range []bool{false, true} {
+		res, err = refreshMani(path, prune, false, fetch, nil, nil, func([]Project) bool {
+			t.Fatal("nothing is gone")
+			return false
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Added) != 0 || len(res.Removed) != 0 || len(res.Stale) != 0 || len(res.Unconfirmed) != 0 {
+			t.Fatalf("second run (prune %v): %+v; expected nothing to do", prune, res)
+		}
+	}
+	if got := readConfig(t, path); got != before {
+		t.Fatalf("the second run changed the config:\n%s", got)
+	}
+}
+
+func TestSameRepository(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"git@github.com:acme/api.git", "git@github.com:acme/api.git", true},
+		{"git@github.com:acme/api.git", "https://github.com/Acme/API", true},
+		{"git@work:acme/api.git", "git@github.com:acme/api.git", true}, // an ssh host alias
+		{"git@github.com:me/api.git", "git@github.com:acme/api.git", false},
+		{"git@github.com:acme/api-2.git", "git@github.com:acme/api.git", false},
+		{"", "git@github.com:acme/api.git", false},
+		{"", "", false},
+		{"/srv/git/api", "/srv/git/api", true},
+		{"/srv/git/api", "git@github.com:acme/api.git", false},
+	}
+	for _, c := range cases {
+		if got := sameRepository(c.a, c.b); got != c.want {
+			t.Errorf("sameRepository(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
