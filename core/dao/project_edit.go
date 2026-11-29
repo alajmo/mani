@@ -1,6 +1,7 @@
 package dao
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -20,6 +21,12 @@ import (
 // the current directory. It errors if a project with the same key already
 // exists, and never writes a file that yaml.v3 cannot parse.
 func AddProject(configPath string, p Project) error {
+	for _, tag := range p.Tags {
+		if err := validateTag(tag); err != nil {
+			return err
+		}
+	}
+
 	configPath, raw, err := readConfigForEdit(configPath)
 	if err != nil {
 		return err
@@ -46,6 +53,24 @@ func AddProject(configPath string, p Project) error {
 	}
 
 	return writeValidatedConfig(configPath, raw, ydoc.Bytes(), []string{p.Name}, nil)
+}
+
+// validateTag checks that a tag can be written to the list of tags of a
+// project (`tags: [a, b]`), and is read back as that tag.
+func validateTag(tag string) error {
+	// `?` starts a mapping key there: [?wip] is a list with a mapping in it,
+	// which is valid YAML, and not a list of tags
+	if strings.HasPrefix(tag, "?") {
+		return &core.TagInvalid{Name: tag, Reason: "a tag can't start with `?`"}
+	}
+
+	var tags []any
+	written := "[" + yamlQuoteFlow(tag) + "]"
+	if err := yaml.Unmarshal([]byte(written), &tags); err != nil || len(tags) != 1 || tags[0] != tag {
+		return &core.TagInvalid{Name: tag, Reason: "it can't be written as `tags: " + written + "`, which is not that tag in YAML. Add the tag to the config by hand, in quotes"}
+	}
+
+	return nil
 }
 
 // RemoveProject deletes the project named name from configPath's `projects:`
@@ -203,6 +228,26 @@ func writeValidatedConfig(configPath string, before, edited []byte, added, remov
 // reads them, that after is before with the added projects added and the
 // removed projects removed, and that nothing else has changed.
 func verifyProjectEdit(before, after []byte, added, removed []string) error {
+	err := verifyEdit(before, after, added, removed)
+	if err == nil {
+		return nil
+	}
+
+	// What is appended to a config without a final newline starts on a new
+	// line. When the config ends in a block scalar that newline becomes part
+	// of its value, which is the one change the edit can't avoid: the edit is
+	// what it should be for the same config with a final newline.
+	if len(before) > 0 && before[len(before)-1] != '\n' {
+		terminated := append(bytes.Clone(before), '\n')
+		if verifyEdit(terminated, after, added, removed) == nil {
+			return errors.New("the config ends in a multi-line value without a newline at the end of the file, and the edit would change that value. Add a newline at the end of the file, and run again")
+		}
+	}
+
+	return err
+}
+
+func verifyEdit(before, after []byte, added, removed []string) error {
 	old, err := decodeConfig(before)
 	if err != nil {
 		return fmt.Errorf("config is not valid YAML, aborting: %w", err)

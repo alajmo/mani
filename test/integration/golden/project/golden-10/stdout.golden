@@ -1,0 +1,8 @@
+Index: 10
+Name: Error when adding a project with a tag that starts with ?
+WantErr: true
+Cmd:
+mani project add git@github.com:org/new-repo.git --tags 'backend,?wip' --color=false
+
+---
+error: invalid tag `?wip`: a tag can't start with `?`

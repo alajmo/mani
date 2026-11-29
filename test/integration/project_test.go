@@ -87,6 +87,14 @@ second line" --color=false
 			TestCmd:    "mani project rm shared-lib --force --color=false",
 			WantErr:    true,
 		},
+
+		{
+			// `tags: [?wip]` is valid YAML, and not a list of tags
+			TestName:   "Error when adding a project with a tag that starts with ?",
+			InputFiles: []string{"mani-project-add/mani.yaml"},
+			TestCmd:    "mani project add git@github.com:org/new-repo.git --tags 'backend,?wip' --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

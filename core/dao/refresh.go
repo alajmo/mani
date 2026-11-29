@@ -317,26 +317,54 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// another name, and is moved to a directory of that name: two repos can't
 	// be cloned into one directory. What is discovered on disk stays where it
 	// is.
+	//
+	// The directory it is moved to must be free as well: not the one of a
+	// project there already is, of another added project, or of a clone that
+	// is discovered on disk in this run.
+	dirOf := func(projectPath, name string) string {
+		abs, err := core.GetAbsolutePath(projectDir, projectPath, name)
+		if err != nil {
+			return ""
+		}
+		return filepath.Clean(abs)
+	}
 	addedDirs := map[string]bool{}
+	for _, p := range result.Added[fromSources:] {
+		addedDirs[dirOf(p.Path, p.Name)] = true
+	}
+	occupied := func(dir string) bool {
+		if addedDirs[dir] {
+			return true
+		}
+		key, ok := projectDirs[dir]
+		return ok && !removedKey[key]
+	}
 	for i := range result.Added {
-		name := result.Added[i].Name
+		base := result.Added[i].Name
+		name := base
 		if taken[name] {
-			name = uniqueProjectName(name, taken)
-			result.Added[i].Name = name
+			name = uniqueProjectName(base, taken)
 		}
-		taken[name] = true
 
-		dir := func() string {
-			abs, err := core.GetAbsolutePath(projectDir, result.Added[i].Path, name)
-			if err != nil {
-				return ""
+		if i < fromSources && addedDirs[dirOf(result.Added[i].Path, name)] {
+			parent := path.Dir(filepath.ToSlash(result.Added[i].Path))
+
+			// The names that are passed over are only taken while looking
+			var passed []string
+			for occupied(dirOf(path.Join(parent, name), name)) {
+				taken[name] = true
+				passed = append(passed, name)
+				name = uniqueProjectName(base, taken)
 			}
-			return filepath.Clean(abs)
+			for _, n := range passed {
+				delete(taken, n)
+			}
+			result.Added[i].Path = path.Join(parent, name)
 		}
-		if i < fromSources && addedDirs[dir()] {
-			result.Added[i].Path = path.Join(path.Dir(filepath.ToSlash(result.Added[i].Path)), name)
-		}
-		addedDirs[dir()] = true
+
+		result.Added[i].Name = name
+		taken[name] = true
+		addedDirs[dirOf(result.Added[i].Path, name)] = true
 	}
 
 	result.Kept = keptProjects(existing, result.Added, result.Removed, result.Stale)

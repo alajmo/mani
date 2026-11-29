@@ -103,6 +103,15 @@ func (c *ProjectInImportedConfig) Error() string {
 	return fmt.Sprintf("project `%s` is not defined in %s, but in %s", c.Name, c.Config, c.DefinedIn)
 }
 
+type TagInvalid struct {
+	Name   string
+	Reason string
+}
+
+func (c *TagInvalid) Error() string {
+	return fmt.Sprintf("invalid tag `%s`: %s", c.Name, c.Reason)
+}
+
 type ProjectAlreadyExists struct {
 	Name string
 }

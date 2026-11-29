@@ -1657,3 +1657,84 @@ projects:
 		t.Fatalf("the edit was overwritten:\n%s", got)
 	}
 }
+
+func TestRefresh_RenamedRepoGetsAFreeDirectory(t *testing.T) {
+	// The second repo named docs would be docs-2, in the directory docs-2. That
+	// directory is the one of a project there already is, and docs-3 the one
+	// of a clone that is discovered in this run: two projects can't share a
+	// directory, so it is docs-4.
+	input := `sources:
+  - source: github/org-a
+  - source: github/org-b
+projects:
+  handbook:
+    path: docs-2
+    url: git@gitlab.com:x/handbook.git
+`
+	path := writeConfig(t, input)
+
+	fetch := projectsFetch(func(_ context.Context, src sources.Source) ([]Project, error) {
+		return []Project{{Name: "docs", Path: "docs", URL: "git@github.com:" + src.Name() + "/docs.git"}}, nil
+	})
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "handbook", Path: "docs-2", URL: "git@gitlab.com:x/handbook.git"},
+			{Name: "notes", Path: "docs-3", URL: "git@gitlab.com:x/notes.git"},
+		}, nil
+	})
+
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]string{}
+	for _, p := range res.Added {
+		got[p.URL] = p.Name + " in " + p.Path
+	}
+	want := map[string]string{
+		"git@github.com:org-a/docs.git": "docs in docs",
+		"git@github.com:org-b/docs.git": "docs-4 in docs-4",
+		"git@gitlab.com:x/notes.git":    "notes in docs-3",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("added = %v\nwant    %v", got, want)
+	}
+
+	// The names that were passed over are free: nothing is called docs-2
+	out := readConfig(t, path)
+	if strings.Contains(out, "  docs-2:") || strings.Contains(out, "  docs-3:") {
+		t.Fatalf("expected no project named docs-2 or docs-3:\n%s", out)
+	}
+
+	// With a prune that removes the project in docs-2, its directory is free
+	input = `sources:
+  - source: github/org-a
+    archived: true
+    fork: true
+  - source: github/org-b
+    archived: true
+    fork: true
+projects:
+  old:
+    path: docs-2
+    url: git@github.com:org-a/old.git
+`
+	path = writeConfig(t, input)
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+	res, err = refreshMani(path, true, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = map[string]string{}
+	for _, p := range res.Added {
+		got[p.URL] = p.Name + " in " + p.Path
+	}
+	want = map[string]string{
+		"git@github.com:org-a/docs.git": "docs in docs",
+		"git@github.com:org-b/docs.git": "docs-2 in docs-2",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("after a prune: added = %v\nwant    %v", got, want)
+	}
+}

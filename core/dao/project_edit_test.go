@@ -496,3 +496,112 @@ func TestAddProject_ExplicitNullProjects(t *testing.T) {
 		}
 	}
 }
+
+func TestAddProject_TagCantStartWithQuestionMark(t *testing.T) {
+	// `tags: [?wip]` is a list with a mapping in it, which mani can't load
+	input := "projects:\n  a:\n    url: x\n"
+	path := writeConfig(t, input)
+
+	for _, tag := range []string{"?wip", "?", "? wip"} {
+		err := AddProject(path, Project{Name: "b", Path: "b", URL: "y", Tags: []string{"ok", tag}})
+		var invalid *core.TagInvalid
+		if !errors.As(err, &invalid) || invalid.Name != tag {
+			t.Fatalf("tag %q: expected TagInvalid, got %v", tag, err)
+		}
+		if got := readConfig(t, path); got != input {
+			t.Fatalf("tag %q: the config was modified: %q", tag, got)
+		}
+	}
+
+	// Other tags that YAML doesn't read back as they are written
+	for _, tag := range []string{"a?", ":x"} {
+		err := AddProject(path, Project{Name: "b", Path: "b", URL: "y", Tags: []string{tag}})
+		var invalid *core.TagInvalid
+		if !errors.As(err, &invalid) || invalid.Name != tag {
+			t.Fatalf("tag %q: expected TagInvalid, got %v", tag, err)
+		}
+		if got := readConfig(t, path); got != input {
+			t.Fatalf("tag %q: the config was modified: %q", tag, got)
+		}
+	}
+
+	want := []string{"a b", "#x", "x: y", "-x", "a,b", "[x]", "null", "123", "it's", "c++"}
+	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y", Tags: want}); err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Projects map[string]struct {
+			Tags []string `yaml:"tags"`
+		} `yaml:"projects"`
+	}
+	if err := yaml.Unmarshal([]byte(readConfig(t, path)), &config); err != nil {
+		t.Fatal(err)
+	}
+	if got := config.Projects["b"].Tags; !reflect.DeepEqual(got, want) {
+		t.Fatalf("tags = %q", got)
+	}
+}
+
+func TestEdit_BlockScalarWithoutFinalNewline(t *testing.T) {
+	// What is appended needs a newline before it, which becomes part of the
+	// block scalar that the file ends in: its value would change.
+	wantErr := "ends in a multi-line value without a newline at the end of the file"
+
+	input := "projects:\n  a:\n    url: x\n    desc: |\n      first\n      last"
+	path := writeConfig(t, input)
+	err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"})
+	if err == nil || !strings.Contains(err.Error(), wantErr) || strings.Contains(err.Error(), "bug in mani") {
+		t.Fatalf("err = %v; expected it to say how to fix the config", err)
+	}
+	if got := readConfig(t, path); got != input {
+		t.Fatalf("the config was modified: %q", got)
+	}
+
+	// A config without a projects block, which is created at the end
+	input = "tasks:\n  hello:\n    cmd: |\n      echo hi"
+	path = writeConfig(t, input)
+	err = AddProject(path, Project{Name: "b", Path: "b", URL: "y"})
+	if err == nil || !strings.Contains(err.Error(), wantErr) {
+		t.Fatalf("err = %v; expected it to say how to fix the config", err)
+	}
+
+	// The same for refresh
+	input = "sources:\n  - source: github/acme\nprojects:\n  a:\n    url: git@github.com:acme/a.git\n    desc: |\n      first\n      last"
+	path = writeConfig(t, input)
+	fetch := fixedFetch([]Project{
+		{Name: "a", Path: "a", URL: "git@github.com:acme/a.git"},
+		{Name: "b", Path: "b", URL: "git@github.com:acme/b.git"},
+	})
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+	if _, err := refreshMani(path, false, false, fetch, nil, nil, nil); err == nil || !strings.Contains(err.Error(), wantErr) {
+		t.Fatalf("refresh: err = %v; expected it to say how to fix the config", err)
+	}
+	if got := readConfig(t, path); got != input {
+		t.Fatalf("refresh modified the config: %q", got)
+	}
+
+	// With the newline that the error asks for, the edit is made
+	path = writeConfig(t, "projects:\n  a:\n    url: x\n    desc: |\n      first\n      last\n")
+	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Not every edit of such a config appends to it: those are made as before
+	input = "projects:\n  a:\n    url: x\n  c:\n    url: z\ntasks:\n  hello:\n    cmd: |\n      echo hi"
+	path = writeConfig(t, input)
+	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveProject(path, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readConfig(t, path); !strings.HasSuffix(got, "cmd: |\n      echo hi") || !strings.Contains(got, "  b:\n") || strings.Contains(got, "  a:\n") {
+		t.Fatalf("unexpected config: %q", got)
+	}
+
+	// A config without a final newline that ends in anything else is edited
+	path = writeConfig(t, "projects:\n  a:\n    url: x")
+	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}); err != nil {
+		t.Fatal(err)
+	}
+}
