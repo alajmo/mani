@@ -1,0 +1,14 @@
+Index: 10
+Name: Prune removes nothing without a confirmation
+WantErr: false
+Cmd:
+mani refresh --prune --color=false
+
+---
+Refreshed /home/test/test/tmp/golden/refresh/golden-10/mani.yaml
+
+Added (1):
+  + beta
+
+Gone upstream (1) — not removed, there is no terminal to confirm on (pass --force to remove without confirmation):
+  ? legacy

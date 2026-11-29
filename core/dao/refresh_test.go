@@ -52,7 +52,7 @@ tasks:
 		return nil, nil
 	})
 
-	if _, err := refreshMani(path, false, false, capturing, nil, nil); err != nil {
+	if _, err := refreshMani(path, false, false, capturing, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if gotPath != "acme" {
@@ -97,7 +97,7 @@ func TestRefresh_AppendsNewProjects(t *testing.T) {
 		{Name: "repo-b", Path: "repo-b", URL: "git@github.com:my-org/repo-b.git"},
 	})
 
-	res, err := refreshMani(path, false, false, fetch, nil, nil)
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ tasks:
 	})
 
 	noDiscovery := false
-	res, err := refreshMani(path, false, false, fetch, &noDiscovery, nil)
+	res, err := refreshMani(path, false, false, fetch, &noDiscovery, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ projects:
 		{Name: "repo-a", Path: "repo-a", URL: "git@github.com:my-org/repo-a.git"},
 	})
 
-	res, err := refreshMani(path, true, false, fetch, nil, nil)
+	res, err := refreshMani(path, true, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestRefresh_NoChangesIsNoOp(t *testing.T) {
 		{Name: "repo-a", Path: "repo-a", URL: "git@github.com:my-org/repo-a.git"},
 	})
 
-	res, err := refreshMani(path, false, false, fetch, nil, nil)
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestRefresh_DryRunWritesNothing(t *testing.T) {
 		{Name: "repo-new", Path: "repo-new", URL: "git@github.com:my-org/repo-new.git"},
 	})
 
-	res, err := refreshMani(path, false, true, fetch, nil, nil)
+	res, err := refreshMani(path, false, true, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ projects:
 		{Name: "repo-new", Path: "repo-new", URL: "git@github.com:my-org/repo-new.git"},
 	})
 
-	if _, err := refreshMani(path, false, false, fetch, nil, nil); err != nil {
+	if _, err := refreshMani(path, false, false, fetch, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	out := readConfig(t, path)
@@ -310,7 +310,7 @@ projects:
 		return nil, nil
 	})
 
-	res, err := refreshMani(path, true, false, fetch, nil, nil)
+	res, err := refreshMani(path, true, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ projects:
 		{Name: "api", Path: "api", URL: "git@github.com:my-org/api.git"},
 	})
 
-	res, err := refreshMani(path, false, false, fetch, nil, nil)
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ projects:
 `
 	path := writeConfig(t, input)
 
-	res, err := refreshMani(path, true, false, fixedFetch(nil), nil, nil)
+	res, err := refreshMani(path, true, false, fixedFetch(nil), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +417,7 @@ tasks:
 		{Name: "repo-a", Path: "repo-a", URL: "git@github.com:my-org/repo-a.git"},
 		{Name: "repo-b", Path: "repo-b", URL: "git@github.com:my-org/repo-b.git"},
 	})
-	if _, err := refreshMani(path, false, false, fetch, nil, nil); err != nil {
+	if _, err := refreshMani(path, false, false, fetch, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -450,7 +450,7 @@ func TestRefresh_ErrorsWhenNoSourcesAndDiscoveryOff(t *testing.T) {
 	// sources block is fine; see TestRefresh_NoSourcesDiscoversLocalRepos.)
 	path := writeConfig(t, "projects:\n  a:\n    url: foo\n")
 	off := false
-	_, err := refreshMani(path, false, false, fixedFetch(nil), &off, nil)
+	_, err := refreshMani(path, false, false, fixedFetch(nil), &off, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "no `sources:` block") {
 		t.Fatalf("expected nothing-to-refresh error, got %v", err)
 	}
@@ -478,7 +478,7 @@ func TestRefresh_NoSourcesDiscoversLocalRepos(t *testing.T) {
 		}, nil
 	})
 
-	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil)
+	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +511,7 @@ func TestRefresh_DiscoveryDoesNotDuplicateSourceRepos(t *testing.T) {
 		}, nil
 	})
 
-	res, err := refreshMani(path, false, false, fetch, nil, nil)
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,7 +540,7 @@ func TestRefresh_DiscoveryDisabledSkipsLocalRepos(t *testing.T) {
 	off := false
 	res, err := refreshMani(path, false, false, fixedFetch([]Project{
 		{Name: "repo-a", Path: "repo-a", URL: "git@github.com:me/repo-a.git"},
-	}), &off, nil)
+	}), &off, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -565,7 +565,7 @@ func TestRefresh_DiscoveryRenamesNameCollision(t *testing.T) {
 		}, nil
 	})
 
-	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil)
+	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -593,7 +593,7 @@ func TestRefresh_PopulatesEmptyProjectsBlock(t *testing.T) {
 		{Name: "repo-a", Path: "repo-a", URL: "git@github.com:my-org/repo-a.git"},
 	})
 
-	res, err := refreshMani(path, false, false, fetch, nil, nil)
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -630,7 +630,7 @@ func TestRefresh_DiscoveryWithProjectDir(t *testing.T) {
 		}, nil
 	})
 
-	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil)
+	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -678,7 +678,7 @@ func TestRefresh_DiscoverySkipsProjectsOfImportedConfigs(t *testing.T) {
 		}, nil
 	})
 
-	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, configured)
+	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, configured, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -719,7 +719,7 @@ func TestRefresh_SourceSkipsProjectsOfImportedConfigs(t *testing.T) {
 	})
 	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
 
-	res, err := refreshMani(path, true, false, fetch, nil, configured)
+	res, err := refreshMani(path, true, false, fetch, nil, configured, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -749,7 +749,7 @@ func TestRefresh_CreatesProjectsBlock(t *testing.T) {
 		}, nil
 	})
 
-	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil)
+	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -833,7 +833,7 @@ projects:
 		return []Project{{Name: "api", Path: "elsewhere/api", URL: "git@github.com:acme/api.git"}}, nil
 	})
 
-	res, err := refreshMani(path, true, false, fetch, nil, nil)
+	res, err := refreshMani(path, true, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -873,7 +873,7 @@ projects:
 	})
 	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
 
-	res, err := refreshMani(path, true, false, fetch, nil, nil)
+	res, err := refreshMani(path, true, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -929,7 +929,7 @@ projects:
 
 	calls := 0
 	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
-	res, err := refreshMani(path, true, false, filteredFetch(all, filtered, &calls), nil, nil)
+	res, err := refreshMani(path, true, false, filteredFetch(all, filtered, &calls), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -963,7 +963,7 @@ func TestRefresh_CompleteListingIsFetchedOnce(t *testing.T) {
 
 		calls := 0
 		withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
-		if _, err := refreshMani(path, false, true, filteredFetch(listing, listing, &calls), nil, nil); err != nil {
+		if _, err := refreshMani(path, false, true, filteredFetch(listing, listing, &calls), nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if calls != 1 {
@@ -979,7 +979,7 @@ func TestRefresh_EmptyListingMarksNothingStale(t *testing.T) {
 	path := writeConfig(t, input)
 
 	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
-	res, err := refreshMani(path, true, false, fixedFetch(nil), nil, nil)
+	res, err := refreshMani(path, true, false, fixedFetch(nil), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1015,7 +1015,7 @@ projects:
 	})
 	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
 
-	res, err := refreshMani(path, true, false, fetch, nil, nil)
+	res, err := refreshMani(path, true, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1048,7 +1048,7 @@ projects:
 	})
 	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
 
-	res, err := refreshMani(path, true, false, fetch, nil, nil)
+	res, err := refreshMani(path, true, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1066,7 +1066,7 @@ projects:
 
 	// Without --prune the old project stays, and keeps its directory
 	path = writeConfig(t, input)
-	res, err = refreshMani(path, false, false, fetch, nil, nil)
+	res, err = refreshMani(path, false, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1111,7 +1111,7 @@ projects:
 		return names
 	}
 
-	res, err := refreshMani(path, true, false, fetch, nil, nil)
+	res, err := refreshMani(path, true, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1126,7 +1126,7 @@ projects:
 	}
 
 	// The second run has nothing to do
-	res, err = refreshMani(path, true, false, fetch, nil, nil)
+	res, err = refreshMani(path, true, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1149,7 +1149,7 @@ func TestRefresh_ProjectNamesAndTagsThatNeedQuoting(t *testing.T) {
 		return found, nil
 	})
 
-	if _, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil); err != nil {
+	if _, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1206,7 +1206,7 @@ projects:
 	})
 
 	path := writeConfig(t, input)
-	res, err := refreshMani(path, true, false, fetch(true), nil, nil)
+	res, err := refreshMani(path, true, false, fetch(true), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1226,7 +1226,7 @@ projects:
 
 	// The same listing from a source that lists every repo: secret is gone
 	path = writeConfig(t, input)
-	res, err = refreshMani(path, true, false, fetch(false), nil, nil)
+	res, err = refreshMani(path, true, false, fetch(false), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1253,7 +1253,7 @@ func TestRefresh_SameRepoNameInTwoSources(t *testing.T) {
 		return []Project{{Name: "docs", Path: "vendor/docs", URL: "git@gitlab.com:x/docs.git"}}, nil
 	})
 
-	res, err := refreshMani(path, false, false, fetch, nil, nil)
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1283,7 +1283,7 @@ func TestRefresh_DryRunFailsLikeTheRealRun(t *testing.T) {
 
 	for _, dryRun := range []bool{true, false} {
 		path := writeConfig(t, input)
-		_, err := refreshMani(path, false, dryRun, fixedFetch(nil), nil, nil)
+		_, err := refreshMani(path, false, dryRun, fixedFetch(nil), nil, nil, nil)
 		if err == nil || !strings.Contains(err.Error(), "not supported") {
 			t.Errorf("dry run %t: expected an unsupported layout error, got %v", dryRun, err)
 		}
@@ -1319,7 +1319,7 @@ projects:
 	}
 	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
 
-	res, err := refreshMani(path, true, false, fetch, nil, nil)
+	res, err := refreshMani(path, true, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1350,7 +1350,7 @@ func TestRefresh_PruneBySourceFreesDirectoryForAnotherSource(t *testing.T) {
 		})
 		withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
 
-		res, err := refreshMani(path, true, false, fetch, nil, nil)
+		res, err := refreshMani(path, true, false, fetch, nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1392,7 +1392,7 @@ projects:
 		}, nil
 	})
 
-	res, err := refreshMani(path, false, false, fetch, nil, nil)
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1402,5 +1402,258 @@ projects:
 	}
 	if want := map[string]string{"web": "acme/web", "mine-2": "copy/mine"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("added = %v; expected %v", got, want)
+	}
+}
+
+func TestRefresh_PruneAsksBeforeRemoving(t *testing.T) {
+	// A new repo of the source has the name of a project that is gone, so the
+	// answer also decides who gets the name and the directory.
+	input := `sources:
+  - source: github/acme
+    archived: true
+    fork: true
+projects:
+  # the old one
+  alpha:
+    url: git@github.com:acme/alpha-old.git
+  beta:
+    url: git@github.com:acme/beta.git
+  legacy:
+    url: git@github.com:acme/legacy.git
+`
+	fetch := fixedFetch([]Project{
+		{Name: "alpha", Path: "alpha", URL: "git@github.com:acme/alpha.git"},
+		{Name: "beta", Path: "beta", URL: "git@github.com:acme/beta.git"},
+		{Name: "gamma", Path: "gamma", URL: "git@github.com:acme/gamma.git"},
+	})
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+
+	names := func(projects []Project) string {
+		var out []string
+		for _, p := range projects {
+			out = append(out, p.Name)
+		}
+		return strings.Join(out, ",")
+	}
+
+	t.Run("confirmed", func(t *testing.T) {
+		path := writeConfig(t, input)
+		var asked [][]Project
+		res, err := refreshMani(path, true, false, fetch, nil, nil, func(gone []Project) bool {
+			// Nothing is written before the answer
+			if got := readConfig(t, path); got != input {
+				t.Fatalf("the config was written before the prune was confirmed:\n%s", got)
+			}
+			asked = append(asked, gone)
+			return true
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(asked) != 1 || names(asked[0]) != "alpha,legacy" {
+			t.Fatalf("asked = %+v; expected one question, for alpha and legacy", asked)
+		}
+		if names(res.Removed) != "alpha,legacy" || len(res.Stale) != 0 {
+			t.Fatalf("removed = %+v, stale = %+v", res.Removed, res.Stale)
+		}
+		if names(res.Added) != "alpha,gamma" {
+			t.Fatalf("added = %+v; expected the new alpha under its own name, and gamma", res.Added)
+		}
+		out := readConfig(t, path)
+		if strings.Contains(out, "alpha-old") || strings.Contains(out, "legacy") || !strings.Contains(out, "# the old one") {
+			t.Fatalf("expected alpha-old and legacy to be removed, and the comment to stay:\n%s", out)
+		}
+	})
+
+	t.Run("declined", func(t *testing.T) {
+		path := writeConfig(t, input)
+		asked := 0
+		res, err := refreshMani(path, true, false, fetch, nil, nil, func([]Project) bool {
+			asked++
+			return false
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if asked != 1 {
+			t.Fatalf("asked %d times; expected once", asked)
+		}
+
+		// The same as a refresh without prune
+		want := writeConfig(t, input)
+		wantRes, err := refreshMani(want, false, false, fetch, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Removed) != 0 || names(res.Stale) != "alpha,legacy" || names(res.Stale) != names(wantRes.Stale) {
+			t.Fatalf("removed = %+v, stale = %+v; expected nothing removed, alpha and legacy stale", res.Removed, res.Stale)
+		}
+		if names(res.Added) != "gamma" || names(res.Added) != names(wantRes.Added) {
+			t.Fatalf("added = %+v; expected gamma only: the old alpha keeps its name and directory", res.Added)
+		}
+		if got, expected := readConfig(t, path), readConfig(t, want); got != expected {
+			t.Fatalf("a declined prune must write what a refresh without prune writes.\ngot:\n%s\nwant:\n%s", got, expected)
+		}
+	})
+
+	t.Run("dry run never asks", func(t *testing.T) {
+		path := writeConfig(t, input)
+		res, err := refreshMani(path, true, true, fetch, nil, nil, func([]Project) bool {
+			t.Fatal("a dry run must not ask")
+			return false
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if names(res.Removed) != "alpha,legacy" {
+			t.Fatalf("removed = %+v; a dry run reports what a prune would remove", res.Removed)
+		}
+		if got := readConfig(t, path); got != input {
+			t.Fatalf("a dry run must not write:\n%s", got)
+		}
+	})
+
+	t.Run("without prune never asks", func(t *testing.T) {
+		path := writeConfig(t, input)
+		res, err := refreshMani(path, false, false, fetch, nil, nil, func([]Project) bool {
+			t.Fatal("nothing is pruned, so there is nothing to ask")
+			return true
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Removed) != 0 || names(res.Stale) != "alpha,legacy" {
+			t.Fatalf("removed = %+v, stale = %+v", res.Removed, res.Stale)
+		}
+	})
+}
+
+func TestRefresh_PruneOnlyAsksAboutWhatIsGone(t *testing.T) {
+	never := func([]Project) bool {
+		panic("asked to confirm a prune that removes nothing")
+	}
+
+	// Nothing is gone
+	path := writeConfig(t, inputBasic)
+	fetch := fixedFetch([]Project{
+		{Name: "repo-a", Path: "repo-a", URL: "git@github.com:my-org/repo-a.git"},
+	})
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+	if _, err := refreshMani(path, true, false, fetch, nil, nil, never); err != nil {
+		t.Fatal(err)
+	}
+
+	// A listing that can't show every repo can't tell that one is gone: its
+	// projects are possibly gone, never pruned, and not asked about
+	input := `sources:
+  - source: github/acme
+    archived: true
+    fork: true
+projects:
+  public:
+    url: git@github.com:acme/public.git
+  secret:
+    url: git@github.com:acme/secret.git
+`
+	path = writeConfig(t, input)
+	partial := func(context.Context, sources.Source) (sourceRepos, error) {
+		return sourceRepos{
+			Projects: []Project{{Name: "public", Path: "public", URL: "git@github.com:acme/public.git"}},
+			Partial:  true,
+		}, nil
+	}
+	res, err := refreshMani(path, true, false, partial, nil, nil, never)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Removed) != 0 || len(res.Unconfirmed) != 1 || res.Unconfirmed[0].Name != "secret" {
+		t.Fatalf("removed = %+v, unconfirmed = %+v; expected secret to be possibly gone", res.Removed, res.Unconfirmed)
+	}
+	if got := readConfig(t, path); got != input {
+		t.Fatalf("expected the config to be untouched:\n%s", got)
+	}
+}
+
+func TestRefresh_PruneAsksOnceForAllSources(t *testing.T) {
+	// Two sources that both own the project that is gone, and a third with a
+	// project of its own: one question, with each project once.
+	input := `sources:
+  - source: github/acme
+    archived: true
+    fork: true
+  - source: github/acme
+    archived: true
+    fork: true
+  - source: github/other
+    archived: true
+    fork: true
+projects:
+  keep:
+    url: git@github.com:acme/keep.git
+  old:
+    url: git@github.com:acme/old.git
+  there:
+    url: git@github.com:other/there.git
+  dropped:
+    url: git@github.com:other/dropped.git
+`
+	path := writeConfig(t, input)
+	fetch := projectsFetch(func(_ context.Context, src sources.Source) ([]Project, error) {
+		if src.Name() == "acme" {
+			return []Project{{Name: "keep", Path: "keep", URL: "git@github.com:acme/keep.git"}}, nil
+		}
+		return []Project{{Name: "there", Path: "there", URL: "git@github.com:other/there.git"}}, nil
+	})
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+
+	var asked [][]Project
+	res, err := refreshMani(path, true, false, fetch, nil, nil, func(gone []Project) bool {
+		asked = append(asked, gone)
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || len(asked[0]) != 2 || asked[0][0].Name != "old" || asked[0][1].Name != "dropped" {
+		t.Fatalf("asked = %+v; expected one question, for old and dropped", asked)
+	}
+	if len(res.Removed) != 2 {
+		t.Fatalf("removed = %+v", res.Removed)
+	}
+	out := readConfig(t, path)
+	if strings.Contains(out, "old:") || strings.Contains(out, "dropped:") || !strings.Contains(out, "keep:") || !strings.Contains(out, "there:") {
+		t.Fatalf("expected old and dropped to be removed:\n%s", out)
+	}
+}
+
+func TestRefresh_DoesNotOverwriteAnEditMadeMeanwhile(t *testing.T) {
+	// The config is read before the sources are fetched and the prune is
+	// confirmed. What is written to it in the meantime must not be lost.
+	input := `sources:
+  - source: github/acme
+    archived: true
+    fork: true
+projects:
+  keep:
+    url: git@github.com:acme/keep.git
+  old:
+    url: git@github.com:acme/old.git
+`
+	path := writeConfig(t, input)
+	fetch := fixedFetch([]Project{{Name: "keep", Path: "keep", URL: "git@github.com:acme/keep.git"}})
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+
+	edited := input + "  mine:\n    url: git@gitlab.com:me/mine.git\n"
+	_, err := refreshMani(path, true, false, fetch, nil, nil, func([]Project) bool {
+		if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	})
+	if err == nil || !strings.Contains(err.Error(), "was changed while it was being refreshed") {
+		t.Fatalf("err = %v; expected the refresh to refuse to write", err)
+	}
+	if got := readConfig(t, path); got != edited {
+		t.Fatalf("the edit was overwritten:\n%s", got)
 	}
 }

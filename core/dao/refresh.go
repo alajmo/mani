@@ -1,6 +1,7 @@
 package dao
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/url"
@@ -21,7 +22,7 @@ import (
 type RefreshResult struct {
 	ConfigPath string
 	Added      []Project
-	Removed    []Project // populated only when Prune is true
+	Removed    []Project // gone upstream and pruned (only with prune, when confirmed)
 	Stale      []Project // upstream-missing but not pruned (so callers can warn)
 
 	// Unconfirmed are projects that are missing from the listing of their
@@ -71,13 +72,19 @@ var discoverLocal = FindVCSystems
 // configPath itself are ever edited or pruned. When nil, only the projects in
 // configPath are known.
 //
+// confirmPrune is asked before projects are pruned, with the projects that are
+// gone upstream. It is asked once, and before anything is written. When it
+// returns false nothing is pruned, and the refresh goes on as it does without
+// prune: the projects are reported as stale. When nil, prune removes without
+// asking. A dry run writes nothing, and never asks.
+//
 // If configPath is empty, it's resolved via the standard ACCEPTABLE_FILE_NAMES
 // chain in the current directory.
-func RefreshMani(configPath string, prune, dryRun bool, autoDiscovery *bool, configured []Project) (*RefreshResult, error) {
-	return refreshMani(configPath, prune, dryRun, defaultFetch, autoDiscovery, configured)
+func RefreshMani(configPath string, prune, dryRun bool, autoDiscovery *bool, configured []Project, confirmPrune func(gone []Project) bool) (*RefreshResult, error) {
+	return refreshMani(configPath, prune, dryRun, defaultFetch, autoDiscovery, configured, confirmPrune)
 }
 
-func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDiscovery *bool, configured []Project) (*RefreshResult, error) {
+func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDiscovery *bool, configured []Project, confirmPrune func(gone []Project) bool) (*RefreshResult, error) {
 	if configPath == "" {
 		resolved, err := findManiConfig()
 		if err != nil {
@@ -169,6 +176,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// also of another source than the one that removes them. All sources are
 	// therefore diffed before anything is added.
 	removedKey := map[string]bool{}
+	var gone []Project
 	for _, src := range srcs {
 		listed, err := fetch(context.Background(), src)
 		if err != nil {
@@ -198,16 +206,28 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			}
 			staleSeen[projectKey(p)] = true
 
-			switch {
-			case state == upstreamUnknown:
+			if state == upstreamUnknown {
 				result.Unconfirmed = append(result.Unconfirmed, p)
-			case prune:
-				result.Removed = append(result.Removed, p)
-				removedKey[projectKey(p)] = true
-			default:
-				result.Stale = append(result.Stale, p)
+			} else {
+				gone = append(gone, p)
 			}
 		}
+	}
+
+	// What is gone upstream is only removed with prune, and only when that is
+	// confirmed. The question is asked once for all sources, and here: what
+	// follows (the directory and name a removed project leaves behind, and the
+	// edit itself) depends on the answer.
+	if prune && len(gone) > 0 && !dryRun && confirmPrune != nil {
+		prune = confirmPrune(gone)
+	}
+	if prune {
+		result.Removed = gone
+		for _, p := range gone {
+			removedKey[projectKey(p)] = true
+		}
+	} else {
+		result.Stale = gone
 	}
 
 	for _, added := range addedBySource {
@@ -247,7 +267,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		}
 		return false
 	}
-	gone := func(url string) (bool, error) {
+	isGone := func(url string) (bool, error) {
 		for _, listing := range listings {
 			if !urlOwnedBy(url, listing.src.Name(), listing.hosts) {
 				continue
@@ -267,7 +287,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// already queued by a source above). Matched by path, then URL, so a repo
 	// pulled in by a source isn't added a second time from disk.
 	if autoDisc {
-		local, err := discoverLocalProjects(filepath.Dir(configPath), projectDir, existing, result.Added, configured, ofSource, gone)
+		local, err := discoverLocalProjects(filepath.Dir(configPath), projectDir, existing, result.Added, configured, ofSource, isGone)
 		if err != nil {
 			return nil, fmt.Errorf("discovering local repositories in %s: %w", filepath.Dir(configPath), err)
 		}
@@ -351,6 +371,17 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	if dryRun {
 		return result, nil
 	}
+
+	// Fetching the sources and confirming a prune take a while. An edit that
+	// was made to the config in the meantime must not be overwritten.
+	current, err := os.ReadFile(configPath)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", configPath, err)
+	}
+	if !bytes.Equal(current, raw) {
+		return nil, fmt.Errorf("%s was changed while it was being refreshed, nothing is written: run the refresh again", configPath)
+	}
+
 	if err := atomicWrite(configPath, edited); err != nil {
 		return nil, err
 	}

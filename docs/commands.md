@@ -228,12 +228,17 @@ By default, refresh only adds projects. Existing entries are left untouched —
 any local edits (renames, custom tags, env, etc.) are preserved.
 
 A project whose repository is gone upstream is reported as stale; use --prune
-to also remove it. A repository is only known to be gone when its source lists
-everything there is: the repositories of the account that is logged in to the
-provider's CLI (github/&lt;you&gt;). An organization, or another user, only lists
-what that account can see, so a private repository may be missing from the
-listing and still exist. Such a project is reported as possibly gone, and is
-never removed: use 'mani project rm' if it is gone.
+to also remove it. The projects that would be removed are listed first, and you
+are asked to confirm, unless --force is given. Without a terminal to ask on,
+nothing is removed unless --force is given. When the projects are not removed,
+the refresh goes on as it does without --prune.
+
+A repository is only known to be gone when its source lists everything there
+is: the repositories of the account that is logged in to the provider's CLI
+(github/&lt;you&gt;). An organization, or another user, only lists what that account
+can see, so a private repository may be missing from the listing and still
+exist. Such a project is reported as possibly gone, and is never removed: use
+'mani project rm' if it is gone.
 
 Only projects of the host and owner of a source are considered, so projects
 from a different remote (or discovered locally) are never removed. A repository
@@ -269,8 +274,11 @@ refresh [flags]
   # Only re-query remote sources, skip local discovery
   mani refresh --auto-discovery=false
 
-  # Also delete projects whose upstream repo is gone
+  # Also remove projects whose upstream repo is gone (prompts for confirmation)
   mani refresh --prune
+
+  # Remove them without prompting
+  mani refresh --prune --force
 ```
 
 ### Options
@@ -278,8 +286,9 @@ refresh [flags]
 ```
       --auto-discovery   discover locally-cloned git repositories and add them to mani.yaml (default true)
       --dry-run          show what would change but do not modify mani.yaml
+  -f, --force            skip the confirmation prompt of --prune
   -h, --help             help for refresh
-      --prune            remove projects whose upstream repository no longer exists
+      --prune            remove projects whose upstream repository no longer exists, after confirmation
 ```
 
 ## sync

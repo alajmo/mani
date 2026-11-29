@@ -2,15 +2,17 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/alajmo/mani/core"
 	"github.com/alajmo/mani/core/dao"
 )
 
 func refreshCmd(config *dao.Config, configErr *error) *cobra.Command {
-	var dryRun, prune, autoDiscovery bool
+	var dryRun, prune, force, autoDiscovery bool
 
 	cmd := cobra.Command{
 		Use:   "refresh",
@@ -32,12 +34,17 @@ By default, refresh only adds projects. Existing entries are left untouched —
 any local edits (renames, custom tags, env, etc.) are preserved.
 
 A project whose repository is gone upstream is reported as stale; use --prune
-to also remove it. A repository is only known to be gone when its source lists
-everything there is: the repositories of the account that is logged in to the
-provider's CLI (github/<you>). An organization, or another user, only lists
-what that account can see, so a private repository may be missing from the
-listing and still exist. Such a project is reported as possibly gone, and is
-never removed: use 'mani project rm' if it is gone.
+to also remove it. The projects that would be removed are listed first, and you
+are asked to confirm, unless --force is given. Without a terminal to ask on,
+nothing is removed unless --force is given. When the projects are not removed,
+the refresh goes on as it does without --prune.
+
+A repository is only known to be gone when its source lists everything there
+is: the repositories of the account that is logged in to the provider's CLI
+(github/<you>). An organization, or another user, only lists what that account
+can see, so a private repository may be missing from the listing and still
+exist. Such a project is reported as possibly gone, and is never removed: use
+'mani project rm' if it is gone.
 
 Only projects of the host and owner of a source are considered, so projects
 from a different remote (or discovered locally) are never removed. A repository
@@ -66,8 +73,11 @@ to be installed and authenticated:
   # Only re-query remote sources, skip local discovery
   mani refresh --auto-discovery=false
 
-  # Also delete projects whose upstream repo is gone
-  mani refresh --prune`,
+  # Also remove projects whose upstream repo is gone (prompts for confirmation)
+  mani refresh --prune
+
+  # Remove them without prompting
+  mani refresh --prune --force`,
 
 		Run: func(cmd *cobra.Command, args []string) {
 			core.CheckIfError(*configErr)
@@ -79,24 +89,69 @@ to be installed and authenticated:
 				autoDiscoveryOverride = &autoDiscovery
 			}
 
+			pruned := pruneNotRequested
+			if prune {
+				pruned = pruneConfirmed
+			}
+
+			// Asked with the projects that are gone upstream, before anything
+			// is removed
+			var confirmPrune func(gone []dao.Project) bool
+			if prune && !force {
+				confirmPrune = func(gone []dao.Project) bool {
+					// The prompt is written to stdout, and answered on stdin
+					if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+						pruned = pruneNoTerminal
+						return false
+					}
+
+					fmt.Printf("Gone upstream (%d):\n", len(gone))
+					for _, p := range gone {
+						fmt.Printf("  - %s\n", p.Name)
+					}
+
+					which := "these projects"
+					if len(gone) == 1 {
+						which = "this project"
+					}
+					ok := confirm(fmt.Sprintf("\nRemove %s from %s?", which, config.Path))
+					fmt.Println()
+					if !ok {
+						pruned = pruneDeclined
+					}
+					return ok
+				}
+			}
+
 			// The projects of the loaded config, to know which repositories
 			// are projects already, including those of imported configs
-			res, err := dao.RefreshMani(config.Path, prune, dryRun, autoDiscoveryOverride, config.ProjectList)
+			res, err := dao.RefreshMani(config.Path, prune, dryRun, autoDiscoveryOverride, config.ProjectList, confirmPrune)
 			core.CheckIfError(err)
 
-			printRefreshSummary(res, prune)
+			printRefreshSummary(res, pruned)
 		},
 		DisableAutoGenTag: true,
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change but do not modify mani.yaml")
-	cmd.Flags().BoolVar(&prune, "prune", false, "remove projects whose upstream repository no longer exists")
+	cmd.Flags().BoolVar(&prune, "prune", false, "remove projects whose upstream repository no longer exists, after confirmation")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "skip the confirmation prompt of --prune")
 	cmd.Flags().BoolVar(&autoDiscovery, "auto-discovery", true, "discover locally-cloned git repositories and add them to mani.yaml")
 
 	return &cmd
 }
 
-func printRefreshSummary(res *dao.RefreshResult, prune bool) {
+// pruneOutcome is what became of the projects that are gone upstream.
+type pruneOutcome int
+
+const (
+	pruneNotRequested pruneOutcome = iota // no --prune: they are reported as stale
+	pruneConfirmed                        // removed (confirmed, --force, or reported by a dry run)
+	pruneDeclined                         // listed, and the answer to the prompt was no
+	pruneNoTerminal                       // there is no terminal to ask on
+)
+
+func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 	if res == nil {
 		return
 	}
@@ -106,9 +161,13 @@ func printRefreshSummary(res *dao.RefreshResult, prune bool) {
 		prefix = "[dry-run] "
 	}
 
+	changed := len(res.Added) > 0 || len(res.Removed) > 0
 	switch {
-	case len(res.Added) == 0 && len(res.Removed) == 0 && len(res.Stale) == 0 && len(res.Unconfirmed) == 0:
+	case !changed && len(res.Stale) == 0 && len(res.Unconfirmed) == 0:
 		fmt.Printf("%smani.yaml is up to date.\n", prefix)
+	case !changed && (pruned == pruneDeclined || pruned == pruneNoTerminal):
+		// Nothing is removed, and there was nothing to add
+		fmt.Printf("%smani.yaml is unchanged.\n", prefix)
 	default:
 		fmt.Printf("%sRefreshed %s\n", prefix, res.ConfigPath)
 	}
@@ -125,8 +184,13 @@ func printRefreshSummary(res *dao.RefreshResult, prune bool) {
 			fmt.Printf("  - %s\n", p.Name)
 		}
 	}
-	if len(res.Stale) > 0 {
-		fmt.Printf("\nStale (%d) — upstream gone but not pruned (pass --prune to remove):\n", len(res.Stale))
+	// After a prompt that was declined they are listed already, above it
+	if len(res.Stale) > 0 && pruned != pruneDeclined {
+		if pruned == pruneNoTerminal {
+			fmt.Printf("\nGone upstream (%d) — not removed, there is no terminal to confirm on (pass --force to remove without confirmation):\n", len(res.Stale))
+		} else {
+			fmt.Printf("\nStale (%d) — upstream gone but not pruned (pass --prune to remove):\n", len(res.Stale))
+		}
 		for _, p := range res.Stale {
 			fmt.Printf("  ? %s\n", p.Name)
 		}

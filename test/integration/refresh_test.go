@@ -104,6 +104,15 @@ func TestRefresh(t *testing.T) {
 			// missing from them is gone, and is pruned.
 			TestName:   "Prune removes projects that are gone from the repos of the account that is logged in",
 			InputFiles: []string{"mani-refresh-prune-own/mani.yaml"},
+			TestCmd:    "mani refresh --prune --force --color=false",
+			WantErr:    false,
+		},
+
+		{
+			// Prune asks before it removes. The tests have no terminal to ask
+			// on, so nothing is removed, and the rest of the refresh is done.
+			TestName:   "Prune removes nothing without a confirmation",
+			InputFiles: []string{"mani-refresh-prune-own/mani.yaml"},
 			TestCmd:    "mani refresh --prune --color=false",
 			WantErr:    false,
 		},
