@@ -7,7 +7,8 @@ package yamledit
 // rendered.
 type Document struct {
 	src       []byte
-	eol       string // newline used when rendering inserted lines
+	lines     []srcLine // the lines of src
+	eol       string    // newline used when rendering inserted lines
 	root      *Mapping
 	tailStart int // src[tailStart:] is trailing trivia after the root mapping
 }

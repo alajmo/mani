@@ -641,3 +641,54 @@ func TestAddProject_NameIsRequired(t *testing.T) {
 		}
 	}
 }
+
+func TestEdit_ProjectAfterAValueThatKeepsItsLineBreaks(t *testing.T) {
+	// `|+` takes the blank lines after it as part of the value. Removing the
+	// project after it, or adding one, must not change that value: the edit
+	// would be refused as one that changes another project.
+	input := "projects:\n  a:\n    url: x\n    env:\n      X: |+\n        hi\n\n  b:\n    url: y\n\n  zzz:\n    url: z\n"
+	value := func(path string) string {
+		var config struct {
+			Projects map[string]struct {
+				Env map[string]string `yaml:"env"`
+			} `yaml:"projects"`
+		}
+		if err := yaml.Unmarshal([]byte(readConfig(t, path)), &config); err != nil {
+			t.Fatal(err)
+		}
+		return config.Projects["a"].Env["X"]
+	}
+
+	path := writeConfig(t, input)
+	if err := RemoveProject(path, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readConfig(t, path); strings.Contains(got, "  b:") || value(path) != "hi\n\n" {
+		t.Fatalf("expected b to be removed, and X to be kept as it is:\n%s", got)
+	}
+	if err := RemoveProject(path, "zzz"); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "new.git"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readConfig(t, path); !strings.Contains(got, "  new:\n    url: new.git\n") || value(path) != "hi\n\n" {
+		t.Fatalf("expected new to be added, and X to be kept as it is:\n%s", got)
+	}
+
+	// The same for a refresh that prunes the two projects after it
+	input = "sources:\n  - source: github/acme\n    archived: true\n    fork: true\nprojects:\n  a:\n    url: git@github.com:acme/a.git\n    env:\n      X: |+\n        hi\n\n  b:\n    url: git@github.com:acme/b.git\n\n  c:\n    url: git@github.com:acme/c.git\n\ntasks:\n  hello:\n    cmd: echo\n"
+	path = writeConfig(t, input)
+	fetch := fixedFetch([]Project{
+		{Name: "a", Path: "a", URL: "git@github.com:acme/a.git"},
+		{Name: "d", Path: "d", URL: "git@github.com:acme/d.git"},
+	})
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+	res, err := refreshMani(path, true, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Removed) != 2 || len(res.Added) != 1 || value(path) != "hi\n\n" {
+		t.Fatalf("removed = %+v, added = %+v, X = %q:\n%s", res.Removed, res.Added, value(path), readConfig(t, path))
+	}
+}

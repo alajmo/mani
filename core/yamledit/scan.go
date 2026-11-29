@@ -27,6 +27,12 @@ type srcLine struct {
 	indent int    // count of leading ASCII spaces
 	text   string // line content WITHOUT the terminator
 	kind   kind
+
+	// keep is set for the lines of a block scalar that keeps its trailing
+	// line breaks (|+ or >+): its header, its content, and the blank lines
+	// after it. Every blank line that follows such a line is part of the
+	// value of the scalar.
+	keep bool
 }
 
 // scanned is the result of scanLines.
@@ -45,6 +51,7 @@ func scanLines(src []byte) (*scanned, error) {
 	var (
 		inBlock        bool
 		blockKeyIndent int
+		blockKeep      bool
 		inFlow         bool
 		flowDepth      int
 		inQuote        bool
@@ -74,6 +81,7 @@ func scanLines(src []byte) (*scanned, error) {
 		case inBlock:
 			if blank || ln.indent > blockKeyIndent {
 				ln.kind = kindOpaque
+				ln.keep = blockKeep
 				continue
 			}
 			inBlock = false // dedent ends the block scalar; reclassify this line
@@ -96,6 +104,8 @@ func scanLines(src []byte) (*scanned, error) {
 		case openBlock:
 			inBlock = true
 			blockKeyIndent = ln.indent
+			blockKeep = o.keep
+			ln.keep = o.keep
 		case openFlow:
 			inFlow = true
 			flowDepth = o.depth
@@ -282,6 +292,7 @@ type opener struct {
 	kind  openerKind
 	depth int
 	quote byte
+	keep  bool // a block scalar with the keep indicator (+)
 }
 
 // classifyValue inspects an inline value and reports whether it opens a
@@ -294,7 +305,7 @@ func classifyValue(val string) opener {
 	switch v[0] {
 	case '|', '>':
 		if isBlockIndicator(v) {
-			return opener{kind: openBlock}
+			return opener{kind: openBlock, keep: strings.Contains(strings.Fields(v)[0], "+")}
 		}
 		return opener{}
 	case '"', '\'', '[', '{':

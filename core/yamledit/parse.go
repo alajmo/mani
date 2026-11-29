@@ -74,7 +74,7 @@ func markDocumentMarkers(sc *scanned) error {
 }
 
 func parseDocument(src []byte, sc *scanned) *Document {
-	doc := &Document{src: src, eol: sc.eol}
+	doc := &Document{src: src, lines: sc.lines, eol: sc.eol}
 
 	rootIndent := -1
 	for _, l := range sc.lines {
