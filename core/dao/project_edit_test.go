@@ -550,7 +550,7 @@ func TestEdit_BlockScalarWithoutFinalNewline(t *testing.T) {
 	input := "projects:\n  a:\n    url: x\n    desc: |\n      first\n      last"
 	path := writeConfig(t, input)
 	err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"})
-	if err == nil || !strings.Contains(err.Error(), wantErr) || strings.Contains(err.Error(), "bug in mani") {
+	if err == nil || !strings.Contains(err.Error(), wantErr) {
 		t.Fatalf("err = %v; expected it to say how to fix the config", err)
 	}
 	if got := readConfig(t, path); got != input {

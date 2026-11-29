@@ -276,7 +276,7 @@ func verifyEdit(before, after []byte, added, removed []string) error {
 	}
 
 	changed := func(what string) error {
-		return fmt.Errorf("edit would change %s, aborting. This is a bug in mani, the config has not been modified", what)
+		return fmt.Errorf("can't make this edit without changing %s. The config has not been modified", what)
 	}
 
 	for key, value := range old {
