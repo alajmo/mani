@@ -605,3 +605,26 @@ func TestEdit_BlockScalarWithoutFinalNewline(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEdit_DuplicateKeyOutsideProjects(t *testing.T) {
+	// mani loads this config: the second FOO wins. An edit is checked on the
+	// decoded config, which can't hold both, so the config is not edited. The
+	// error says which key it is, and what to do.
+	input := "env:\n  FOO: a\n  FOO: b\nprojects:\n  a:\n    url: x\n"
+	path := writeConfig(t, input)
+
+	check := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "defined twice") || !strings.Contains(err.Error(), `line 3: mapping key "FOO" already defined at line 2`) {
+			t.Fatalf("%s: err = %v; expected it to name the duplicate key", what, err)
+		}
+		if strings.Contains(err.Error(), "not valid YAML") {
+			t.Fatalf("%s: err = %v; the config is one that mani loads", what, err)
+		}
+		if got := readConfig(t, path); got != input {
+			t.Fatalf("%s: the config was modified: %q", what, got)
+		}
+	}
+	check("add", AddProject(path, Project{Name: "b", Path: "b", URL: "y"}))
+	check("remove", RemoveProject(path, "a"))
+}

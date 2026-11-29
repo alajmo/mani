@@ -250,6 +250,20 @@ func verifyProjectEdit(before, after []byte, added, removed []string) error {
 func verifyEdit(before, after []byte, added, removed []string) error {
 	old, err := decodeConfig(before)
 	if err != nil {
+		// mani loads a config with a key that is defined twice outside of
+		// its projects, but an edit can't be checked on one
+		var typeErr *yaml.TypeError
+		if errors.As(err, &typeErr) {
+			var duplicates []string
+			for _, msg := range typeErr.Errors {
+				if strings.Contains(msg, "already defined") {
+					duplicates = append(duplicates, msg)
+				}
+			}
+			if len(duplicates) > 0 {
+				return fmt.Errorf("the config has a key that is defined twice, and can't be edited. Remove one of the two, and run again:\n  %s", strings.Join(duplicates, "\n  "))
+			}
+		}
 		return fmt.Errorf("config is not valid YAML, aborting: %w", err)
 	}
 	edited, err := decodeConfig(after)
