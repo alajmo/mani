@@ -1,0 +1,27 @@
+# The source leaves repos out by name and by tag. The tags of a repo are
+# matched also when the source writes none (no_tags).
+
+sources:
+  - source: github-org/acme
+    archived: false
+    no_tags: true
+    exclude:
+      repos: ["alp*"]
+      tags: [archived]
+
+projects:
+  # A project that is there already is kept, also when its repo is excluded.
+  alpha:
+    url: git@github.com:acme/alpha.git
+
+  beta:
+    url: git@github.com:acme/beta.git
+    desc: Beta worker
+
+  other:
+    url: https://github.com/me/other
+
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

@@ -558,6 +558,21 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 			}
 			projects = append(projects, p)
 		}
+
+		// The tags of the repos that the listing leaves out (archived repos
+		// and forks, unless included) are only known from the complete one. A
+		// clone of one of them that is excluded by a tag is not a project.
+		if autoDiscover && len(src.Exclude.Tags) > 0 && (!src.Archived || !src.Fork || src.Limit > 0) {
+			complete := src
+			complete.Archived, complete.Fork, complete.Limit = true, true, 0
+			all, err := fetchListing(context.Background(), complete)
+			if err != nil {
+				return []Project{}, nil, fmt.Errorf("fetching repos for %s: %w", src.Label(), err)
+			}
+			for key := range all.Excluded {
+				excluded[key] = true
+			}
+		}
 		RenameDuplicates(projects)
 		sourceBlock = []sources.Source{src}
 	}

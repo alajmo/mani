@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -2072,5 +2073,45 @@ func TestRefresh_CompleteListingThatIsPartial(t *testing.T) {
 	}
 	if readConfig(t, path) != input {
 		t.Fatal("the config was changed")
+	}
+}
+
+func TestRefresh_ExcludeByTagWhatTheListingLeavesOut(t *testing.T) {
+	// The source leaves out archived repos and forks (the default), and
+	// excludes them by tag. Their clones on disk are not added either: the tags
+	// are known from the complete listing.
+	input := "sources:\n  - source: github/acme\n    exclude:\n      tags: [archived, fork]\nprojects:\n"
+	path := writeConfig(t, input)
+
+	all := []Project{
+		{Name: "api", Path: "api", URL: "git@github.com:acme/api.git", Tags: []string{"public"}},
+		{Name: "old", Path: "old", URL: "git@github.com:acme/old.git", Tags: []string{"archived", "public"}},
+		{Name: "theirs", Path: "theirs", URL: "git@github.com:acme/theirs.git", Tags: []string{"fork", "public"}},
+		{Name: "keep", Path: "keep", URL: "git@github.com:acme/keep.git", Tags: []string{"archived", "important"}},
+	}
+	fetch := func(_ context.Context, src sources.Source) (sourceRepos, error) {
+		var listed sourceRepos
+		for _, p := range all {
+			if !src.Archived && slices.Contains(p.Tags, "archived") || !src.Fork && slices.Contains(p.Tags, "fork") {
+				continue
+			}
+			listed.Projects = append(listed.Projects, p)
+			listed.exclude(src, p, p.Tags)
+		}
+		return listed, nil
+	}
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "old", Path: "old", URL: "git@github.com:acme/old.git"},
+			{Name: "theirs", Path: "theirs", URL: "https://github.com/acme/theirs"},
+		}, nil
+	})
+
+	res, err := refreshMani(path, false, true, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Added) != 1 || res.Added[0].Name != "api" || len(res.NotAdded) != 0 {
+		t.Fatalf("added = %+v, not added = %+v; expected only api", res.Added, res.NotAdded)
 	}
 }

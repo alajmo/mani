@@ -54,6 +54,18 @@ func TestInitSource(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			// gamma is archived, which the source leaves out, and it is
+			// excluded by its tag: its clone is not a project either
+			TestName:   "A clone of a repo that the source excludes by tag is not added",
+			InputFiles: []string{},
+			TestCmd: `
+			(mkdir -p gamma && cd gamma && git init -b main && git remote add origin https://github.com/acme/gamma && touch empty);
+			mani init --source github-org/acme --exclude-tags archived --auto-discovery --sync-gitignore=false --color=false
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

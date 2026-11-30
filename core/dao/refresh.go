@@ -326,13 +326,14 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		}
 		return false, nil
 	}
-	isExcluded := func(url string) bool {
+	isExcluded := func(url string) (bool, error) {
 		for _, listing := range listings {
-			if listing.excludes(url) {
-				return true
+			excluded, err := listing.excludes(url)
+			if err != nil || excluded {
+				return excluded, err
 			}
 		}
-		return false
+		return false, nil
 	}
 
 	// Local discovery: the git repos on disk, under the directory of the
@@ -390,7 +391,14 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			continue
 		}
 		if p.URL != "" {
-			if knownURL[urlKey(p.URL)] || isExcluded(p.URL) {
+			if knownURL[urlKey(p.URL)] {
+				continue
+			}
+			excluded, err := isExcluded(p.URL)
+			if err != nil {
+				return nil, err
+			}
+			if excluded {
 				continue
 			}
 			goneUpstream, err := isGone(p.URL)
@@ -544,7 +552,7 @@ type sourceListing struct {
 	fetch   fetchFunc
 
 	listed   map[string]bool // keys of the repos in the listing
-	excluded map[string]bool // keys of the listed repos that the source excludes
+	excluded map[string]bool // keys of the repos that the source excludes, of the listing and of the complete one
 	complete map[string]bool // keys of all repos upstream, nil until needed
 }
 
@@ -555,7 +563,10 @@ func newSourceListing(src sources.Source, listed sourceRepos, fetch fetchFunc) *
 		partial:  listed.Partial,
 		fetch:    fetch,
 		listed:   make(map[string]bool, len(listed.Projects)),
-		excluded: listed.Excluded,
+		excluded: map[string]bool{},
+	}
+	for key := range listed.Excluded {
+		l.excluded[key] = true
 	}
 	for _, p := range listed.Projects {
 		l.listed[projectKey(p)] = true
@@ -599,6 +610,9 @@ func (l *sourceListing) state(key string) (upstreamState, error) {
 			// not known to be gone
 			l.partial = l.partial || listed.Partial
 			l.complete = make(map[string]bool, len(listed.Projects))
+			for key := range listed.Excluded {
+				l.excluded[key] = true
+			}
 			for _, p := range listed.Projects {
 				l.complete[projectKey(p)] = true
 			}
@@ -615,17 +629,31 @@ func (l *sourceListing) state(key string) (upstreamState, error) {
 }
 
 // excludes reports whether a git URL is of a repo that the `exclude:` block of
-// the source leaves out: one that is listed and excluded, or a repo of the
-// source (also one that the listing leaves out) whose name is excluded.
-func (l *sourceListing) excludes(rawURL string) bool {
-	if l.excluded["url:"+urlKey(rawURL)] {
-		return true
+// the source leaves out, by its name or by its tags.
+//
+// The tags of a repo are only known from a listing. A repo that the listing
+// leaves out (archived repos and forks unless the source includes them) is
+// looked up in the complete listing, which is fetched once.
+func (l *sourceListing) excludes(rawURL string) (bool, error) {
+	key := "url:" + urlKey(rawURL)
+	if l.excluded[key] {
+		return true, nil
 	}
 	if !urlOwnedBy(rawURL, l.src.Name(), l.hosts) {
-		return false
+		return false, nil
 	}
 	_, repo, _ := parseGitURL(rawURL)
-	return l.src.ExcludesRepo(path.Base(repo))
+	if l.src.ExcludesRepo(path.Base(repo)) {
+		return true, nil
+	}
+
+	if len(l.src.Exclude.Tags) == 0 || l.listed[key] {
+		return false, nil
+	}
+	if _, err := l.state(key); err != nil {
+		return false, err
+	}
+	return l.excluded[key], nil
 }
 
 // hostsOf returns the hosts of the URLs of projects.

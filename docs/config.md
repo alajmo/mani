@@ -487,7 +487,9 @@ them).
 
 The optional `exclude:` block leaves repositories of the source out. They are
 never added by `mani refresh` or `mani init`, also not when a clone of one is
-found on disk. A project that is in the config already is kept.
+found on disk: the tags of a repository that the source leaves out (archived,
+a fork) are looked up in a listing of all repositories. A project that is in
+the config already is kept.
 
 - `repos` — names of repositories, or glob patterns that match a whole name
   (`legacy-*`, `v[0-9]`). Names are compared without regard to case.

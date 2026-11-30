@@ -1,0 +1,18 @@
+Index: 15
+Name: A clone of a repo that the source excludes by tag is not added
+WantErr: false
+Cmd:
+(mkdir -p gamma && cd gamma && git init -b main && git remote add origin https://github.com/acme/gamma && touch empty);
+(mkdir -p other && cd other && git init -b main && git remote add origin https://github.com/me/other && touch empty);
+sed -i 's/    archived: true/    archived: false/' mani.yaml;
+mani refresh --color=false
+
+
+---
+Initialized empty Git repository in /home/test/test/tmp/golden/refresh/golden-15/gamma/.git/
+Initialized empty Git repository in /home/test/test/tmp/golden/refresh/golden-15/other/.git/
+Refreshed /home/test/test/tmp/golden/refresh/golden-15/mani.yaml
+
+Added (2):
+  + beta
+  + other

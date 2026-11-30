@@ -153,6 +153,20 @@ func TestRefresh(t *testing.T) {
 			TestCmd:    "mani refresh --color=false",
 			WantErr:    false,
 		},
+
+		{
+			// gamma is archived, and excluded by that tag. Its clone is not
+			// added, and the clone of another repo of the source is.
+			TestName:   "A clone of a repo that the source excludes by tag is not added",
+			InputFiles: []string{"mani-refresh-exclude/mani.yaml"},
+			TestCmd: `
+			(mkdir -p gamma && cd gamma && git init -b main && git remote add origin https://github.com/acme/gamma && touch empty);
+			(mkdir -p other && cd other && git init -b main && git remote add origin https://github.com/me/other && touch empty);
+			sed -i 's/    archived: true/    archived: false/' mani.yaml;
+			mani refresh --color=false
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

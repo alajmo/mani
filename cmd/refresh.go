@@ -255,7 +255,19 @@ func printNotAdded(conflicts []dao.Conflict, prefix string) {
 		fmt.Printf("      %s\n", c.Reason)
 	}
 
-	fmt.Printf("\nTo add one, give it a name that is free:\n  %s\n", addCommand(conflicts[0]))
+	// A repository without a remote can't be added with `mani project add`
+	example := -1
+	for i, c := range conflicts {
+		if c.Project.URL != "" {
+			example = i
+			break
+		}
+	}
+	if example >= 0 {
+		fmt.Printf("\nTo add one, give it a name that is free:\n  %s\n", addCommand(conflicts[example]))
+	} else {
+		fmt.Println("\nTo add one, add it to the config by hand, under a name that is free.")
+	}
 	if fromSource {
 		fmt.Println("To leave one out, list its name under `exclude: repos:` of its source.")
 	}
@@ -280,12 +292,7 @@ func addCommand(c dao.Conflict) string {
 		dir = parent + "/<name>"
 	}
 
-	cmd := "mani project add"
-	if p.URL != "" {
-		cmd += " " + shellQuote(p.URL) + " --name <name>"
-	} else {
-		cmd += " <name> --url <url>"
-	}
+	cmd := "mani project add " + shellQuote(p.URL) + " --name <name>"
 	if dir != "" {
 		cmd += " --path " + shellQuote(dir)
 	}
