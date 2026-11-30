@@ -28,9 +28,14 @@ type Source struct {
 	// repo "alpha" to path "acme/alpha"). Empty means flat (path = name).
 	Path string `yaml:"path,omitempty"`
 
-	Limit       int  `yaml:"limit,omitempty"`
-	NoTags      bool `yaml:"no_tags,omitempty"`
-	NoTopicTags bool `yaml:"no_topic_tags,omitempty"`
+	Limit int `yaml:"limit,omitempty"`
+
+	// IncludeTags writes tags on the projects of the source: `archived`,
+	// `fork`, the visibility, and the topics of the repository.
+	// IncludeTopicTags writes its topics among them. Both are on unless they
+	// are set to false: use IncludesTags and IncludesTopicTags.
+	IncludeTags      *bool `yaml:"include_tags,omitempty"`
+	IncludeTopicTags *bool `yaml:"include_topic_tags,omitempty"`
 
 	// Exclude says which repositories of the source are never added as
 	// projects, also not when a clone of one is on disk. A repository that is
@@ -53,12 +58,12 @@ type Exclude struct {
 
 	// Topics are topics of repositories, as GitHub and Gitea call them: a
 	// repository with one of them is left out. They are matched also when the
-	// source is set to not write tags (no_tags, no_topic_tags).
+	// source writes no tags.
 	Topics []string `yaml:"topics,omitempty"`
 }
 
 // sourceKeys are the keys of a source, as they are listed in an error.
-const sourceKeys = "it takes `source`, `path`, `limit`, `no_tags`, `no_topic_tags` and `exclude`"
+const sourceKeys = "it takes `source`, `path`, `limit`, `include_tags`, `include_topic_tags` and `exclude`"
 
 // UnmarshalYAML reads a source, and says what is wrong with a key that it
 // doesn't have: a typo, or a key that is set elsewhere, would be ignored.
@@ -67,7 +72,11 @@ func (s *Source) UnmarshalYAML(n *yaml.Node) error {
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			key := n.Content[i]
 			switch key.Value {
-			case "source", "path", "limit", "no_tags", "no_topic_tags", "exclude":
+			case "source", "path", "limit", "include_tags", "include_topic_tags", "exclude":
+			case "no_tags":
+				return fmt.Errorf("line %d: a source has no `no_tags`: tags are left out with `include_tags: false`", key.Line)
+			case "no_topic_tags":
+				return fmt.Errorf("line %d: a source has no `no_topic_tags`: the tags of topics are left out with `include_topic_tags: false`", key.Line)
 			case "archived":
 				return fmt.Errorf("line %d: a source has no `archived`: archived repos are left out with `exclude: archived:`, which is true unless it is set to false", key.Line)
 			case "fork", "forks":
@@ -93,6 +102,19 @@ func (s Source) IncludesArchived() bool {
 // unless the source has `exclude: forks: true`.
 func (s Source) IncludesForks() bool {
 	return !s.Exclude.Forks
+}
+
+// IncludesTags reports whether tags are written on the projects of the source.
+// They are, unless the source has `include_tags: false`.
+func (s Source) IncludesTags() bool {
+	return s.IncludeTags == nil || *s.IncludeTags
+}
+
+// IncludesTopicTags reports whether the topics of a repository are written as
+// tags on its project. They are when tags are, unless the source has
+// `include_topic_tags: false`.
+func (s Source) IncludesTopicTags() bool {
+	return s.IncludesTags() && (s.IncludeTopicTags == nil || *s.IncludeTopicTags)
 }
 
 // Complete returns the source with nothing filtered out of its listing: its
@@ -193,6 +215,11 @@ func (s Source) Validate() error {
 			return fmt.Errorf("source %s: an entry of exclude.topics is empty", s.Source)
 		}
 	}
+
+	// The tags of topics are among the tags, which are not written
+	if !s.IncludesTags() && s.IncludeTopicTags != nil && *s.IncludeTopicTags {
+		return fmt.Errorf("source %s: include_topic_tags is true and include_tags is false: no tags are written, also not those of topics", s.Source)
+	}
 	return nil
 }
 
@@ -270,8 +297,8 @@ func (s Source) ToGitHubListOptions() github.ListOptions {
 
 func (s Source) ToGitHubMapOptions() github.MapOptions {
 	return github.MapOptions{
-		NoTags:      s.NoTags,
-		NoTopicTags: s.NoTopicTags,
+		NoTags:      !s.IncludesTags(),
+		NoTopicTags: !s.IncludesTopicTags(),
 	}
 }
 
@@ -287,8 +314,8 @@ func (s Source) ToGiteaListOptions() gitea.ListOptions {
 
 func (s Source) ToGiteaMapOptions() gitea.MapOptions {
 	return gitea.MapOptions{
-		NoTags:      s.NoTags,
-		NoTopicTags: s.NoTopicTags,
+		NoTags:      !s.IncludesTags(),
+		NoTopicTags: !s.IncludesTopicTags(),
 	}
 }
 

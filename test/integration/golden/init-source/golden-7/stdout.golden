@@ -1,0 +1,8 @@
+Index: 7
+Name: Error when the tags of topics are included, and tags are not
+WantErr: true
+Cmd:
+mani init --source github-org/acme --include-tags=false --include-topic-tags --sync-gitignore=false --color=false
+
+---
+error: --include-topic-tags is given with --include-tags=false: no tags are written, also not those of topics

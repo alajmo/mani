@@ -203,14 +203,37 @@ func TestIncludeFilter(t *testing.T) {
 }
 
 func TestSource_MapOptions(t *testing.T) {
-	s := Source{Source: "github/x", NoTags: true, NoTopicTags: true}
-	gh := s.ToGitHubMapOptions()
-	if !gh.NoTags || !gh.NoTopicTags {
-		t.Fatalf("github map opts mismatch: %+v", gh)
+	// Tags, and the tags of topics, are written unless they are left out.
+	// Without tags there are no tags of topics either.
+	for yamlText, want := range map[string][2]bool{ // no tags, no topic tags
+		"source: github/x": {false, false},
+		"source: github/x\ninclude_tags: true\ninclude_topic_tags: true":   {false, false},
+		"source: github/x\ninclude_topic_tags: false":                      {false, true},
+		"source: github/x\ninclude_tags: false":                            {true, true},
+		"source: github/x\ninclude_tags: false\ninclude_topic_tags: false": {true, true},
+	} {
+		var s Source
+		if err := yaml.Unmarshal([]byte(yamlText), &s); err != nil {
+			t.Fatalf("%q: %v", yamlText, err)
+		}
+		if err := s.Validate(); err != nil {
+			t.Fatalf("%q: %v", yamlText, err)
+		}
+		gh := s.ToGitHubMapOptions()
+		if got := [2]bool{gh.NoTags, gh.NoTopicTags}; got != want {
+			t.Errorf("%q: github no tags, no topic tags = %v, want %v", yamlText, got, want)
+		}
+		gt := s.ToGiteaMapOptions()
+		if got := [2]bool{gt.NoTags, gt.NoTopicTags}; got != want {
+			t.Errorf("%q: gitea no tags, no topic tags = %v, want %v", yamlText, got, want)
+		}
 	}
-	gt := s.ToGiteaMapOptions()
-	if !gt.NoTags || !gt.NoTopicTags {
-		t.Fatalf("gitea map opts mismatch: %+v", gt)
+
+	// Tags of topics, and no tags
+	yes, no := true, false
+	err := Source{Source: "github/x", IncludeTags: &no, IncludeTopicTags: &yes}.Validate()
+	if err == nil || !strings.Contains(err.Error(), "include_topic_tags is true and include_tags is false") {
+		t.Fatalf("Validate() = %v, want an error", err)
 	}
 }
 

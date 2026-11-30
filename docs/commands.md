@@ -199,8 +199,8 @@ init [flags]
   # Initialize from a GitHub org, without forks, sandbox repos, and repos with the topic deprecated
   mani init --source github/my-org --exclude-forks --exclude-repos 'sandbox-*' --exclude-topics deprecated
 
-  # Initialize from a GitHub org with a smaller limit and no topic tags
-  mani init --source github/my-org --limit 50 --no-topic-tags
+  # Initialize from a GitHub org with a smaller limit and no tags of topics
+  mani init --source github/my-org --limit 50 --include-topic-tags=false
 
   # Initialize without auto-discovering projects
   mani init --auto-discovery=false
@@ -218,9 +218,9 @@ init [flags]
       --exclude-repos strings    repositories of the source to leave out, by name or glob pattern (comma-separated)
       --exclude-topics strings   leave out the repositories of the source with one of these topics (comma-separated)
   -h, --help                     help for init
+      --include-tags             write tags on the projects: archived, fork, the visibility and the topics of a repository (default true)
+      --include-topic-tags       write the topics of a repository among the tags of its project (default true)
       --limit int                maximum number of repositories to fetch from the remote source (default 1000)
-      --no-tags                  omit synthesized tags from generated projects
-      --no-topic-tags            omit the tags that are made from the topics of a repository
       --source string            remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)
       --source-path string       common path prefix under which the source's projects are placed
   -g, --sync-gitignore           synchronize .gitignore file (default true)

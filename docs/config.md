@@ -466,8 +466,8 @@ sources:
   - source: github/my-org       # verbatim --source flag value
     path: my-org                # common path prefix for this source's projects
     limit: 1000                 # max repos to fetch
-    no_tags: false              # omit all synthesized tags
-    no_topic_tags: false        # omit topic tags only
+    include_tags: true          # write tags on the projects (default true)
+    include_topic_tags: false   # write topics among the tags (default true)
     exclude:                    # repos that are never added
       archived: true            # archived repos (default true: left out)
       forks: true               # forks (default false: added)
@@ -476,6 +476,14 @@ sources:
 
   - source: codeberg/joe        # Codeberg / Forgejo / Gitea via tea
 ```
+
+The projects of a source get tags from their repository: `archived`, `fork`,
+its visibility (`public`, `private`, `internal`) and its topics. Set
+`include_tags: false` to write none, or `include_topic_tags: false` to leave
+out the topics. Both default to `true`, and are set on init with
+`--include-tags=false` and `--include-topic-tags=false`. The topics are among
+the tags, so `include_topic_tags: true` with `include_tags: false` is an
+error.
 
 The optional `exclude:` block says which repositories of the source are left
 out:
@@ -488,7 +496,7 @@ out:
   (`legacy-*`, `v[0-9]`). Names are compared without regard to case.
 - `topics` — a repository with one of these topics is left out. Topics are
   compared without regard to case, and are matched also when the source
-  writes no tags (`no_tags`, `no_topic_tags`).
+  writes no tags (`include_tags: false`, `include_topic_tags: false`).
 
 Set them on init with `--exclude-archived`, `--exclude-forks`,
 `--exclude-repos` and `--exclude-topics`. A key that a source or its `exclude:`

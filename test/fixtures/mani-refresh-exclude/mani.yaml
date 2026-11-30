@@ -1,9 +1,10 @@
 # The source leaves repos out by name and by topic. Topics are matched also
-# when the source writes no tags (no_tags), and without regard to case.
+# when the source writes no tags (include_tags: false), and without regard to
+# case.
 
 sources:
   - source: github-org/acme
-    no_tags: true
+    include_tags: false
     exclude:
       archived: false
       repos: ["alp*"]

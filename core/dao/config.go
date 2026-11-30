@@ -531,8 +531,12 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		}
 		src.Path = initFlags.SourcePath
 		src.Limit = initFlags.Limit
-		src.NoTags = initFlags.NoTags
-		src.NoTopicTags = initFlags.NoTopicTags
+		if !initFlags.IncludeTags {
+			src.IncludeTags = &initFlags.IncludeTags
+		}
+		if !initFlags.IncludeTopicTags {
+			src.IncludeTopicTags = &initFlags.IncludeTopicTags
+		}
 		src.Exclude = sources.Exclude{
 			Archived: &initFlags.ExcludeArchived,
 			Forks:    initFlags.ExcludeForks,
@@ -664,11 +668,12 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 			if s.Limit > 0 {
 				txt += fmt.Sprintf("\n    limit: %d", s.Limit)
 			}
-			if s.NoTags {
-				txt += "\n    no_tags: true"
-			}
-			if s.NoTopicTags {
-				txt += "\n    no_topic_tags: true"
+			// The tags of topics are among the tags: without tags, there are
+			// none to leave out
+			if !s.IncludesTags() {
+				txt += "\n    include_tags: false"
+			} else if !s.IncludesTopicTags() {
+				txt += "\n    include_topic_tags: false"
 			}
 
 			// `archived` is always written, so the config says that archived

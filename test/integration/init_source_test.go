@@ -66,6 +66,22 @@ func TestInitSource(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			// The projects get the tags archived, fork and the visibility,
+			// and not the topics go and api
+			TestName:   "Initialize from a GitHub organization, without the tags of topics",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source github-org/acme --include-topic-tags=false --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "Error when the tags of topics are included, and tags are not",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source github-org/acme --include-tags=false --include-topic-tags --sync-gitignore=false --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

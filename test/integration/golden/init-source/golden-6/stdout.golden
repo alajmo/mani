@@ -1,0 +1,10 @@
+Index: 6
+Name: Initialize from a GitHub organization, without the tags of topics
+WantErr: false
+Cmd:
+mani init --source github-org/acme --include-topic-tags=false --sync-gitignore=false --color=false
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-6
+- Created mani.yaml

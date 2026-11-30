@@ -73,8 +73,8 @@ probe and go directly to the right endpoint.`,
   # Initialize from a GitHub org, without forks, sandbox repos, and repos with the topic deprecated
   mani init --source github/my-org --exclude-forks --exclude-repos 'sandbox-*' --exclude-topics deprecated
 
-  # Initialize from a GitHub org with a smaller limit and no topic tags
-  mani init --source github/my-org --limit 50 --no-topic-tags
+  # Initialize from a GitHub org with a smaller limit and no tags of topics
+  mani init --source github/my-org --limit 50 --include-topic-tags=false
 
   # Initialize without auto-discovering projects
   mani init --auto-discovery=false
@@ -86,11 +86,16 @@ probe and go directly to the right endpoint.`,
 		Run: func(cmd *cobra.Command, args []string) {
 			// The flags that say what is fetched from a source
 			if initFlags.Source == "" {
-				for _, flag := range []string{"source-path", "limit", "no-tags", "no-topic-tags", "exclude-archived", "exclude-forks", "exclude-repos", "exclude-topics"} {
+				for _, flag := range []string{"source-path", "limit", "include-tags", "include-topic-tags", "exclude-archived", "exclude-forks", "exclude-repos", "exclude-topics"} {
 					if cmd.Flags().Changed(flag) {
 						core.CheckIfError(fmt.Errorf("--%s requires --source", flag))
 					}
 				}
+			}
+
+			// The tags of topics are among the tags
+			if !initFlags.IncludeTags && initFlags.IncludeTopicTags && cmd.Flags().Changed("include-topic-tags") {
+				core.CheckIfError(fmt.Errorf("--include-topic-tags is given with --include-tags=false: no tags are written, also not those of topics"))
 			}
 
 			initFlags.AutoDiscoverySet = cmd.Flags().Changed("auto-discovery")
@@ -116,8 +121,8 @@ probe and go directly to the right endpoint.`,
 	cmd.Flags().StringVar(&initFlags.Source, "source", "", "remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)")
 	cmd.Flags().StringVar(&initFlags.SourcePath, "source-path", "", "common path prefix under which the source's projects are placed")
 	cmd.Flags().IntVar(&initFlags.Limit, "limit", 1000, "maximum number of repositories to fetch from the remote source")
-	cmd.Flags().BoolVar(&initFlags.NoTags, "no-tags", false, "omit synthesized tags from generated projects")
-	cmd.Flags().BoolVar(&initFlags.NoTopicTags, "no-topic-tags", false, "omit the tags that are made from the topics of a repository")
+	cmd.Flags().BoolVar(&initFlags.IncludeTags, "include-tags", true, "write tags on the projects: archived, fork, the visibility and the topics of a repository")
+	cmd.Flags().BoolVar(&initFlags.IncludeTopicTags, "include-topic-tags", true, "write the topics of a repository among the tags of its project")
 	cmd.Flags().BoolVar(&initFlags.ExcludeArchived, "exclude-archived", true, "leave out the archived repositories of the source (--exclude-archived=false to add them)")
 	cmd.Flags().BoolVar(&initFlags.ExcludeForks, "exclude-forks", false, "leave out the forks of the source")
 	cmd.Flags().StringSliceVar(&initFlags.ExcludeRepos, "exclude-repos", nil, "repositories of the source to leave out, by name or glob pattern (comma-separated)")

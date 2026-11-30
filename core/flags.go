@@ -127,9 +127,9 @@ type InitFlags struct {
 	// GitHub-source mode (set when --source github/<name> is used).
 	Source      string // raw flag value, e.g. "github/my-org"
 	SourcePath  string // common path prefix for the source's projects
-	Limit       int
-	NoTags      bool
-	NoTopicTags bool
+	Limit            int
+	IncludeTags      bool // write tags on the projects (default true)
+	IncludeTopicTags bool // write the topics among the tags (default true)
 
 	// What the source leaves out (its `exclude:` block)
 	ExcludeArchived bool // archived repos (default true)

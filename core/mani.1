@@ -229,14 +229,14 @@ repositories of the source to leave out, by name or glob pattern (comma-separate
 \fB--exclude-topics=[]\fR
 leave out the repositories of the source with one of these topics (comma-separated)
 .TP
+\fB--include-tags[=true]\fR
+write tags on the projects: archived, fork, the visibility and the topics of a repository
+.TP
+\fB--include-topic-tags[=true]\fR
+write the topics of a repository among the tags of its project
+.TP
 \fB--limit=1000\fR
 maximum number of repositories to fetch from the remote source
-.TP
-\fB--no-tags[=false]\fR
-omit synthesized tags from generated projects
-.TP
-\fB--no-topic-tags[=false]\fR
-omit the tags that are made from the topics of a repository
 .TP
 \fB--source=""\fR
 remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)
