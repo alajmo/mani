@@ -74,7 +74,7 @@ func (l sourceRepos) leftOut(s sources.Source) map[string]bool {
 	for key := range l.Excluded {
 		out[key] = true
 	}
-	if !s.Archived {
+	if !s.IncludesArchived() {
 		for key := range l.Archived {
 			out[key] = true
 		}

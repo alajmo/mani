@@ -164,7 +164,7 @@ func TestRefresh(t *testing.T) {
 			TestCmd: `
 			(mkdir -p gamma && cd gamma && git init -b main && git remote add origin https://github.com/acme/gamma && touch empty);
 			(mkdir -p other && cd other && git init -b main && git remote add origin https://github.com/me/other && touch empty);
-			sed -i '/    archived: true/d' mani.yaml;
+			sed -i '/      archived: false/d' mani.yaml;
 			mani refresh --color=false
 			`,
 			WantErr: false,

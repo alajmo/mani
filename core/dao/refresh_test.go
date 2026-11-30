@@ -1000,7 +1000,7 @@ func TestRefresh_CompleteListingIsFetchedOnce(t *testing.T) {
 	// repos and forks and has no limit, and nothing needs to be checked when
 	// no project is stale.
 	for name, input := range map[string]string{
-		"no filters": "sources:\n  - source: github/acme\n    archived: true\n    fork: true\nprojects:\n  gone:\n    url: git@github.com:acme/gone.git\n",
+		"no filters": "sources:\n  - source: github/acme\n    exclude:\n      archived: false\nprojects:\n  gone:\n    url: git@github.com:acme/gone.git\n",
 		"none stale": "sources:\n  - source: github/acme\nprojects:\n  api:\n    url: git@github.com:acme/api.git\n",
 	} {
 		path := writeConfig(t, input)
@@ -1077,8 +1077,8 @@ func TestRefresh_PruneFreesNameAndDirectory(t *testing.T) {
 	// with the same name takes its name and directory in the same run.
 	input := `sources:
   - source: github/acme
-    archived: true
-    fork: true
+    exclude:
+      archived: false
 projects:
   alpha:
     url: git@github.com:acme/alpha-old.git
@@ -1229,8 +1229,8 @@ func TestRefresh_PartialListingMarksNothingStale(t *testing.T) {
 	// it, and exists: it is not stale, and its clone is still discovered.
 	input := `sources:
   - source: github/me-personal
-    archived: true
-    fork: true
+    exclude:
+      archived: false
 projects:
   public:
     url: git@github.com:me-personal/public.git
@@ -1412,7 +1412,7 @@ func TestRefresh_PruneBySourceFreesDirectoryForAnotherSource(t *testing.T) {
 	// The project that one source removes leaves its directory to a repo of
 	// another source in the same run, whichever source comes first.
 	for _, order := range [][]string{{"acme", "other"}, {"other", "acme"}} {
-		input := "sources:\n  - source: github/" + order[0] + "\n    archived: true\n    fork: true\n  - source: github/" + order[1] + "\n    archived: true\n    fork: true\n" +
+		input := "sources:\n  - source: github/" + order[0] + "\n    exclude:\n      archived: false\n  - source: github/" + order[1] + "\n    exclude:\n      archived: false\n" +
 			"projects:\n  old:\n    url: git@github.com:acme/old.git\n  keep:\n    url: git@github.com:acme/keep.git\n"
 		path := writeConfig(t, input)
 
@@ -1489,8 +1489,8 @@ func TestRefresh_PruneAsksBeforeRemoving(t *testing.T) {
 	// answer also decides who gets the name and the directory.
 	input := `sources:
   - source: github/acme
-    archived: true
-    fork: true
+    exclude:
+      archived: false
 projects:
   # the old one
   alpha:
@@ -1626,8 +1626,8 @@ func TestRefresh_PruneOnlyAsksAboutWhatIsGone(t *testing.T) {
 	// projects are possibly gone, never pruned, and not asked about
 	input := `sources:
   - source: github/acme
-    archived: true
-    fork: true
+    exclude:
+      archived: false
 projects:
   public:
     url: git@github.com:acme/public.git
@@ -1658,14 +1658,14 @@ func TestRefresh_PruneAsksOnceForAllSources(t *testing.T) {
 	// project of its own: one question, with each project once.
 	input := `sources:
   - source: github/acme
-    archived: true
-    fork: true
+    exclude:
+      archived: false
   - source: github/acme
-    archived: true
-    fork: true
+    exclude:
+      archived: false
   - source: github/other
-    archived: true
-    fork: true
+    exclude:
+      archived: false
 projects:
   keep:
     url: git@github.com:acme/keep.git
@@ -1710,8 +1710,8 @@ func TestRefresh_DoesNotOverwriteAnEditMadeMeanwhile(t *testing.T) {
 	// confirmed. What is written to it in the meantime must not be lost.
 	input := `sources:
   - source: github/acme
-    archived: true
-    fork: true
+    exclude:
+      archived: false
 projects:
   keep:
     url: git@github.com:acme/keep.git
@@ -1981,14 +1981,22 @@ func TestRefresh_ExcludeEndsAConflict(t *testing.T) {
 
 func TestRefresh_ExcludeThatCantBeUsed(t *testing.T) {
 	for body, want := range map[string]string{
-		"exclude:\n      repos: [\"[a\"]":     `exclude.repos has "[a", which is not a valid pattern`,
-		"exclude:\n      repos: [\"\"]":       "an entry of exclude.repos is empty",
+		"exclude:\n      repos: [\"[a\"]":       `exclude.repos has "[a", which is not a valid pattern`,
+		"exclude:\n      repos: [\"\"]":         "an entry of exclude.repos is empty",
 		"exclude:\n      topics: [\" \"]":       "an entry of exclude.topics is empty",
-		"exclude: [api]":                        "line 3: exclude is not a mapping: it takes `repos` and `topics`, each a list",
+		"exclude: [api]":                        "line 3: exclude is not a mapping: it takes `archived` and `forks`, each true or false, and `repos` and `topics`, each a list",
 		"exclude: api":                          "line 3: exclude is not a mapping",
 		"exclude:\n      repos: api":            "line 4: exclude.repos is not a list of strings",
 		"exclude:\n      topics:\n        a: b": "line 5: exclude.topics is not a list of strings",
-		"exclude:\n      tags: [deprecated]":    "line 4: exclude has no `tags`: it takes `repos` and `topics`, each a list",
+		"exclude:\n      tags: [deprecated]":    "line 4: exclude has no `tags`: it takes `archived` and `forks`",
+		"exclude:\n      archived: [a]":         "line 4: exclude.archived is not true or false",
+		"exclude:\n      forks: maybe":          "line 4: exclude.forks is not true or false",
+		"exclude:\n      fork: true":            "line 4: exclude has no `fork`",
+
+		// What a source doesn't have, also what goes under exclude
+		"archived: true": "line 3: a source has no `archived`: archived repos are left out with `exclude: archived:`, which is true unless it is set to false",
+		"fork: false":    "line 3: a source has no `fork`: forks are left out with `exclude: forks: true`",
+		"no_tag: true":   "line 3: a source has no `no_tag`: it takes `source`, `path`, `limit`, `no_tags`, `no_topic_tags` and `exclude`",
 	} {
 		path := writeConfig(t, "sources:\n  - source: github/acme\n    "+body+"\nprojects:\n")
 		before := readConfig(t, path)
@@ -2008,8 +2016,8 @@ func TestRefresh_PruneRemovesEveryProjectOfARepoThatIsGone(t *testing.T) {
 	// gone, both are.
 	input := `sources:
   - source: github/acme
-    archived: true
-    fork: true
+    exclude:
+      archived: false
 projects:
   api:
     url: git@github.com:acme/api.git
@@ -2065,7 +2073,7 @@ func TestRefresh_CompleteListingThatIsPartial(t *testing.T) {
 	listed := []Project{{Name: "api", Path: "api", URL: "git@github.com:me/api.git"}}
 	fetch := func(_ context.Context, src sources.Source) (sourceRepos, error) {
 		// The complete listing is the one that includes archived repos
-		return sourceRepos{Projects: listed, Partial: src.Archived}, nil
+		return sourceRepos{Projects: listed, Partial: src.IncludesArchived()}, nil
 	}
 	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
 
@@ -2103,7 +2111,7 @@ func TestRefresh_ClonesOfReposThatTheSourceLeavesOut(t *testing.T) {
 	fetch := func(_ context.Context, src sources.Source) (sourceRepos, error) {
 		var listed sourceRepos
 		for _, p := range all {
-			if !src.Archived && slices.Contains(p.Tags, "archived") || !src.IncludesForks() && slices.Contains(p.Tags, "fork") {
+			if !src.IncludesArchived() && slices.Contains(p.Tags, "archived") || !src.IncludesForks() && slices.Contains(p.Tags, "fork") {
 				continue
 			}
 			if src.Limit > 0 && len(listed.Projects) == src.Limit {
@@ -2123,16 +2131,17 @@ func TestRefresh_ClonesOfReposThatTheSourceLeavesOut(t *testing.T) {
 	})
 
 	for _, tt := range []struct {
-		source string
-		want   []string
+		exclude string
+		want    []string
 	}{
 		// Archived repos are left out by default, forks are added
-		{"limit: 1", []string{"api", "theirs", "later"}},
-		{"limit: 1\n    fork: false", []string{"api", "later"}},
-		{"archived: true\n    limit: 1\n    fork: false", []string{"api", "old", "later"}},
-		{"archived: true\n    limit: 1", []string{"api", "old", "theirs", "later"}},
+		{"", []string{"api", "theirs", "later"}},
+		{"      archived: true\n      forks: false\n", []string{"api", "theirs", "later"}},
+		{"      forks: true\n", []string{"api", "later"}},
+		{"      archived: false\n      forks: true\n", []string{"api", "old", "later"}},
+		{"      archived: false\n", []string{"api", "old", "theirs", "later"}},
 	} {
-		path := writeConfig(t, "sources:\n  - source: github/acme\n    "+tt.source+"\n    exclude:\n      topics: [deprecated]\nprojects:\n")
+		path := writeConfig(t, "sources:\n  - source: github/acme\n    limit: 1\n    exclude:\n"+tt.exclude+"      topics: [deprecated]\nprojects:\n")
 		res, err := refreshMani(path, false, true, fetch, nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -2143,7 +2152,7 @@ func TestRefresh_ClonesOfReposThatTheSourceLeavesOut(t *testing.T) {
 			got = append(got, p.Name)
 		}
 		if !reflect.DeepEqual(got, tt.want) || len(res.NotAdded) != 0 {
-			t.Errorf("%q: added = %v, not added = %+v; want %v", tt.source, got, res.NotAdded, tt.want)
+			t.Errorf("%q: added = %v, not added = %+v; want %v", tt.exclude, got, res.NotAdded, tt.want)
 		}
 	}
 }

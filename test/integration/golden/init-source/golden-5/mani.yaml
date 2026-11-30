@@ -1,6 +1,8 @@
 sources:
   - source: github-org/acme
     limit: 1000
+    exclude:
+      archived: true
 
 projects:
   alpha:

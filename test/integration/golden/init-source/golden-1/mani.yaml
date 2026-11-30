@@ -1,6 +1,8 @@
 sources:
   - source: gitea-org/acme
     limit: 1000
+    exclude:
+      archived: true
 
 projects:
   tea-one:

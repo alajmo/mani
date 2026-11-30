@@ -531,13 +531,14 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		}
 		src.Path = initFlags.SourcePath
 		src.Limit = initFlags.Limit
-		src.Archived = initFlags.Archived
-		if !initFlags.Fork {
-			src.Fork = &initFlags.Fork
-		}
 		src.NoTags = initFlags.NoTags
 		src.NoTopicTags = initFlags.NoTopicTags
-		src.Exclude = sources.Exclude{Repos: initFlags.ExcludeRepos, Topics: initFlags.ExcludeTopics}
+		src.Exclude = sources.Exclude{
+			Archived: &initFlags.ExcludeArchived,
+			Forks:    initFlags.ExcludeForks,
+			Repos:    initFlags.ExcludeRepos,
+			Topics:   initFlags.ExcludeTopics,
+		}
 		if err := src.Validate(); err != nil {
 			return []Project{}, nil, err
 		}
@@ -663,33 +664,32 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 			if s.Limit > 0 {
 				txt += fmt.Sprintf("\n    limit: %d", s.Limit)
 			}
-			if s.Archived {
-				txt += "\n    archived: true"
-			}
-			if !s.IncludesForks() {
-				txt += "\n    fork: false"
-			}
 			if s.NoTags {
 				txt += "\n    no_tags: true"
 			}
 			if s.NoTopicTags {
 				txt += "\n    no_topic_tags: true"
 			}
-			if !s.Exclude.Empty() {
-				txt += "\n    exclude:"
-				list := func(key string, values []string) {
-					if len(values) == 0 {
-						return
-					}
-					quoted := make([]string, len(values))
-					for i, v := range values {
-						quoted[i] = yamlQuoteFlow(v)
-					}
-					txt += "\n      " + key + ": [" + strings.Join(quoted, ", ") + "]"
-				}
-				list("repos", s.Exclude.Repos)
-				list("topics", s.Exclude.Topics)
+
+			// `archived` is always written, so the config says that archived
+			// repos are left out
+			txt += "\n    exclude:"
+			txt += fmt.Sprintf("\n      archived: %t", !s.IncludesArchived())
+			if !s.IncludesForks() {
+				txt += "\n      forks: true"
 			}
+			list := func(key string, values []string) {
+				if len(values) == 0 {
+					return
+				}
+				quoted := make([]string, len(values))
+				for i, v := range values {
+					quoted[i] = yamlQuoteFlow(v)
+				}
+				txt += "\n      " + key + ": [" + strings.Join(quoted, ", ") + "]"
+			}
+			list("repos", s.Exclude.Repos)
+			list("topics", s.Exclude.Topics)
 			return txt
 		},
 	}

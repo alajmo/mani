@@ -3,9 +3,9 @@
 
 sources:
   - source: github-org/acme
-    archived: true
     no_tags: true
     exclude:
+      archived: false
       repos: ["alp*"]
       topics: [Go]
 

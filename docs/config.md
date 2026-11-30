@@ -466,33 +466,34 @@ sources:
   - source: github/my-org       # verbatim --source flag value
     path: my-org                # common path prefix for this source's projects
     limit: 1000                 # max repos to fetch
-    archived: true              # include archived repos (default false: leave them out)
-    fork: false                 # leave forks out (default true: include them)
     no_tags: false              # omit all synthesized tags
     no_topic_tags: false        # omit topic tags only
     exclude:                    # repos that are never added
+      archived: true            # archived repos (default true: left out)
+      forks: true               # forks (default false: added)
       repos: [sandbox, legacy-*]
       topics: [deprecated]
 
   - source: codeberg/joe        # Codeberg / Forgejo / Gitea via tea
 ```
 
-The optional `archived` and `fork` fields say whether the archived repositories
-and the forks of the source are added. Archived repositories are left out
-unless the source has `archived: true` (`mani init --archived`). Forks are added
-unless it has `fork: false` (`mani init --fork=false`). A scaffolded config
-only carries these keys when they differ from the default.
+The optional `exclude:` block says which repositories of the source are left
+out:
 
-The optional `exclude:` block leaves repositories of the source out as well:
-
+- `archived` — the archived repositories. They are left out unless it is set
+  to `false`, also when a source has no `exclude:` block. `mani init` always
+  writes it.
+- `forks` — the forks. They are added unless it is set to `true`.
 - `repos` — names of repositories, or glob patterns that match a whole name
   (`legacy-*`, `v[0-9]`). Names are compared without regard to case.
 - `topics` — a repository with one of these topics is left out. Topics are
   compared without regard to case, and are matched also when the source
-  writes no tags (`no_tags`, `no_topic_tags`). Whether a repository is archived
-  or a fork is not a topic: use `archived` and `fork` for those.
+  writes no tags (`no_tags`, `no_topic_tags`).
 
-Set them on init with `--exclude-repos` and `--exclude-topics`.
+Set them on init with `--exclude-archived`, `--exclude-forks`,
+`--exclude-repos` and `--exclude-topics`. A key that a source or its `exclude:`
+block doesn't have is an error, so that a typo doesn't add what was to be left
+out.
 
 What a source leaves out is never added by `mani refresh` or `mani init`, also
 not when a clone of it is found on disk: a repository that is not in the

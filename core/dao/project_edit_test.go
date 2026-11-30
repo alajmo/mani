@@ -677,7 +677,7 @@ func TestEdit_ProjectAfterAValueThatKeepsItsLineBreaks(t *testing.T) {
 	}
 
 	// The same for a refresh that prunes the two projects after it
-	input = "sources:\n  - source: github/acme\n    archived: true\n    fork: true\nprojects:\n  a:\n    url: git@github.com:acme/a.git\n    env:\n      X: |+\n        hi\n\n  b:\n    url: git@github.com:acme/b.git\n\n  c:\n    url: git@github.com:acme/c.git\n\ntasks:\n  hello:\n    cmd: echo\n"
+	input = "sources:\n  - source: github/acme\n    exclude:\n      archived: false\nprojects:\n  a:\n    url: git@github.com:acme/a.git\n    env:\n      X: |+\n        hi\n\n  b:\n    url: git@github.com:acme/b.git\n\n  c:\n    url: git@github.com:acme/c.git\n\ntasks:\n  hello:\n    cmd: echo\n"
 	path = writeConfig(t, input)
 	fetch := fixedFetch([]Project{
 		{Name: "a", Path: "a", URL: "git@github.com:acme/a.git"},

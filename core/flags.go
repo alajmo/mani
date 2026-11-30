@@ -128,12 +128,12 @@ type InitFlags struct {
 	Source      string // raw flag value, e.g. "github/my-org"
 	SourcePath  string // common path prefix for the source's projects
 	Limit       int
-	Archived    bool // include archived repos (default false = exclude)
-	Fork        bool // include forks (default true = include)
 	NoTags      bool
 	NoTopicTags bool
 
 	// What the source leaves out (its `exclude:` block)
-	ExcludeRepos  []string
-	ExcludeTopics []string
+	ExcludeArchived bool // archived repos (default true)
+	ExcludeForks    bool // forks (default false)
+	ExcludeRepos    []string
+	ExcludeTopics   []string
 }

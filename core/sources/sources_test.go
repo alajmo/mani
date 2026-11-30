@@ -103,57 +103,73 @@ func TestSource_ToGitHubListOptions(t *testing.T) {
 		t.Fatalf("default fork should map to no filter (nil), got %v", *opts.Fork)
 	}
 
-	// Include (true) means NO filter: the provider pointer is nil.
+	// Include means NO filter: the provider pointer is nil.
 	yes, no := true, false
-	incl := Source{Source: "github/x", Archived: true, Fork: &yes}.ToGitHubListOptions()
+	incl := Source{Source: "github/x", Exclude: Exclude{Archived: &no}}.ToGitHubListOptions()
 	if incl.Archived != nil {
-		t.Fatalf("archived:true should map to no filter (nil), got %v", *incl.Archived)
+		t.Fatalf("exclude archived:false should map to no filter (nil), got %v", *incl.Archived)
 	}
 	if incl.Fork != nil {
-		t.Fatalf("fork:true should map to no filter (nil), got %v", *incl.Fork)
+		t.Fatalf("forks should map to no filter (nil), got %v", *incl.Fork)
 	}
 
-	excl := Source{Source: "github/x", Fork: &no}.ToGitHubListOptions()
+	excl := Source{Source: "github/x", Exclude: Exclude{Archived: &yes, Forks: true}}.ToGitHubListOptions()
+	if excl.Archived == nil || *excl.Archived != false {
+		t.Fatalf("exclude archived:true should map to filter=&false, got %v", excl.Archived)
+	}
 	if excl.Fork == nil || *excl.Fork != false {
-		t.Fatalf("fork:false should map to filter=&false, got %v", excl.Fork)
+		t.Fatalf("exclude forks:true should map to filter=&false, got %v", excl.Fork)
 	}
 }
 
-func TestSource_Switches(t *testing.T) {
-	// The `fork` key defaults to including forks when it is not written
-	for yamlText, want := range map[string]bool{
-		"source: github/x":              true,
-		"source: github/x\nfork: true":  true,
-		"source: github/x\nfork: false": false,
+func TestSource_ExcludeArchivedAndForks(t *testing.T) {
+	// Archived repos are left out unless `archived: false`, and forks are
+	// added unless `forks: true`
+	for yamlText, want := range map[string][2]bool{
+		"source: github/x":                                         {false, true},
+		"source: github/x\nexclude:\n  repos: [a]":                 {false, true},
+		"source: github/x\nexclude:\n  archived: true":             {false, true},
+		"source: github/x\nexclude:\n  archived: false":            {true, true},
+		"source: github/x\nexclude:\n  forks: false":               {false, true},
+		"source: github/x\nexclude:\n  forks: true":                {false, false},
+		"source: github/x\nexclude:\n  archived: no\n  forks: yes": {true, false},
 	} {
 		var s Source
 		if err := yaml.Unmarshal([]byte(yamlText), &s); err != nil {
-			t.Fatal(err)
+			t.Fatalf("%q: %v", yamlText, err)
 		}
-		if got := s.IncludesForks(); got != want {
-			t.Errorf("%q: IncludesForks() = %v, want %v", yamlText, got, want)
+		if got := [2]bool{s.IncludesArchived(), s.IncludesForks()}; got != want {
+			t.Errorf("%q: includes archived, forks = %v, want %v", yamlText, got, want)
 		}
 	}
 
 	// A source that lists every repo there is
-	no := false
+	yes, no := true, false
 	for _, s := range []Source{
 		{Source: "github/x"},
-		{Source: "github/x", Fork: &no, Limit: 10},
+		{Source: "github/x", Exclude: Exclude{Archived: &no, Forks: true}},
+		{Source: "github/x", Exclude: Exclude{Archived: &no}, Limit: 10},
 	} {
 		if !s.Filtered() {
 			t.Errorf("%+v: Filtered() = false, want true", s)
 		}
 		c := s.Complete()
-		if c.Filtered() || !c.Archived || !c.IncludesForks() || c.Limit != 0 {
+		if c.Filtered() || !c.IncludesArchived() || !c.IncludesForks() || c.Limit != 0 {
 			t.Errorf("%+v: Complete() = %+v, which leaves repos out", s, c)
 		}
 		if c.Source != s.Source {
 			t.Errorf("Complete() changed the source to %q", c.Source)
 		}
 	}
-	if (Source{Source: "github/x", Archived: true}).Filtered() {
+	if (Source{Source: "github/x", Exclude: Exclude{Archived: &no}}).Filtered() {
 		t.Error("a source that includes archived repos and forks, without a limit, lists every repo")
+	}
+
+	// Complete doesn't change the source it is made from
+	s := Source{Source: "github/x", Exclude: Exclude{Archived: &yes, Forks: true}}
+	s.Complete()
+	if s.IncludesArchived() || s.IncludesForks() {
+		t.Error("Complete() changed the source")
 	}
 }
 
@@ -167,7 +183,8 @@ func TestSource_ToGiteaListOptions(t *testing.T) {
 	if opts.Archived == nil || *opts.Archived != false {
 		t.Fatalf("default archived should map to filter=&false, got %v", opts.Archived)
 	}
-	incl := Source{Source: "codeberg/y", Archived: true}.ToGiteaListOptions()
+	no := false
+	incl := Source{Source: "codeberg/y", Exclude: Exclude{Archived: &no}}.ToGiteaListOptions()
 	if incl.Archived != nil {
 		t.Fatalf("archived:true should map to no filter (nil), got %v", *incl.Archived)
 	}

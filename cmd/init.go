@@ -44,11 +44,11 @@ what is in its way: nothing is renamed to make it fit. With --auto-discovery
 that is a repository of the source whose directory holds a clone of another
 repository, or a local repository with the name of another project.
 
-Archived repositories are left out unless --archived is given, and forks are
-added unless --fork=false is given. --exclude-repos leaves repositories out by
-name, and --exclude-topics by topic: they are written to the 'exclude:' block of
-the source. 'mani refresh' follows all of them, and a clone of a repository
-that is left out is not added either.
+Archived repositories are left out unless --exclude-archived=false is given,
+and forks are added unless --exclude-forks is given. --exclude-repos leaves
+repositories out by name, and --exclude-topics by topic. They are all written
+to the 'exclude:' block of the source, which 'mani refresh' follows, and a
+clone of a repository that is left out is not added either.
 
 The provider's CLI must be installed and authenticated before use.
 The auto-detect form (github/, gitea/, …) probes the org endpoint first
@@ -68,10 +68,10 @@ probe and go directly to the right endpoint.`,
   mani init --source github/my-org --source-path my-org
 
   # Initialize from a Gitea org, including archived repos
-  mani init --source gitea/my-org --archived
+  mani init --source gitea/my-org --exclude-archived=false
 
   # Initialize from a GitHub org, without forks, sandbox repos, and repos with the topic deprecated
-  mani init --source github/my-org --fork=false --exclude-repos 'sandbox-*' --exclude-topics deprecated
+  mani init --source github/my-org --exclude-forks --exclude-repos 'sandbox-*' --exclude-topics deprecated
 
   # Initialize from a GitHub org with a smaller limit and no topic tags
   mani init --source github/my-org --limit 50 --no-topic-tags
@@ -86,7 +86,7 @@ probe and go directly to the right endpoint.`,
 		Run: func(cmd *cobra.Command, args []string) {
 			// The flags that say what is fetched from a source
 			if initFlags.Source == "" {
-				for _, flag := range []string{"source-path", "limit", "archived", "fork", "no-tags", "no-topic-tags", "exclude-repos", "exclude-topics"} {
+				for _, flag := range []string{"source-path", "limit", "no-tags", "no-topic-tags", "exclude-archived", "exclude-forks", "exclude-repos", "exclude-topics"} {
 					if cmd.Flags().Changed(flag) {
 						core.CheckIfError(fmt.Errorf("--%s requires --source", flag))
 					}
@@ -116,10 +116,10 @@ probe and go directly to the right endpoint.`,
 	cmd.Flags().StringVar(&initFlags.Source, "source", "", "remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)")
 	cmd.Flags().StringVar(&initFlags.SourcePath, "source-path", "", "common path prefix under which the source's projects are placed")
 	cmd.Flags().IntVar(&initFlags.Limit, "limit", 1000, "maximum number of repositories to fetch from the remote source")
-	cmd.Flags().BoolVar(&initFlags.Archived, "archived", false, "include archived repositories")
-	cmd.Flags().BoolVar(&initFlags.Fork, "fork", true, "include forked repositories (--fork=false to leave them out)")
 	cmd.Flags().BoolVar(&initFlags.NoTags, "no-tags", false, "omit synthesized tags from generated projects")
 	cmd.Flags().BoolVar(&initFlags.NoTopicTags, "no-topic-tags", false, "omit the tags that are made from the topics of a repository")
+	cmd.Flags().BoolVar(&initFlags.ExcludeArchived, "exclude-archived", true, "leave out the archived repositories of the source (--exclude-archived=false to add them)")
+	cmd.Flags().BoolVar(&initFlags.ExcludeForks, "exclude-forks", false, "leave out the forks of the source")
 	cmd.Flags().StringSliceVar(&initFlags.ExcludeRepos, "exclude-repos", nil, "repositories of the source to leave out, by name or glob pattern (comma-separated)")
 	cmd.Flags().StringSliceVar(&initFlags.ExcludeTopics, "exclude-topics", nil, "leave out the repositories of the source with one of these topics (comma-separated)")
 
