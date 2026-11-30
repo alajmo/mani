@@ -134,6 +134,6 @@ type InitFlags struct {
 	NoTopicTags bool
 
 	// What the source leaves out (its `exclude:` block)
-	ExcludeRepos []string
-	ExcludeTags  []string
+	ExcludeRepos  []string
+	ExcludeTopics []string
 }

@@ -165,7 +165,7 @@ repository, or a local repository with the name of another project.
 
 Archived repositories are left out unless --archived is given, and forks are
 added unless --fork=false is given. --exclude-repos leaves repositories out by
-name, and --exclude-tags by topic: they are written to the 'exclude:' block of
+name, and --exclude-topics by topic: they are written to the 'exclude:' block of
 the source. 'mani refresh' follows all of them, and a clone of a repository
 that is left out is not added either.
 
@@ -197,7 +197,7 @@ init [flags]
   mani init --source gitea/my-org --archived
 
   # Initialize from a GitHub org, without forks, sandbox repos, and repos with the topic deprecated
-  mani init --source github/my-org --fork=false --exclude-repos 'sandbox-*' --exclude-tags deprecated
+  mani init --source github/my-org --fork=false --exclude-repos 'sandbox-*' --exclude-topics deprecated
 
   # Initialize from a GitHub org with a smaller limit and no topic tags
   mani init --source github/my-org --limit 50 --no-topic-tags
@@ -212,18 +212,18 @@ init [flags]
 ### Options
 
 ```
-      --archived                include archived repositories
-      --auto-discovery          discover local Git repositories and add them to mani.yaml (off with --source, unless given) (default true)
-      --exclude-repos strings   repositories of the source to leave out, by name or glob pattern (comma-separated)
-      --exclude-tags strings    leave out the repositories of the source with one of these topics (comma-separated)
-      --fork                    include forked repositories (--fork=false to leave them out) (default true)
-  -h, --help                    help for init
-      --limit int               maximum number of repositories to fetch from the remote source (default 1000)
-      --no-tags                 omit synthesized tags from generated projects
-      --no-topic-tags           omit the tags that are made from the topics of a repository
-      --source string           remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)
-      --source-path string      common path prefix under which the source's projects are placed
-  -g, --sync-gitignore          synchronize .gitignore file (default true)
+      --archived                 include archived repositories
+      --auto-discovery           discover local Git repositories and add them to mani.yaml (off with --source, unless given) (default true)
+      --exclude-repos strings    repositories of the source to leave out, by name or glob pattern (comma-separated)
+      --exclude-topics strings   leave out the repositories of the source with one of these topics (comma-separated)
+      --fork                     include forked repositories (--fork=false to leave them out) (default true)
+  -h, --help                     help for init
+      --limit int                maximum number of repositories to fetch from the remote source (default 1000)
+      --no-tags                  omit synthesized tags from generated projects
+      --no-topic-tags            omit the tags that are made from the topics of a repository
+      --source string            remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)
+      --source-path string       common path prefix under which the source's projects are placed
+  -g, --sync-gitignore           synchronize .gitignore file (default true)
 ```
 
 ## refresh
@@ -284,16 +284,16 @@ of its source. It is listed on every refresh until then.
 
 A source leaves out its archived repositories, unless it has 'archived: true',
 and its forks when it has 'fork: false'. It leaves repositories out with
-'exclude:' as well, by name (or glob pattern) and by tag, which is a topic of
-the repository. What a source leaves out is never added, also not when a clone
-of it is on disk. A project that is there already is kept.
+'exclude:' as well, by name (or glob pattern) and by topic. What a source
+leaves out is never added, also not when a clone of it is on disk. A project
+that is there already is kept.
 
   sources:
     - source: github/my-org
       fork: false
       exclude:
         repos: [sandbox, legacy-*]
-        tags: [deprecated]
+        topics: [deprecated]
 
 The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI

@@ -199,8 +199,8 @@ func TestSource_MapOptions(t *testing.T) {
 
 func TestSource_Excludes(t *testing.T) {
 	s := Source{Source: "github/x", Exclude: Exclude{
-		Repos: []string{"Sandbox", "legacy-*", "v[0-9]"},
-		Tags:  []string{"Experimental", "deprecated"},
+		Repos:  []string{"Sandbox", "legacy-*", "v[0-9]"},
+		Topics: []string{"Experimental", "deprecated"},
 	}}
 
 	for _, tt := range []struct {
@@ -238,7 +238,7 @@ func TestSource_Excludes(t *testing.T) {
 func TestSource_Validate(t *testing.T) {
 	for _, s := range []Source{
 		{Source: "github/x"},
-		{Source: "github/x", Exclude: Exclude{Repos: []string{"a", "b-*", "[a-c]?"}, Tags: []string{"fork"}}},
+		{Source: "github/x", Exclude: Exclude{Repos: []string{"a", "b-*", "[a-c]?"}, Topics: []string{"go"}}},
 	} {
 		if err := s.Validate(); err != nil {
 			t.Errorf("Validate(%+v) = %v, want no error", s.Exclude, err)
@@ -249,7 +249,7 @@ func TestSource_Validate(t *testing.T) {
 		{Repos: []string{""}},
 		{Repos: []string{"a", " "}},
 		{Repos: []string{"[a"}},
-		{Tags: []string{""}},
+		{Topics: []string{""}},
 	} {
 		if err := (Source{Source: "github/x", Exclude: e}).Validate(); err == nil {
 			t.Errorf("Validate(%+v) = nil, want an error", e)

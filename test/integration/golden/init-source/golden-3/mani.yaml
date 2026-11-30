@@ -5,7 +5,7 @@ sources:
     fork: false
     exclude:
       repos: [gam*]
-      tags: [api, deprecated]
+      topics: [api, deprecated]
 
 projects:
   beta:

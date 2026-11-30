@@ -38,7 +38,7 @@ func TestInitSource(t *testing.T) {
 			// source in the config excludes them for `mani refresh`
 			TestName:   "Initialize from a GitHub organization, leaving out forks, and repos by name and by topic",
 			InputFiles: []string{},
-			TestCmd:    "mani init --source github-org/acme --archived --fork=false --exclude-repos 'gam*' --exclude-tags api,deprecated --sync-gitignore=false --color=false",
+			TestCmd:    "mani init --source github-org/acme --archived --fork=false --exclude-repos 'gam*' --exclude-topics api,deprecated --sync-gitignore=false --color=false",
 			WantErr:    false,
 		},
 

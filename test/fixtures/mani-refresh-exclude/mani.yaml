@@ -7,7 +7,7 @@ sources:
     no_tags: true
     exclude:
       repos: ["alp*"]
-      tags: [Go]
+      topics: [Go]
 
 projects:
   # A project that is there already is kept, also when its repo is excluded.

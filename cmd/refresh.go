@@ -72,16 +72,16 @@ of its source. It is listed on every refresh until then.
 
 A source leaves out its archived repositories, unless it has 'archived: true',
 and its forks when it has 'fork: false'. It leaves repositories out with
-'exclude:' as well, by name (or glob pattern) and by tag, which is a topic of
-the repository. What a source leaves out is never added, also not when a clone
-of it is on disk. A project that is there already is kept.
+'exclude:' as well, by name (or glob pattern) and by topic. What a source
+leaves out is never added, also not when a clone of it is on disk. A project
+that is there already is kept.
 
   sources:
     - source: github/my-org
       fork: false
       exclude:
         repos: [sandbox, legacy-*]
-        tags: [deprecated]
+        topics: [deprecated]
 
 The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI

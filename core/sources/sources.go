@@ -50,11 +50,12 @@ type Exclude struct {
 	// names (legacy-*).
 	Repos []string `yaml:"repos,omitempty"`
 
-	// Tags are topics of repositories: a repository with one of them is left
-	// out. They are matched also when the source is set to not write tags
-	// (no_tags, no_topic_tags). Archived repos and forks are left out with the
-	// `archived` and `fork` switches of the source.
-	Tags []string `yaml:"tags,omitempty"`
+	// Topics are topics of repositories, as GitHub and Gitea call them: a
+	// repository with one of them is left out. They are matched also when the
+	// source is set to not write tags (no_tags, no_topic_tags). Archived repos
+	// and forks are left out with the `archived` and `fork` switches of the
+	// source.
+	Topics []string `yaml:"topics,omitempty"`
 }
 
 // IncludesForks reports whether the forks of the source are added. They are,
@@ -80,7 +81,7 @@ func (s Source) Filtered() bool {
 // written as something else: a typo there would add the repositories that were
 // to be left out.
 func (e *Exclude) UnmarshalYAML(n *yaml.Node) error {
-	const takes = "it takes `repos` and `tags`, each a list"
+	const takes = "it takes `repos` and `topics`, each a list"
 
 	if n.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: exclude is not a mapping: %s", n.Line, takes)
@@ -92,8 +93,8 @@ func (e *Exclude) UnmarshalYAML(n *yaml.Node) error {
 		switch key.Value {
 		case "repos":
 			list = &e.Repos
-		case "tags":
-			list = &e.Tags
+		case "topics":
+			list = &e.Topics
 		default:
 			return fmt.Errorf("line %d: exclude has no `%s`: %s", key.Line, key.Value, takes)
 		}
@@ -106,7 +107,7 @@ func (e *Exclude) UnmarshalYAML(n *yaml.Node) error {
 
 // Empty reports whether nothing is excluded.
 func (e Exclude) Empty() bool {
-	return len(e.Repos) == 0 && len(e.Tags) == 0
+	return len(e.Repos) == 0 && len(e.Topics) == 0
 }
 
 // ExcludesRepo reports whether the repository with the given name is left out
@@ -128,7 +129,7 @@ func (s Source) Excludes(repo string, topics []string) bool {
 	if s.ExcludesRepo(repo) {
 		return true
 	}
-	for _, excluded := range s.Exclude.Tags {
+	for _, excluded := range s.Exclude.Topics {
 		for _, topic := range topics {
 			if strings.EqualFold(topic, excluded) {
 				return true
@@ -149,9 +150,9 @@ func (s Source) Validate() error {
 			return fmt.Errorf("source %s: exclude.repos has %q, which is not a valid pattern", s.Source, pattern)
 		}
 	}
-	for _, tag := range s.Exclude.Tags {
-		if strings.TrimSpace(tag) == "" {
-			return fmt.Errorf("source %s: an entry of exclude.tags is empty", s.Source)
+	for _, topic := range s.Exclude.Topics {
+		if strings.TrimSpace(topic) == "" {
+			return fmt.Errorf("source %s: an entry of exclude.topics is empty", s.Source)
 		}
 	}
 	return nil

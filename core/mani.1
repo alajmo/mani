@@ -200,7 +200,7 @@ repository, or a local repository with the name of another project.
 
 Archived repositories are left out unless --archived is given, and forks are
 added unless --fork=false is given. --exclude-repos leaves repositories out by
-name, and --exclude-tags by topic: they are written to the 'exclude:' block of
+name, and --exclude-topics by topic: they are written to the 'exclude:' block of
 the source. 'mani refresh' follows all of them, and a clone of a repository
 that is left out is not added either.
 
@@ -223,7 +223,7 @@ discover local Git repositories and add them to mani.yaml (off with --source, un
 \fB--exclude-repos=[]\fR
 repositories of the source to leave out, by name or glob pattern (comma-separated)
 .TP
-\fB--exclude-tags=[]\fR
+\fB--exclude-topics=[]\fR
 leave out the repositories of the source with one of these topics (comma-separated)
 .TP
 \fB--fork[=true]\fR
@@ -302,16 +302,16 @@ of its source. It is listed on every refresh until then.
 
 A source leaves out its archived repositories, unless it has 'archived: true',
 and its forks when it has 'fork: false'. It leaves repositories out with
-'exclude:' as well, by name (or glob pattern) and by tag, which is a topic of
-the repository. What a source leaves out is never added, also not when a clone
-of it is on disk. A project that is there already is kept.
+'exclude:' as well, by name (or glob pattern) and by topic. What a source
+leaves out is never added, also not when a clone of it is on disk. A project
+that is there already is kept.
 
   sources:
     - source: github/my-org
       fork: false
       exclude:
         repos: [sandbox, legacy-*]
-        tags: [deprecated]
+        topics: [deprecated]
 
 The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI

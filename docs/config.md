@@ -472,7 +472,7 @@ sources:
     no_topic_tags: false        # omit topic tags only
     exclude:                    # repos that are never added
       repos: [sandbox, legacy-*]
-      tags: [deprecated]
+      topics: [deprecated]
 
   - source: codeberg/joe        # Codeberg / Forgejo / Gitea via tea
 ```
@@ -487,12 +487,12 @@ The optional `exclude:` block leaves repositories of the source out as well:
 
 - `repos` — names of repositories, or glob patterns that match a whole name
   (`legacy-*`, `v[0-9]`). Names are compared without regard to case.
-- `tags` — a repository with one of these topics is left out. Topics are
+- `topics` — a repository with one of these topics is left out. Topics are
   compared without regard to case, and are matched also when the source
   writes no tags (`no_tags`, `no_topic_tags`). Whether a repository is archived
   or a fork is not a topic: use `archived` and `fork` for those.
 
-Set them on init with `--exclude-repos` and `--exclude-tags`.
+Set them on init with `--exclude-repos` and `--exclude-topics`.
 
 What a source leaves out is never added by `mani refresh` or `mani init`, also
 not when a clone of it is found on disk: a repository that is not in the

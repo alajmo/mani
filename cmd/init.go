@@ -46,7 +46,7 @@ repository, or a local repository with the name of another project.
 
 Archived repositories are left out unless --archived is given, and forks are
 added unless --fork=false is given. --exclude-repos leaves repositories out by
-name, and --exclude-tags by topic: they are written to the 'exclude:' block of
+name, and --exclude-topics by topic: they are written to the 'exclude:' block of
 the source. 'mani refresh' follows all of them, and a clone of a repository
 that is left out is not added either.
 
@@ -71,7 +71,7 @@ probe and go directly to the right endpoint.`,
   mani init --source gitea/my-org --archived
 
   # Initialize from a GitHub org, without forks, sandbox repos, and repos with the topic deprecated
-  mani init --source github/my-org --fork=false --exclude-repos 'sandbox-*' --exclude-tags deprecated
+  mani init --source github/my-org --fork=false --exclude-repos 'sandbox-*' --exclude-topics deprecated
 
   # Initialize from a GitHub org with a smaller limit and no topic tags
   mani init --source github/my-org --limit 50 --no-topic-tags
@@ -86,7 +86,7 @@ probe and go directly to the right endpoint.`,
 		Run: func(cmd *cobra.Command, args []string) {
 			// The flags that say what is fetched from a source
 			if initFlags.Source == "" {
-				for _, flag := range []string{"source-path", "limit", "archived", "fork", "no-tags", "no-topic-tags", "exclude-repos", "exclude-tags"} {
+				for _, flag := range []string{"source-path", "limit", "archived", "fork", "no-tags", "no-topic-tags", "exclude-repos", "exclude-topics"} {
 					if cmd.Flags().Changed(flag) {
 						core.CheckIfError(fmt.Errorf("--%s requires --source", flag))
 					}
@@ -121,7 +121,7 @@ probe and go directly to the right endpoint.`,
 	cmd.Flags().BoolVar(&initFlags.NoTags, "no-tags", false, "omit synthesized tags from generated projects")
 	cmd.Flags().BoolVar(&initFlags.NoTopicTags, "no-topic-tags", false, "omit the tags that are made from the topics of a repository")
 	cmd.Flags().StringSliceVar(&initFlags.ExcludeRepos, "exclude-repos", nil, "repositories of the source to leave out, by name or glob pattern (comma-separated)")
-	cmd.Flags().StringSliceVar(&initFlags.ExcludeTags, "exclude-tags", nil, "leave out the repositories of the source with one of these topics (comma-separated)")
+	cmd.Flags().StringSliceVar(&initFlags.ExcludeTopics, "exclude-topics", nil, "leave out the repositories of the source with one of these topics (comma-separated)")
 
 	return &cmd
 }

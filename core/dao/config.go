@@ -537,7 +537,7 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		}
 		src.NoTags = initFlags.NoTags
 		src.NoTopicTags = initFlags.NoTopicTags
-		src.Exclude = sources.Exclude{Repos: initFlags.ExcludeRepos, Tags: initFlags.ExcludeTags}
+		src.Exclude = sources.Exclude{Repos: initFlags.ExcludeRepos, Topics: initFlags.ExcludeTopics}
 		if err := src.Validate(); err != nil {
 			return []Project{}, nil, err
 		}
@@ -688,7 +688,7 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 					txt += "\n      " + key + ": [" + strings.Join(quoted, ", ") + "]"
 				}
 				list("repos", s.Exclude.Repos)
-				list("tags", s.Exclude.Tags)
+				list("topics", s.Exclude.Topics)
 			}
 			return txt
 		},

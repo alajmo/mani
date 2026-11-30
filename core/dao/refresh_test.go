@@ -1902,7 +1902,7 @@ func TestRefresh_Exclude(t *testing.T) {
   - source: github/acme
     exclude:
       repos: [Sandbox, "legacy-*"]
-      tags: [Deprecated]
+      topics: [Deprecated]
 projects:
   legacy-app:
     url: git@github.com:acme/legacy-app.git
@@ -1983,12 +1983,12 @@ func TestRefresh_ExcludeThatCantBeUsed(t *testing.T) {
 	for body, want := range map[string]string{
 		"exclude:\n      repos: [\"[a\"]":     `exclude.repos has "[a", which is not a valid pattern`,
 		"exclude:\n      repos: [\"\"]":       "an entry of exclude.repos is empty",
-		"exclude:\n      tags: [\" \"]":       "an entry of exclude.tags is empty",
-		"exclude: [api]":                      "line 3: exclude is not a mapping: it takes `repos` and `tags`, each a list",
-		"exclude: api":                        "line 3: exclude is not a mapping",
-		"exclude:\n      repos: api":          "line 4: exclude.repos is not a list of strings",
-		"exclude:\n      tags:\n        a: b": "line 5: exclude.tags is not a list of strings",
-		"exclude:\n      tag: [fork]":         "line 4: exclude has no `tag`: it takes `repos` and `tags`, each a list",
+		"exclude:\n      topics: [\" \"]":       "an entry of exclude.topics is empty",
+		"exclude: [api]":                        "line 3: exclude is not a mapping: it takes `repos` and `topics`, each a list",
+		"exclude: api":                          "line 3: exclude is not a mapping",
+		"exclude:\n      repos: api":            "line 4: exclude.repos is not a list of strings",
+		"exclude:\n      topics:\n        a: b": "line 5: exclude.topics is not a list of strings",
+		"exclude:\n      tags: [deprecated]":    "line 4: exclude has no `tags`: it takes `repos` and `topics`, each a list",
 	} {
 		path := writeConfig(t, "sources:\n  - source: github/acme\n    "+body+"\nprojects:\n")
 		before := readConfig(t, path)
@@ -2132,7 +2132,7 @@ func TestRefresh_ClonesOfReposThatTheSourceLeavesOut(t *testing.T) {
 		{"archived: true\n    limit: 1\n    fork: false", []string{"api", "old", "later"}},
 		{"archived: true\n    limit: 1", []string{"api", "old", "theirs", "later"}},
 	} {
-		path := writeConfig(t, "sources:\n  - source: github/acme\n    "+tt.source+"\n    exclude:\n      tags: [deprecated]\nprojects:\n")
+		path := writeConfig(t, "sources:\n  - source: github/acme\n    "+tt.source+"\n    exclude:\n      topics: [deprecated]\nprojects:\n")
 		res, err := refreshMani(path, false, true, fetch, nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
