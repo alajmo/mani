@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alajmo/mani/core/sources"
 	"gopkg.in/yaml.v3"
 )
 
@@ -239,6 +240,36 @@ func TestReconcileDiscovered_SourcePathHoldsAnotherRepo(t *testing.T) {
 	}
 	if !reflect.DeepEqual(reasons, wantReasons) {
 		t.Fatalf("conflicts = %v\nwant        %v", reasons, wantReasons)
+	}
+}
+
+func TestInitItems_AreReadBackAsTheyAre(t *testing.T) {
+	// Every value that init writes is read back as it is: also a worktree
+	// path with a comment character, and a branch that YAML would take for
+	// another type
+	p := Project{
+		Name: "app", Path: "app", URL: "git@github.com:acme/app.git",
+		WorktreeList: []Worktree{
+			{Path: "../wt #2", Branch: "null"},
+			{Path: "wt: x", Branch: "true"},
+			{Path: "123", Branch: "0x10"},
+		},
+	}
+	var projects map[string]struct {
+		Worktrees []Worktree `yaml:"worktrees"`
+	}
+	if err := yaml.Unmarshal([]byte(initProjectItem(p)+"\n"), &projects); err != nil {
+		t.Fatalf("%v\n%s", err, initProjectItem(p))
+	}
+	if got := projects["app"].Worktrees; !reflect.DeepEqual(got, p.WorktreeList) {
+		t.Fatalf("worktrees = %+v, want %+v\n%s", got, p.WorktreeList, initProjectItem(p))
+	}
+
+	var srcs []map[string]any
+	s := sources.Source{Source: "github/acme"}
+	// init writes a source two spaces in, under `sources:`
+	if err := yaml.Unmarshal([]byte("  "+initSourceItem(s)+"\n"), &srcs); err != nil || len(srcs) != 1 || srcs[0]["source"] != "github/acme" {
+		t.Fatalf("source = %v, %v\n%s", srcs, err, initSourceItem(s))
 	}
 }
 

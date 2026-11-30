@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -375,5 +376,60 @@ func TestListAll_FallsBackToUserWhenTheAPIErrorIsPrinted(t *testing.T) {
 	f = &fakeRunner{responses: map[string]string{"/orgs/jane/repos?page=1&limit=50": `{"message":"GetOrgByName"}`}}
 	if _, _, err := ListAll(context.Background(), ListOptions{Name: "jane", Hint: HintOrg}, f.run); err == nil {
 		t.Fatal("expected the error of the organization endpoint")
+	}
+}
+
+func TestList_HostIsListedWithItsLogin(t *testing.T) {
+	// A source of a host (codeberg.org) is listed with the tea login of that
+	// host, and not with the default login, which is another server here
+	logins := `[
+		{"Name":"work","URL":"https://gitea.example.com","Default":"true"},
+		{"Name":"cb","URL":"https://codeberg.org/","Default":"false"},
+		{"Name":"cb2","URL":"https://codeberg.org","Default":"false"}
+	]`
+	var calls [][]string
+	run := func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, args)
+		switch strings.Join(args, " ") {
+		case "logins list --output json":
+			return []byte(logins), nil
+		case "api --login cb /orgs/joe/repos?page=1&limit=50":
+			return []byte(`[{"name":"x","full_name":"joe/x"}]`), nil
+		case "api --login cb /orgs/joe/repos?page=2&limit=50":
+			return []byte(`[]`), nil
+		}
+		return nil, errors.New("unexpected args: " + strings.Join(args, " "))
+	}
+
+	repos, _, err := ListAll(context.Background(), ListOptions{Name: "joe", Hint: HintOrg, Host: "codeberg.org"}, run)
+	if err != nil || len(repos) != 1 {
+		t.Fatalf("repos = %v, err = %v; calls = %v", repos, err, calls)
+	}
+
+	// Lower-case keys, and a URL without a scheme
+	logins = `[{"name":"cb","url":"codeberg.org"}]`
+	if _, _, err := ListAll(context.Background(), ListOptions{Name: "joe", Hint: HintOrg, Host: "codeberg.org"}, run); err != nil {
+		t.Fatalf("err = %v; calls = %v", err, calls)
+	}
+
+	// No login of the host
+	logins = `[{"Name":"work","URL":"https://gitea.example.com"}]`
+	_, _, err = ListAll(context.Background(), ListOptions{Name: "joe", Hint: HintOrg, Host: "codeberg.org"}, run)
+	if err == nil || err.Error() != "tea has no login for codeberg.org: add one with `tea login add --url https://codeberg.org`" {
+		t.Fatalf("err = %v; expected that there is no login for codeberg.org", err)
+	}
+
+	// Without a host, no login is chosen: tea's default one is used
+	calls = nil
+	f := &fakeRunner{responses: map[string]string{
+		"/orgs/joe/repos?page=1&limit=50": `[]`,
+	}}
+	if _, _, err := ListAll(context.Background(), ListOptions{Name: "joe", Hint: HintOrg}, f.run); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range f.calls {
+		if slices.Contains(c, "--login") || c[0] == "logins" {
+			t.Fatalf("calls = %v; expected the default login", f.calls)
+		}
 	}
 }

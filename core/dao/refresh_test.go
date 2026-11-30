@@ -2018,6 +2018,16 @@ func TestRefresh_ExcludeThatCantBeUsed(t *testing.T) {
 			t.Fatalf("%q: the config was changed", body)
 		}
 	}
+
+	// A source whose name is not one that the provider allows is not fetched
+	path := writeConfig(t, "sources:\n  - source: \"github/acme #x\"\nprojects:\n")
+	_, err := refreshMani(path, false, false, func(context.Context, sources.Source) (sourceRepos, error) {
+		t.Fatal("the source was fetched")
+		return sourceRepos{}, nil
+	}, nil, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), `invalid source "github/acme #x": "acme #x" is not a user or organization name`) {
+		t.Fatalf("err = %v; expected the source to be invalid", err)
+	}
 }
 
 func TestRefresh_PruneLeavesTheCloneOfAProjectInItsDirectory(t *testing.T) {

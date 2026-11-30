@@ -218,9 +218,13 @@ func (s Source) Excludes(repo string, topics []string) bool {
 	return false
 }
 
-// Validate returns an error when the `exclude:` block of the source can't be
-// used: an entry is empty, or is not a valid pattern.
+// Validate returns an error when the source can't be used: its provider or
+// name is not one there is, or an entry of its `exclude:` block or of its
+// `tags_from` is not valid.
 func (s Source) Validate() error {
+	if _, err := parseProviderName(s.Source); err != nil {
+		return err
+	}
 	for _, pattern := range s.Exclude.Repos {
 		if strings.TrimSpace(pattern) == "" {
 			return fmt.Errorf("source %s: an entry of exclude.repos is empty", s.Source)
@@ -301,6 +305,17 @@ func (s Source) Hint() string {
 	return pn.hint
 }
 
+// Host returns the host that the source is of, when its provider names one:
+// "codeberg.org" for codeberg/<name>. It is empty for the other providers, whose
+// host is the one that the CLI is logged in to by default.
+func (s Source) Host() string {
+	pn, err := parseProviderName(s.Source)
+	if err != nil {
+		return ""
+	}
+	return pn.host
+}
+
 // Label returns the verbatim source string for display in errors and
 // refresh summaries (e.g. "codeberg/joe", not "gitea/joe").
 func (s Source) Label() string {
@@ -330,6 +345,7 @@ func (s Source) ToGiteaListOptions() gitea.ListOptions {
 	return gitea.ListOptions{
 		Name:     s.Name(),
 		Hint:     gitea.Hint(s.Hint()),
+		Host:     s.Host(),
 		Limit:    s.Limit,
 		Archived: includeFilter(s.IncludesArchived()),
 		Fork:     includeFilter(s.IncludesForks()),
@@ -349,24 +365,27 @@ type providerName struct {
 	raw       string // "codeberg-org"
 	canonical string // "github" | "gitea"
 	hint      string // "" | "org" | "user"
+	host      string // "codeberg.org", or "" for the default login of the CLI
 	name      string // "joe"
 }
 
 // Recognized prefixes. The base name (`github`, `gitea`, …) means
-// auto-detect; the `-org` / `-user` suffix forces a hint.
-var providerPrefixes = map[string]struct{ canonical, hint string }{
-	"github":        {"github", ""},
-	"github-org":    {"github", "org"},
-	"github-user":   {"github", "user"},
-	"gitea":         {"gitea", ""},
-	"gitea-org":     {"gitea", "org"},
-	"gitea-user":    {"gitea", "user"},
-	"forgejo":       {"gitea", ""},
-	"forgejo-org":   {"gitea", "org"},
-	"forgejo-user":  {"gitea", "user"},
-	"codeberg":      {"gitea", ""},
-	"codeberg-org":  {"gitea", "org"},
-	"codeberg-user": {"gitea", "user"},
+// auto-detect; the `-org` / `-user` suffix forces a hint. codeberg is a host:
+// its repos are listed with the tea login of codeberg.org. gitea and forgejo
+// are listed with tea's default login.
+var providerPrefixes = map[string]struct{ canonical, hint, host string }{
+	"github":        {"github", "", ""},
+	"github-org":    {"github", "org", ""},
+	"github-user":   {"github", "user", ""},
+	"gitea":         {"gitea", "", ""},
+	"gitea-org":     {"gitea", "org", ""},
+	"gitea-user":    {"gitea", "user", ""},
+	"forgejo":       {"gitea", "", ""},
+	"forgejo-org":   {"gitea", "org", ""},
+	"forgejo-user":  {"gitea", "user", ""},
+	"codeberg":      {"gitea", "", "codeberg.org"},
+	"codeberg-org":  {"gitea", "org", "codeberg.org"},
+	"codeberg-user": {"gitea", "user", "codeberg.org"},
 }
 
 func parseProviderName(flag string) (providerName, error) {
@@ -378,5 +397,27 @@ func parseProviderName(flag string) (providerName, error) {
 	if !ok {
 		return providerName{}, fmt.Errorf("unsupported source provider %q (supported: github[-org|-user], gitea[-org|-user], forgejo[-org|-user], codeberg[-org|-user])", provider)
 	}
-	return providerName{raw: provider, canonical: p.canonical, hint: p.hint, name: name}, nil
+
+	// The name is put in the path of an API request: it has to be a name that
+	// the provider allows for a user or an organization
+	if ok, allowed := validOwnerName(p.canonical, name); !ok {
+		return providerName{}, fmt.Errorf("invalid source %q: %q is not a user or organization name: it takes %s, and starts with a letter or a digit", flag, name, allowed)
+	}
+	return providerName{raw: provider, canonical: p.canonical, hint: p.hint, host: p.host, name: name}, nil
+}
+
+// validOwnerName reports whether name is a name that the provider allows for a
+// user or an organization, and which characters it allows.
+func validOwnerName(provider, name string) (bool, string) {
+	allowed, chars := "letters, digits and -", "-"
+	if provider == "gitea" {
+		allowed, chars = "letters, digits, -, _ and .", "-_."
+	}
+	for i, r := range name {
+		alnum := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !alnum && (i == 0 || !strings.ContainsRune(chars, r)) {
+			return false, allowed
+		}
+	}
+	return true, allowed
 }

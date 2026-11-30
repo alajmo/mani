@@ -82,7 +82,6 @@ type Config struct {
 	SyncRemotes             *bool  `yaml:"sync_remotes"`
 	SyncGitignore           *bool  `yaml:"sync_gitignore"`
 	RemoveOrphanedWorktrees *bool  `yaml:"remove_orphaned_worktrees"`
-	AutoDiscovery           *bool  `yaml:"auto_discovery"`
 	ReloadTUI               *bool  `yaml:"reload_tui_on_change"`
 
 	// Intermediate
@@ -253,11 +252,6 @@ func ReadConfig(configFilepath string, userConfigPath string, colorFlag bool) (C
 	// Set Remove Orphan Worktrees
 	if config.RemoveOrphanedWorktrees == nil {
 		config.RemoveOrphanedWorktrees = core.Ptr(false)
-	}
-
-	// Set Auto Discovery (mani refresh discovers locally-cloned repos by default)
-	if config.AutoDiscovery == nil {
-		config.AutoDiscovery = core.Ptr(true)
 	}
 
 	configResources, err := config.importConfigs()
@@ -486,6 +480,69 @@ func yamlQuoteFlow(s string) string {
 	return quoted
 }
 
+// initProjectItem is a project as `mani init` writes it, under `projects:`.
+func initProjectItem(p Project) string {
+	txt := yamlQuote(p.Name) + ":"
+
+	if p.Name != p.Path && p.Path != "" {
+		txt += "\n    path: " + yamlQuote(p.Path)
+	}
+	if p.URL != "" {
+		txt += "\n    url: " + yamlQuote(p.URL)
+	}
+	if p.Desc != "" {
+		txt += "\n    desc: " + yamlQuote(p.Desc)
+	}
+	if p.Clone != "" {
+		txt += "\n    clone: " + yamlQuote(p.Clone)
+	}
+	if len(p.Tags) > 0 {
+		txt += "\n    tags:"
+		for _, tag := range p.Tags {
+			txt += "\n      - " + yamlQuote(tag)
+		}
+	}
+	if len(p.WorktreeList) > 0 {
+		txt += "\n    worktrees:"
+		for _, wt := range p.WorktreeList {
+			txt += "\n      - path: " + yamlQuote(wt.Path)
+			txt += "\n        branch: " + yamlQuote(wt.Branch)
+		}
+	}
+	return txt
+}
+
+// initSourceItem is a source as `mani init` writes it, under `sources:`.
+func initSourceItem(s sources.Source) string {
+	txt := "- source: " + yamlQuote(s.Source)
+	if s.Limit > 0 {
+		txt += fmt.Sprintf("\n    limit: %d", s.Limit)
+	}
+	if s.Path != "" {
+		txt += "\n    path: " + yamlQuote(s.Path)
+	}
+	// The defaults are written too, so that the config says which
+	// tags the projects get, and which repos are left out
+	flow := func(values []string) string {
+		quoted := make([]string, len(values))
+		for i, v := range values {
+			quoted[i] = yamlQuoteFlow(v)
+		}
+		return "[" + strings.Join(quoted, ", ") + "]"
+	}
+	txt += "\n    tags_from: " + flow(s.TagKinds())
+	txt += "\n    exclude:"
+	txt += fmt.Sprintf("\n      archived: %t", !s.IncludesArchived())
+	txt += fmt.Sprintf("\n      forks: %t", !s.IncludesForks())
+	if len(s.Exclude.Repos) > 0 {
+		txt += "\n      repos: " + flow(s.Exclude.Repos)
+	}
+	if len(s.Exclude.Topics) > 0 {
+		txt += "\n      topics: " + flow(s.Exclude.Topics)
+	}
+	return txt
+}
+
 // InitMani creates a mani.yaml. It returns the projects that are in it, and the
 // repositories that are left out because their name or directory is in use.
 func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, error) {
@@ -650,65 +707,8 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 	}
 
 	funcMap := template.FuncMap{
-		"projectItem": func(p Project) string {
-			txt := yamlQuote(p.Name) + ":"
-
-			if p.Name != p.Path && p.Path != "" {
-				txt += "\n    path: " + yamlQuote(p.Path)
-			}
-			if p.URL != "" {
-				txt += "\n    url: " + yamlQuote(p.URL)
-			}
-			if p.Desc != "" {
-				txt += "\n    desc: " + yamlQuote(p.Desc)
-			}
-			if p.Clone != "" {
-				txt += "\n    clone: " + yamlQuote(p.Clone)
-			}
-			if len(p.Tags) > 0 {
-				txt += "\n    tags:"
-				for _, tag := range p.Tags {
-					txt += "\n      - " + yamlQuote(tag)
-				}
-			}
-			if len(p.WorktreeList) > 0 {
-				txt += "\n    worktrees:"
-				for _, wt := range p.WorktreeList {
-					txt += "\n      - path: " + wt.Path
-					txt += "\n        branch: " + wt.Branch
-				}
-			}
-			return txt
-		},
-		"sourceItem": func(s sources.Source) string {
-			txt := "- source: " + s.Source
-			if s.Limit > 0 {
-				txt += fmt.Sprintf("\n    limit: %d", s.Limit)
-			}
-			if s.Path != "" {
-				txt += "\n    path: " + yamlQuote(s.Path)
-			}
-			// The defaults are written too, so that the config says which
-			// tags the projects get, and which repos are left out
-			flow := func(values []string) string {
-				quoted := make([]string, len(values))
-				for i, v := range values {
-					quoted[i] = yamlQuoteFlow(v)
-				}
-				return "[" + strings.Join(quoted, ", ") + "]"
-			}
-			txt += "\n    tags_from: " + flow(s.TagKinds())
-			txt += "\n    exclude:"
-			txt += fmt.Sprintf("\n      archived: %t", !s.IncludesArchived())
-			txt += fmt.Sprintf("\n      forks: %t", !s.IncludesForks())
-			if len(s.Exclude.Repos) > 0 {
-				txt += "\n      repos: " + flow(s.Exclude.Repos)
-			}
-			if len(s.Exclude.Topics) > 0 {
-				txt += "\n      topics: " + flow(s.Exclude.Topics)
-			}
-			return txt
-		},
+		"projectItem": initProjectItem,
+		"sourceItem":  initSourceItem,
 	}
 
 	tmpl, err := template.New("init").Funcs(funcMap).Parse(`{{- if .Sources }}sources:

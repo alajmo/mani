@@ -30,12 +30,20 @@ func RunTui(config *dao.Config, themeName string, reload bool) {
 type App struct {
 	App  *tview.Application
 	Path string
+
+	// UserConfig is the user config that the TUI was started with
+	// (--user-config). It is kept here, and not read from misc.Config, which
+	// the event loop replaces while a reload reads the config off it.
+	UserConfig string
 }
 
 func NewApp(config *dao.Config, themeName string) *App {
 	app := &App{
 		App:  tview.NewApplication(),
 		Path: config.Path,
+	}
+	if config.UserConfigFile != nil {
+		app.UserConfig = *config.UserConfigFile
 	}
 	app.setupApp(config, themeName)
 
@@ -49,11 +57,7 @@ func (app *App) Run() error {
 func (app *App) Reload() {
 	// Read + parse the config off the event loop so disk I/O does not block the UI.
 	// With the user config that the TUI was started with (--user-config)
-	userConfig := ""
-	if misc.Config != nil && misc.Config.UserConfigFile != nil {
-		userConfig = *misc.Config.UserConfigFile
-	}
-	config, configErr := dao.ReadConfig(app.Path, userConfig, true)
+	config, configErr := dao.ReadConfig(app.Path, app.UserConfig, true)
 	if configErr != nil {
 		// A transient bad save while editing the watched file must not kill the
 		// TUI. Surface the parse error and keep the previously loaded config.

@@ -90,6 +90,22 @@ func TestInitSource(t *testing.T) {
 			TestCmd:    "mani init --source github-org/acme --tags-from= --sync-gitignore=false --color=false",
 			WantErr:    false,
 		},
+
+		{
+			// tea's default login is another server: the repos of codeberg.org
+			// are listed with its login of codeberg.org
+			TestName:   "Initialize from a Codeberg organization, with the tea login of codeberg.org",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source codeberg-org/acme --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "Error when tea has no login for codeberg.org",
+			InputFiles: []string{},
+			TestCmd:    "TEA_MOCK_NO_CODEBERG=1 mani init --source codeberg-org/acme --sync-gitignore=false --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

@@ -153,6 +153,10 @@ Supported providers:
   - gitea-org/&lt;name&gt;, forgejo-org/&lt;name&gt;, codeberg-org/&lt;name&gt;        (requires 'tea')
   - gitea-user/&lt;name&gt;, forgejo-user/&lt;name&gt;, codeberg-user/&lt;name&gt;    (requires 'tea')
 
+codeberg/ lists the repositories of codeberg.org, with tea's login of
+codeberg.org ('tea login add --url https://codeberg.org'). gitea/ and forgejo/
+list those of the server of tea's default login.
+
 With --source, the repositories that are cloned locally already are not added,
 unless --auto-discovery is given. 'mani refresh' adds them later, as it does
 for every repository that is cloned by hand: set 'auto_discovery: false' in

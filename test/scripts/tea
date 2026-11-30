@@ -1,15 +1,32 @@
 #!/bin/bash
 # Mock `tea` CLI for mani integration tests.
 #
-# mani's gitea provider only ever runs `tea api ...`. This mock answers the
-# auth-user probe (`tea api user`) and the paginated org listing
-# (`tea api /orgs/<name>/repos?page=N&limit=50`) with canned JSON for the
-# org `acme` on a fictional Gitea host. Returning fewer than 50 repos on
-# page 1 stops pagination, so only page 1 is ever requested.
+# mani's gitea provider runs `tea api ...`, and `tea logins list` for a
+# codeberg source. This mock answers the auth-user probe (`tea api user`), the
+# paginated org listing (`tea api /orgs/<name>/repos?page=N&limit=50`) with
+# canned JSON for the org `acme` on a fictional Gitea host, and the logins,
+# with which the org `acme` on codeberg.org is listed (`tea api --login ...`).
 
 args="$*"
 
 case "$args" in
+  # The logins of tea: the default one is another server than codeberg.org,
+  # which has a login of its own unless TEA_MOCK_NO_CODEBERG is set
+  "logins list --output json")
+    if [ -n "$TEA_MOCK_NO_CODEBERG" ]; then
+      echo '[{"Name":"work","URL":"https://gitea.example.com","Default":"true"}]'
+    else
+      echo '[{"Name":"work","URL":"https://gitea.example.com","Default":"true"},{"Name":"codeberg","URL":"https://codeberg.org","Default":"false"}]'
+    fi
+    ;;
+  # The org acme on codeberg.org, listed with its login
+  *"api --login codeberg /orgs/acme/repos"*)
+    cat <<'JSON'
+[
+  {"name":"berry","full_name":"acme/berry","ssh_url":"git@codeberg.org:acme/berry.git","clone_url":"https://codeberg.org/acme/berry.git","description":"A Codeberg repo","default_branch":"main","private":false,"internal":false,"archived":false,"fork":false,"size":10,"topics":[]}
+]
+JSON
+    ;;
   *"api user"*)
     echo '{"login":"mani-bot"}'
     ;;

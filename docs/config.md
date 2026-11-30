@@ -44,7 +44,8 @@ sync_gitignore: true
 # When true, 'mani refresh' also discovers git repositories cloned into the
 # config directory by hand and adds them to projects (the same local
 # discovery 'mani init' performs). Set to false to make refresh only re-query
-# the remote sources block.
+# the remote sources block. It is read from the config that is refreshed, not
+# from the configs that it imports.
 auto_discovery: true
 
 # When running the TUI, specifies whether it should reload when the mani config is changed
@@ -533,9 +534,14 @@ project key stays `alpha`. Omit it for a flat layout (path = repo name).
 Set it on init with `--source-path`. Accepted source prefixes:
 
 - `github/<org-or-user>`
-- `gitea/<owner>`, `forgejo/<owner>`, `codeberg/<owner>` — all three are
-  aliases that route through the same Gitea-compatible backend. Which
-  instance is queried is determined by the `tea` CLI's active login.
+- `gitea/<owner>`, `forgejo/<owner>` — listed through the `tea` CLI, from the
+  server of its default login.
+- `codeberg/<owner>` — listed through `tea` as well, from codeberg.org, with
+  tea's login of codeberg.org (`tea login add --url https://codeberg.org`).
+  Without one, it is an error.
+
+The name of a user or organization is checked against what the provider
+allows: letters, digits and `-` on GitHub, and `_` and `.` as well on Gitea.
 
 Multiple entries are allowed; `mani refresh` iterates all of them. The block
 is ignored by every command other than `refresh`. See

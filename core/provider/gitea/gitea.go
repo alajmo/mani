@@ -1,7 +1,8 @@
 // Package gitea fetches repository metadata from a Gitea instance by
 // shelling out to the `tea` CLI. Mirrors core/provider/github in shape;
 // no HTTP client or auth handling on our side — `tea` already knows
-// which Gitea instance the user is logged into.
+// which Gitea instance the user is logged into. A source of a known host
+// (codeberg.org) is listed with tea's login of that host.
 //
 // Works against any Gitea-compatible host that `tea` supports: Gitea,
 // Forgejo, Codeberg, etc.
@@ -12,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os/exec"
 	"strings"
 )
@@ -55,8 +57,14 @@ const (
 )
 
 type ListOptions struct {
-	Name     string
-	Hint     Hint
+	Name string
+	Hint Hint
+
+	// Host, when set, is the host whose tea login is used: codeberg.org for a
+	// codeberg source. When empty, tea uses its default login, which can be
+	// any server.
+	Host string
+
 	Limit    int
 	Archived *bool
 	Fork     *bool
@@ -114,6 +122,16 @@ func ListAll(ctx context.Context, opts ListOptions, run Runner) ([]Repo, bool, e
 		run = DefaultRunner
 	}
 
+	// A source of a host is listed with the tea login of that host, and not
+	// with the default login, which may be of another server
+	if opts.Host != "" {
+		login, err := loginForHost(ctx, opts.Host, run)
+		if err != nil {
+			return nil, false, err
+		}
+		run = withLogin(run, login)
+	}
+
 	var repos []Repo
 	var err error
 	partial := true // of an organization, unless it turns out to be the account itself
@@ -143,6 +161,61 @@ func ListAll(ctx context.Context, opts ListOptions, run Runner) ([]Repo, bool, e
 		repos = repos[:opts.Limit]
 	}
 	return repos, partial, nil
+}
+
+// loginForHost returns the name of the tea login of a host, from `tea logins
+// list`. Of several logins of the host, the first is taken.
+func loginForHost(ctx context.Context, host string, run Runner) (string, error) {
+	out, err := run(ctx, "logins", "list", "--output", "json")
+	if err != nil {
+		return "", fmt.Errorf("listing the tea logins, to find the one of %s: %w", host, err)
+	}
+	var logins []map[string]any
+	if err := json.Unmarshal(out, &logins); err != nil {
+		return "", fmt.Errorf("reading the tea logins, to find the one of %s: %w", host, err)
+	}
+
+	for _, login := range logins {
+		// The keys are the columns of tea's table of logins, matched
+		// without regard to case
+		var name, loginURL string
+		for key, value := range login {
+			s, _ := value.(string)
+			switch strings.ToLower(key) {
+			case "name":
+				name = s
+			case "url":
+				loginURL = s
+			}
+		}
+		if name != "" && strings.EqualFold(hostOf(loginURL), host) {
+			return name, nil
+		}
+	}
+	return "", fmt.Errorf("tea has no login for %s: add one with `tea login add --url https://%s`", host, host)
+}
+
+// hostOf returns the host of the URL of a tea login, which may be written
+// without a scheme.
+func hostOf(loginURL string) string {
+	if !strings.Contains(loginURL, "://") {
+		loginURL = "https://" + loginURL
+	}
+	u, err := url.Parse(loginURL)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
+// withLogin returns run, with the `tea api` requests made with a tea login.
+func withLogin(run Runner, login string) Runner {
+	return func(ctx context.Context, args ...string) ([]byte, error) {
+		if len(args) > 0 && args[0] == "api" {
+			args = append([]string{"api", "--login", login}, args[1:]...)
+		}
+		return run(ctx, args...)
+	}
 }
 
 // ownedBy keeps the repos that owner owns. The endpoint for the authenticated

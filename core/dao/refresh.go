@@ -829,7 +829,9 @@ func projectDirOf(doc *yaml.Node, configDir string) (string, error) {
 }
 
 // readAutoDiscovery reads the top-level `auto_discovery` field from the parsed
-// config document, defaulting to true when absent or unparseable.
+// config document, defaulting to true when absent or unparseable. It is a
+// setting of the config that is refreshed: one in a config that it imports is
+// not read.
 func readAutoDiscovery(doc *yaml.Node) bool {
 	n := findChild(doc, "auto_discovery")
 	if n == nil {

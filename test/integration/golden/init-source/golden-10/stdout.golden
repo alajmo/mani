@@ -1,0 +1,8 @@
+Index: 10
+Name: Error when tea has no login for codeberg.org
+WantErr: true
+Cmd:
+TEA_MOCK_NO_CODEBERG=1 mani init --source codeberg-org/acme --sync-gitignore=false --color=false
+
+---
+error: fetching repos for codeberg-org/acme: tea has no login for codeberg.org: add one with `tea login add --url https://codeberg.org`

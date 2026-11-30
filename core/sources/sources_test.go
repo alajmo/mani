@@ -31,6 +31,18 @@ func TestParse(t *testing.T) {
 		{"/my-org", "", "expected <provider>/<name>"},
 		{"gitlab/my-group", "", "unsupported source provider"},
 		{"github-team/x", "", "unsupported source provider"},
+
+		// Only the names that the provider allows for a user or organization
+		{"github/My-Org2", "github/My-Org2", ""},
+		{"gitea/my_org.x-y", "gitea/my_org.x-y", ""},
+		{"codeberg/joe.doe", "codeberg/joe.doe", ""},
+		{"github/acme/tools", "", `invalid source "github/acme/tools": "acme/tools" is not a user or organization name: it takes letters, digits and -, and starts with a letter or a digit`},
+		{"github/acme?type=public", "", `"acme?type=public" is not a user or organization name`},
+		{"github/acme #x", "", `"acme #x" is not a user or organization name`},
+		{"github/my_org", "", `it takes letters, digits and -,`},
+		{"github/-acme", "", `"-acme" is not a user or organization name`},
+		{"gitea/.acme", "", `it takes letters, digits, -, _ and .,`},
+		{"gitea/acme/x", "", `"acme/x" is not a user or organization name`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.in, func(t *testing.T) {
@@ -304,6 +316,27 @@ func TestSource_Validate(t *testing.T) {
 	} {
 		if err := (Source{Source: "github/x", Exclude: e}).Validate(); err == nil {
 			t.Errorf("Validate(%+v) = nil, want an error", e)
+		}
+	}
+}
+
+func TestSource_Host(t *testing.T) {
+	// codeberg names a host, whose tea login lists its repos. The others are
+	// listed with the default login of their CLI.
+	for source, want := range map[string]string{
+		"codeberg/joe":      "codeberg.org",
+		"codeberg-org/acme": "codeberg.org",
+		"codeberg-user/joe": "codeberg.org",
+		"gitea/acme":        "",
+		"forgejo/acme":      "",
+		"github/acme":       "",
+	} {
+		s := Source{Source: source}
+		if got := s.Host(); got != want {
+			t.Errorf("%s: Host() = %q, want %q", source, got, want)
+		}
+		if got := s.ToGiteaListOptions().Host; got != want {
+			t.Errorf("%s: gitea list options host = %q, want %q", source, got, want)
 		}
 	}
 }
