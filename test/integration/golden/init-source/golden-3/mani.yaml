@@ -2,10 +2,10 @@ sources:
   - source: github-org/acme
     limit: 1000
     archived: true
-    fork: true
+    fork: false
     exclude:
-      repos: [alp*]
-      tags: [archived, deprecated]
+      repos: [gam*]
+      tags: [api, deprecated]
 
 projects:
   beta:

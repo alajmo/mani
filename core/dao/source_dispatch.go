@@ -35,19 +35,56 @@ type sourceRepos struct {
 	// Excluded holds the keys of the listed repos that the `exclude:` block of
 	// the source leaves out. They exist upstream, and are never added.
 	Excluded map[string]bool
+
+	// Archived and Forks hold the keys of the listed repos that are archived,
+	// and that are forks. Whether the source leaves them out depends on its
+	// `archived` and `fork` switches, which a complete listing doesn't have.
+	Archived map[string]bool
+	Forks    map[string]bool
 }
 
-// exclude records p as left out by the source, when its name or one of tags
-// (all the tags of the repo, also those that the source doesn't write) is
-// excluded.
-func (l *sourceRepos) exclude(s sources.Source, p Project, tags []string) {
-	if !s.Excludes(p.Name, tags) {
-		return
+// add appends a repo to the listing, with what is known of it: whether it is
+// archived or a fork, and its topics (also when the source doesn't write them
+// as tags), which its `exclude:` block may leave it out by.
+func (l *sourceRepos) add(s sources.Source, p Project, archived, fork bool, topics []string) {
+	l.Projects = append(l.Projects, p)
+
+	mark := func(set *map[string]bool) {
+		if *set == nil {
+			*set = map[string]bool{}
+		}
+		(*set)[projectKey(p)] = true
 	}
-	if l.Excluded == nil {
-		l.Excluded = map[string]bool{}
+	if s.Excludes(p.Name, topics) {
+		mark(&l.Excluded)
 	}
-	l.Excluded[projectKey(p)] = true
+	if archived {
+		mark(&l.Archived)
+	}
+	if fork {
+		mark(&l.Forks)
+	}
+}
+
+// leftOut returns the keys of the listed repos that the source s leaves out:
+// those that it excludes, the archived repos unless it includes them, and the
+// forks if it doesn't include them. They exist upstream, and are never added.
+func (l sourceRepos) leftOut(s sources.Source) map[string]bool {
+	out := map[string]bool{}
+	for key := range l.Excluded {
+		out[key] = true
+	}
+	if !s.Archived {
+		for key := range l.Archived {
+			out[key] = true
+		}
+	}
+	if !s.IncludesForks() {
+		for key := range l.Forks {
+			out[key] = true
+		}
+	}
+	return out
 }
 
 // fetchListing fetches all repos of a source and maps them into Projects. It is
@@ -64,8 +101,7 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial}
 		for _, r := range repos {
 			p := applySourcePath(s, ProjectFromGitHubRepo(r, mapOpts))
-			listed.Projects = append(listed.Projects, p)
-			listed.exclude(s, p, synthesizeGitHubTags(r, false))
+			listed.add(s, p, r.Archived, r.Fork, r.Topics)
 		}
 		return listed, nil
 
@@ -78,8 +114,7 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial}
 		for _, r := range repos {
 			p := applySourcePath(s, ProjectFromGiteaRepo(r, mapOpts))
-			listed.Projects = append(listed.Projects, p)
-			listed.exclude(s, p, synthesizeGiteaTags(r, false))
+			listed.add(s, p, r.Archived, r.Fork, r.Topics)
 		}
 		return listed, nil
 	}

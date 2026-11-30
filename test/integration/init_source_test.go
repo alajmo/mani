@@ -36,9 +36,9 @@ func TestInitSource(t *testing.T) {
 		{
 			// The repos that are left out are not in the config, and the
 			// source in the config excludes them for `mani refresh`
-			TestName:   "Initialize from a GitHub organization, leaving out repos by name and by tag",
+			TestName:   "Initialize from a GitHub organization, leaving out forks, and repos by name and by topic",
 			InputFiles: []string{},
-			TestCmd:    "mani init --source github-org/acme --archived --exclude-repos 'alp*' --exclude-tags archived,deprecated --sync-gitignore=false --color=false",
+			TestCmd:    "mani init --source github-org/acme --archived --fork=false --exclude-repos 'gam*' --exclude-tags api,deprecated --sync-gitignore=false --color=false",
 			WantErr:    false,
 		},
 
@@ -56,13 +56,13 @@ func TestInitSource(t *testing.T) {
 		},
 
 		{
-			// gamma is archived, which the source leaves out, and it is
-			// excluded by its tag: its clone is not a project either
-			TestName:   "A clone of a repo that the source excludes by tag is not added",
+			// gamma is archived, which the source leaves out by default: its
+			// clone is not a project either
+			TestName:   "A clone of an archived repo is not added when the source leaves archived repos out",
 			InputFiles: []string{},
 			TestCmd: `
 			(mkdir -p gamma && cd gamma && git init -b main && git remote add origin https://github.com/acme/gamma && touch empty);
-			mani init --source github-org/acme --exclude-tags archived --auto-discovery --sync-gitignore=false --color=false
+			mani init --source github-org/acme --auto-discovery --sync-gitignore=false --color=false
 			`,
 			WantErr: false,
 		},

@@ -22,13 +22,25 @@ func fixedFetch(projects []Project) fetchFunc {
 	}
 }
 
-// excludingFetch is fixedFetch for a source with an `exclude:` block: what the
-// source excludes is marked as the real listing does, by the tags of a repo.
+// listRepo adds p to a listing as the providers do: the tags `archived` and
+// `fork` of p say what the repo is, and its other tags are its topics.
+func listRepo(listed *sourceRepos, src sources.Source, p Project) {
+	var topics []string
+	for _, tag := range p.Tags {
+		if tag != "archived" && tag != "fork" {
+			topics = append(topics, tag)
+		}
+	}
+	listed.add(src, p, slices.Contains(p.Tags, "archived"), slices.Contains(p.Tags, "fork"), topics)
+}
+
+// excludingFetch is fixedFetch for a source that leaves repos out: what the
+// source leaves out is marked as the real listing does.
 func excludingFetch(projects []Project) fetchFunc {
 	return func(_ context.Context, src sources.Source) (sourceRepos, error) {
-		listed := sourceRepos{Projects: projects}
+		var listed sourceRepos
 		for _, p := range projects {
-			listed.exclude(src, p, p.Tags)
+			listRepo(&listed, src, p)
 		}
 		return listed, nil
 	}
@@ -925,7 +937,7 @@ projects:
 func filteredFetch(all, filtered []Project, calls *int) fetchFunc {
 	return projectsFetch(func(_ context.Context, src sources.Source) ([]Project, error) {
 		*calls++
-		if src.Archived && src.Fork && src.Limit == 0 {
+		if !src.Filtered() {
 			return all, nil
 		}
 		return filtered, nil
@@ -1374,7 +1386,7 @@ projects:
 	listing := []Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}}
 	complete := append([]Project{{Name: "archived", Path: "archived", URL: "git@github.com:acme/archived.git"}}, listing...)
 	fetch := func(_ context.Context, src sources.Source) (sourceRepos, error) {
-		if src.Archived && src.Fork && src.Limit == 0 {
+		if !src.Filtered() {
 			return sourceRepos{Projects: complete, Partial: true}, nil
 		}
 		return sourceRepos{Projects: listing, Partial: true}, nil
@@ -1884,14 +1896,13 @@ func TestSameRepository(t *testing.T) {
 
 func TestRefresh_Exclude(t *testing.T) {
 	// What a source excludes is never added: by name, by glob pattern, or by a
-	// tag of the repo. A project that is there already is kept.
+	// topic of the repo. A project that is there already is kept. Archived
+	// repos are left out by default, and forks are added.
 	input := `sources:
   - source: github/acme
-    archived: true
-    fork: true
     exclude:
       repos: [Sandbox, "legacy-*"]
-      tags: [archived, fork, deprecated]
+      tags: [Deprecated]
 projects:
   legacy-app:
     url: git@github.com:acme/legacy-app.git
@@ -1906,13 +1917,13 @@ projects:
 		repo("sandbox", "public"),           // by name, whatever its case
 		repo("legacy-app", "public"),        // a project already
 		repo("legacy-web", "public"),        // by pattern
-		repo("old", "archived", "public"),   // by tag
-		repo("theirs", "fork", "public"),    // by tag
-		repo("v1", "public", "deprecated"),  // by a topic
+		repo("old", "archived", "public"),   // archived
+		repo("theirs", "fork", "public"),    // a fork, which is added
+		repo("v1", "public", "deprecated"),  // by a topic, whatever its case
 		repo("sandbox-tools", "deprecates"), // neither
 	})
-	// Clones of repos that are excluded: one that is listed, and one that the
-	// listing leaves out. And a repo of someone else with an excluded name.
+	// Clones of repos that are left out: one that is listed, and one that is
+	// not. And a repo of someone else with an excluded name.
 	withDiscoverLocal(t, func(string) ([]Project, error) {
 		return []Project{
 			{Name: "old", Path: "old", URL: "git@github.com:acme/old.git"},
@@ -1931,7 +1942,7 @@ projects:
 		for _, p := range res.Added {
 			got[p.Name] = p.Path
 		}
-		want := map[string]string{"api": "api", "sandbox-tools": "sandbox-tools", "sandbox": "mine/sandbox"}
+		want := map[string]string{"api": "api", "theirs": "theirs", "sandbox-tools": "sandbox-tools", "sandbox": "mine/sandbox"}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("prune %v: added = %v\nwant    %v", prune, got, want)
 		}
@@ -2076,27 +2087,29 @@ func TestRefresh_CompleteListingThatIsPartial(t *testing.T) {
 	}
 }
 
-func TestRefresh_ExcludeByTagWhatTheListingLeavesOut(t *testing.T) {
-	// The source leaves out archived repos and forks (the default), and
-	// excludes them by tag. Their clones on disk are not added either: the tags
-	// are known from the complete listing.
-	input := "sources:\n  - source: github/acme\n    exclude:\n      tags: [archived, fork]\nprojects:\n"
-	path := writeConfig(t, input)
-
+func TestRefresh_ClonesOfReposThatTheSourceLeavesOut(t *testing.T) {
+	// A clone on disk of a repo that the source leaves out is not added: an
+	// archived repo, unless the source includes them, a fork, when it doesn't,
+	// or a repo that it excludes. The listing doesn't have them: what they are
+	// is known from the complete listing. A repo beyond the limit of the source
+	// is not left out, only not listed.
 	all := []Project{
 		{Name: "api", Path: "api", URL: "git@github.com:acme/api.git", Tags: []string{"public"}},
 		{Name: "old", Path: "old", URL: "git@github.com:acme/old.git", Tags: []string{"archived", "public"}},
 		{Name: "theirs", Path: "theirs", URL: "git@github.com:acme/theirs.git", Tags: []string{"fork", "public"}},
-		{Name: "keep", Path: "keep", URL: "git@github.com:acme/keep.git", Tags: []string{"archived", "important"}},
+		{Name: "late", Path: "late", URL: "git@github.com:acme/late.git", Tags: []string{"public", "deprecated"}},
+		{Name: "later", Path: "later", URL: "git@github.com:acme/later.git", Tags: []string{"public"}},
 	}
 	fetch := func(_ context.Context, src sources.Source) (sourceRepos, error) {
 		var listed sourceRepos
 		for _, p := range all {
-			if !src.Archived && slices.Contains(p.Tags, "archived") || !src.Fork && slices.Contains(p.Tags, "fork") {
+			if !src.Archived && slices.Contains(p.Tags, "archived") || !src.IncludesForks() && slices.Contains(p.Tags, "fork") {
 				continue
 			}
-			listed.Projects = append(listed.Projects, p)
-			listed.exclude(src, p, p.Tags)
+			if src.Limit > 0 && len(listed.Projects) == src.Limit {
+				break
+			}
+			listRepo(&listed, src, p)
 		}
 		return listed, nil
 	}
@@ -2104,14 +2117,33 @@ func TestRefresh_ExcludeByTagWhatTheListingLeavesOut(t *testing.T) {
 		return []Project{
 			{Name: "old", Path: "old", URL: "git@github.com:acme/old.git"},
 			{Name: "theirs", Path: "theirs", URL: "https://github.com/acme/theirs"},
+			{Name: "late", Path: "late", URL: "git@github.com:acme/late.git"},
+			{Name: "later", Path: "later", URL: "git@github.com:acme/later.git"},
 		}, nil
 	})
 
-	res, err := refreshMani(path, false, true, fetch, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Added) != 1 || res.Added[0].Name != "api" || len(res.NotAdded) != 0 {
-		t.Fatalf("added = %+v, not added = %+v; expected only api", res.Added, res.NotAdded)
+	for _, tt := range []struct {
+		source string
+		want   []string
+	}{
+		// Archived repos are left out by default, forks are added
+		{"limit: 1", []string{"api", "theirs", "later"}},
+		{"limit: 1\n    fork: false", []string{"api", "later"}},
+		{"archived: true\n    limit: 1\n    fork: false", []string{"api", "old", "later"}},
+		{"archived: true\n    limit: 1", []string{"api", "old", "theirs", "later"}},
+	} {
+		path := writeConfig(t, "sources:\n  - source: github/acme\n    "+tt.source+"\n    exclude:\n      tags: [deprecated]\nprojects:\n")
+		res, err := refreshMani(path, false, true, fetch, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got []string
+		for _, p := range res.Added {
+			got = append(got, p.Name)
+		}
+		if !reflect.DeepEqual(got, tt.want) || len(res.NotAdded) != 0 {
+			t.Errorf("%q: added = %v, not added = %+v; want %v", tt.source, got, res.NotAdded, tt.want)
+		}
 	}
 }

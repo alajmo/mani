@@ -184,11 +184,11 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		listing := newSourceListing(src, listed, fetch)
 		listings = append(listings, listing)
 
-		// What the source excludes exists upstream, and is never added
+		// What the source leaves out exists upstream, and is never added
 		added, stale, _ := diffProjects(existing, listed.Projects, src.Name())
 		var wanted []Project
 		for _, p := range added {
-			if !listed.Excluded[projectKey(p)] {
+			if !listing.leftOut[projectKey(p)] {
 				wanted = append(wanted, p)
 			}
 		}
@@ -326,11 +326,11 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		}
 		return false, nil
 	}
-	isExcluded := func(url string) (bool, error) {
+	isLeftOut := func(url string) (bool, error) {
 		for _, listing := range listings {
-			excluded, err := listing.excludes(url)
-			if err != nil || excluded {
-				return excluded, err
+			out, err := listing.leavesOut(url)
+			if err != nil || out {
+				return out, err
 			}
 		}
 		return false, nil
@@ -394,11 +394,13 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			if knownURL[urlKey(p.URL)] {
 				continue
 			}
-			excluded, err := isExcluded(p.URL)
+			// A clone of an archived repo, a fork, or an excluded repo, that
+			// its source leaves out
+			leftOut, err := isLeftOut(p.URL)
 			if err != nil {
 				return nil, err
 			}
-			if excluded {
+			if leftOut {
 				continue
 			}
 			goneUpstream, err := isGone(p.URL)
@@ -552,21 +554,21 @@ type sourceListing struct {
 	fetch   fetchFunc
 
 	listed   map[string]bool // keys of the repos in the listing
-	excluded map[string]bool // keys of the repos that the source excludes, of the listing and of the complete one
 	complete map[string]bool // keys of all repos upstream, nil until needed
+
+	// leftOut holds the keys of the repos that the source leaves out (excluded,
+	// archived, forks), of the listing and of the complete one
+	leftOut map[string]bool
 }
 
 func newSourceListing(src sources.Source, listed sourceRepos, fetch fetchFunc) *sourceListing {
 	l := &sourceListing{
-		src:      src,
-		hosts:    hostsOf(listed.Projects),
-		partial:  listed.Partial,
-		fetch:    fetch,
-		listed:   make(map[string]bool, len(listed.Projects)),
-		excluded: map[string]bool{},
-	}
-	for key := range listed.Excluded {
-		l.excluded[key] = true
+		src:     src,
+		hosts:   hostsOf(listed.Projects),
+		partial: listed.Partial,
+		fetch:   fetch,
+		listed:  make(map[string]bool, len(listed.Projects)),
+		leftOut: listed.leftOut(src),
 	}
 	for _, p := range listed.Projects {
 		l.listed[projectKey(p)] = true
@@ -597,21 +599,19 @@ func (l *sourceListing) state(key string) (upstreamState, error) {
 		return upstreamExists, nil
 	}
 
-	if !l.src.Archived || !l.src.Fork || l.src.Limit > 0 {
+	if l.src.Filtered() {
 		if l.complete == nil {
-			complete := l.src
-			complete.Archived, complete.Fork, complete.Limit = true, true, 0
-			listed, err := l.fetch(context.Background(), complete)
+			listed, err := l.fetch(context.Background(), l.src.Complete())
 			if err != nil {
-				return upstreamUnknown, fmt.Errorf("refreshing %s: %w", l.src.Label(), err)
+				return upstreamUnknown, fmt.Errorf("fetching repos for %s: %w", l.src.Label(), err)
 			}
 			// The complete listing may itself be one that can't show every
 			// repo, when the first one could: what is missing from it is then
 			// not known to be gone
 			l.partial = l.partial || listed.Partial
 			l.complete = make(map[string]bool, len(listed.Projects))
-			for key := range listed.Excluded {
-				l.excluded[key] = true
+			for key := range listed.leftOut(l.src) {
+				l.leftOut[key] = true
 			}
 			for _, p := range listed.Projects {
 				l.complete[projectKey(p)] = true
@@ -628,15 +628,16 @@ func (l *sourceListing) state(key string) (upstreamState, error) {
 	return upstreamGone, nil
 }
 
-// excludes reports whether a git URL is of a repo that the `exclude:` block of
-// the source leaves out, by its name or by its tags.
+// leavesOut reports whether a git URL is of a repo that the source leaves out:
+// one that its `exclude:` block excludes, by its name or by its topics, an
+// archived repo unless the source includes them, or a fork if it doesn't. A
+// repo beyond the limit of the source is not left out: it is only not listed.
 //
-// The tags of a repo are only known from a listing. A repo that the listing
-// leaves out (archived repos and forks unless the source includes them) is
-// looked up in the complete listing, which is fetched once.
-func (l *sourceListing) excludes(rawURL string) (bool, error) {
+// What a repo is, is only known from a listing. A repo that the listing leaves
+// out is looked up in the complete listing, which is fetched once.
+func (l *sourceListing) leavesOut(rawURL string) (bool, error) {
 	key := "url:" + urlKey(rawURL)
-	if l.excluded[key] {
+	if l.leftOut[key] {
 		return true, nil
 	}
 	if !urlOwnedBy(rawURL, l.src.Name(), l.hosts) {
@@ -647,13 +648,13 @@ func (l *sourceListing) excludes(rawURL string) (bool, error) {
 		return true, nil
 	}
 
-	if len(l.src.Exclude.Tags) == 0 || l.listed[key] {
+	if l.listed[key] {
 		return false, nil
 	}
 	if _, err := l.state(key); err != nil {
 		return false, err
 	}
-	return l.excluded[key], nil
+	return l.leftOut[key], nil
 }
 
 // hostsOf returns the hosts of the URLs of projects.

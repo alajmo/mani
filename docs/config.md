@@ -466,41 +466,39 @@ sources:
   - source: github/my-org       # verbatim --source flag value
     path: my-org                # common path prefix for this source's projects
     limit: 1000                 # max repos to fetch
-    archived: true              # include archived repos (default false = exclude)
-    fork: true                  # include forks (mani init writes this by default)
+    archived: true              # include archived repos (default false: leave them out)
+    fork: false                 # leave forks out (default true: include them)
     no_tags: false              # omit all synthesized tags
     no_topic_tags: false        # omit topic tags only
     exclude:                    # repos that are never added
       repos: [sandbox, legacy-*]
-      tags: [archived, fork, deprecated]
+      tags: [deprecated]
 
   - source: codeberg/joe        # Codeberg / Forgejo / Gitea via tea
 ```
 
-The optional `archived` and `fork` fields are "include?" toggles. When a key is
-omitted it defaults to `false` (exclude). `archived` defaults to excluding
-archived repos and is left out of a scaffolded config unless you pass
-`--archived`. `fork`, however, defaults to *including* forks (`mani init --fork`
-is on by default), so a scaffolded `sources:` entry carries `fork: true`; pass
-`--fork=false` to exclude forks (the key is then omitted and refresh excludes
-them).
+The optional `archived` and `fork` fields say whether the archived repositories
+and the forks of the source are added. Archived repositories are left out
+unless the source has `archived: true` (`mani init --archived`). Forks are added
+unless it has `fork: false` (`mani init --fork=false`). A scaffolded config
+only carries these keys when they differ from the default.
 
-The optional `exclude:` block leaves repositories of the source out. They are
-never added by `mani refresh` or `mani init`, also not when a clone of one is
-found on disk: the tags of a repository that the source leaves out (archived,
-a fork) are looked up in a listing of all repositories. A project that is in
-the config already is kept.
+The optional `exclude:` block leaves repositories of the source out as well:
 
 - `repos` — names of repositories, or glob patterns that match a whole name
   (`legacy-*`, `v[0-9]`). Names are compared without regard to case.
-- `tags` — a repository with one of these tags is left out. The tags are the
-  ones mani gives to the repositories of a source: their topics, their
-  visibility (`public`, `private`, `internal`), `archived` and `fork`. They are
-  matched also when the source writes no tags (`no_tags`, `no_topic_tags`).
+- `tags` — a repository with one of these topics is left out. Topics are
+  compared without regard to case, and are matched also when the source
+  writes no tags (`no_tags`, `no_topic_tags`). Whether a repository is archived
+  or a fork is not a topic: use `archived` and `fork` for those.
 
-So `tags: [archived, fork]` leaves out archived repositories and forks, as
-`archived: false` and `fork: false` do. Set them on init with `--exclude-repos`
-and `--exclude-tags`.
+Set them on init with `--exclude-repos` and `--exclude-tags`.
+
+What a source leaves out is never added by `mani refresh` or `mani init`, also
+not when a clone of it is found on disk: a repository that is not in the
+listing of the source is looked up in a listing of all its repositories. A
+repository beyond the `limit` of a source is not left out, only not listed: its
+clone is added. A project that is in the config already is kept.
 
 Every project has a name and a directory of its own. A new repository whose
 name or directory is in use is not added, and is not renamed to make it fit:

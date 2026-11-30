@@ -70,15 +70,18 @@ holds a clone of another repository. Add such a repository by hand under
 another name with 'mani project add', or leave it out with the 'exclude:' block
 of its source. It is listed on every refresh until then.
 
-A source leaves repositories out with 'exclude:', by name (or glob pattern) and
-by tag: the topics of a repository, its visibility, 'archived' and 'fork'. What
-is excluded is never added. A project that is there already is kept.
+A source leaves out its archived repositories, unless it has 'archived: true',
+and its forks when it has 'fork: false'. It leaves repositories out with
+'exclude:' as well, by name (or glob pattern) and by tag, which is a topic of
+the repository. What a source leaves out is never added, also not when a clone
+of it is on disk. A project that is there already is kept.
 
   sources:
     - source: github/my-org
+      fork: false
       exclude:
         repos: [sandbox, legacy-*]
-        tags: [archived, fork, deprecated]
+        tags: [deprecated]
 
 The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI

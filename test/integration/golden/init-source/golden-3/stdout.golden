@@ -1,8 +1,8 @@
 Index: 3
-Name: Initialize from a GitHub organization, leaving out repos by name and by tag
+Name: Initialize from a GitHub organization, leaving out forks, and repos by name and by topic
 WantErr: false
 Cmd:
-mani init --source github-org/acme --archived --exclude-repos 'alp*' --exclude-tags archived,deprecated --sync-gitignore=false --color=false
+mani init --source github-org/acme --archived --fork=false --exclude-repos 'gam*' --exclude-tags api,deprecated --sync-gitignore=false --color=false
 
 ---
 

@@ -1,7 +1,6 @@
 sources:
   - source: gitea-org/acme
     limit: 1000
-    fork: true
 
 projects:
   tea-one:

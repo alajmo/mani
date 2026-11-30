@@ -163,8 +163,11 @@ what is in its way: nothing is renamed to make it fit. With --auto-discovery
 that is a repository of the source whose directory holds a clone of another
 repository, or a local repository with the name of another project.
 
---exclude-repos and --exclude-tags leave repositories of the source out, and are
-written to the 'exclude:' block of the source, which 'mani refresh' follows.
+Archived repositories are left out unless --archived is given, and forks are
+added unless --fork=false is given. --exclude-repos leaves repositories out by
+name, and --exclude-tags by topic: they are written to the 'exclude:' block of
+the source. 'mani refresh' follows all of them, and a clone of a repository
+that is left out is not added either.
 
 The provider's CLI must be installed and authenticated before use.
 The auto-detect form (github/, gitea/, …) probes the org endpoint first
@@ -190,11 +193,11 @@ init [flags]
   # Initialize from a GitHub org, placing all repos under a common path
   mani init --source github/my-org --source-path my-org
 
-  # Initialize from a Gitea org, including archived repos and forks
+  # Initialize from a Gitea org, including archived repos
   mani init --source gitea/my-org --archived
 
-  # Initialize from a GitHub org, without its sandbox repos and forks
-  mani init --source github/my-org --exclude-repos 'sandbox-*' --exclude-tags fork
+  # Initialize from a GitHub org, without forks, sandbox repos, and repos with the topic deprecated
+  mani init --source github/my-org --fork=false --exclude-repos 'sandbox-*' --exclude-tags deprecated
 
   # Initialize from a GitHub org with a smaller limit and no topic tags
   mani init --source github/my-org --limit 50 --no-topic-tags
@@ -209,11 +212,11 @@ init [flags]
 ### Options
 
 ```
-      --archived                include archived repositories (default: exclude)
+      --archived                include archived repositories
       --auto-discovery          discover local Git repositories and add them to mani.yaml (off with --source, unless given) (default true)
       --exclude-repos strings   repositories of the source to leave out, by name or glob pattern (comma-separated)
-      --exclude-tags strings    leave out the repositories of the source with one of these tags, such as a topic, archived or fork (comma-separated)
-      --fork                    include forked repositories (default true)
+      --exclude-tags strings    leave out the repositories of the source with one of these topics (comma-separated)
+      --fork                    include forked repositories (--fork=false to leave them out) (default true)
   -h, --help                    help for init
       --limit int               maximum number of repositories to fetch from the remote source (default 1000)
       --no-tags                 omit synthesized tags from generated projects
@@ -279,15 +282,18 @@ holds a clone of another repository. Add such a repository by hand under
 another name with 'mani project add', or leave it out with the 'exclude:' block
 of its source. It is listed on every refresh until then.
 
-A source leaves repositories out with 'exclude:', by name (or glob pattern) and
-by tag: the topics of a repository, its visibility, 'archived' and 'fork'. What
-is excluded is never added. A project that is there already is kept.
+A source leaves out its archived repositories, unless it has 'archived: true',
+and its forks when it has 'fork: false'. It leaves repositories out with
+'exclude:' as well, by name (or glob pattern) and by tag, which is a topic of
+the repository. What a source leaves out is never added, also not when a clone
+of it is on disk. A project that is there already is kept.
 
   sources:
     - source: github/my-org
+      fork: false
       exclude:
         repos: [sandbox, legacy-*]
-        tags: [archived, fork, deprecated]
+        tags: [deprecated]
 
 The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI

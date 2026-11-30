@@ -28,11 +28,12 @@ type Source struct {
 	// repo "alpha" to path "acme/alpha"). Empty means flat (path = name).
 	Path string `yaml:"path,omitempty"`
 
-	// Archived and Fork are "include?" toggles. Default (false) excludes
-	// archived repos / forks; true includes them. Omitted in YAML when false
-	// (the default), so a plain config carries neither key.
-	Archived bool `yaml:"archived,omitempty"`
-	Fork     bool `yaml:"fork,omitempty"`
+	// Archived and Fork say whether the archived repos and the forks of the
+	// source are added. Archived repos are left out unless `archived: true`,
+	// forks are added unless `fork: false`: use IncludesForks. A clone of a
+	// repo that is left out is not added either.
+	Archived bool  `yaml:"archived,omitempty"`
+	Fork     *bool `yaml:"fork,omitempty"`
 
 	Limit       int  `yaml:"limit,omitempty"`
 	NoTags      bool `yaml:"no_tags,omitempty"`
@@ -49,11 +50,30 @@ type Exclude struct {
 	// names (legacy-*).
 	Repos []string `yaml:"repos,omitempty"`
 
-	// Tags are tags that mani gives to the repositories of a source: their
-	// topics, their visibility (public, private, internal), `archived` and
-	// `fork`. A repository with one of them is left out. They are matched also
-	// when the source is set to not write tags (no_tags, no_topic_tags).
+	// Tags are topics of repositories: a repository with one of them is left
+	// out. They are matched also when the source is set to not write tags
+	// (no_tags, no_topic_tags). Archived repos and forks are left out with the
+	// `archived` and `fork` switches of the source.
 	Tags []string `yaml:"tags,omitempty"`
+}
+
+// IncludesForks reports whether the forks of the source are added. They are,
+// unless the source has `fork: false`.
+func (s Source) IncludesForks() bool {
+	return s.Fork == nil || *s.Fork
+}
+
+// Complete returns the source with nothing filtered out of its listing: its
+// archived repos, its forks, and the repos beyond its limit.
+func (s Source) Complete() Source {
+	s.Archived, s.Fork, s.Limit = true, nil, 0
+	return s
+}
+
+// Filtered reports whether the listing of the source leaves out repos that
+// exist: archived repos or forks, or the repos beyond its limit.
+func (s Source) Filtered() bool {
+	return !s.Archived || !s.IncludesForks() || s.Limit > 0
 }
 
 // UnmarshalYAML reads an `exclude:` block, and says what it takes when it is
@@ -102,14 +122,15 @@ func (s Source) ExcludesRepo(repo string) bool {
 }
 
 // Excludes reports whether a repository is left out by the `exclude:` block of
-// the source: by its name, or by one of its tags.
-func (s Source) Excludes(repo string, tags []string) bool {
+// the source: by its name, or by one of its topics. Topics are compared without
+// regard to case.
+func (s Source) Excludes(repo string, topics []string) bool {
 	if s.ExcludesRepo(repo) {
 		return true
 	}
 	for _, excluded := range s.Exclude.Tags {
-		for _, tag := range tags {
-			if tag == excluded {
+		for _, topic := range topics {
+			if strings.EqualFold(topic, excluded) {
 				return true
 			}
 		}
@@ -204,7 +225,7 @@ func (s Source) ToGitHubListOptions() github.ListOptions {
 		Hint:     github.Hint(s.Hint()),
 		Limit:    s.Limit,
 		Archived: includeFilter(s.Archived),
-		Fork:     includeFilter(s.Fork),
+		Fork:     includeFilter(s.IncludesForks()),
 	}
 }
 
@@ -221,7 +242,7 @@ func (s Source) ToGiteaListOptions() gitea.ListOptions {
 		Hint:     gitea.Hint(s.Hint()),
 		Limit:    s.Limit,
 		Archived: includeFilter(s.Archived),
-		Fork:     includeFilter(s.Fork),
+		Fork:     includeFilter(s.IncludesForks()),
 	}
 }
 

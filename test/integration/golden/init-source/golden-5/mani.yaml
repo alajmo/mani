@@ -1,9 +1,6 @@
 sources:
   - source: github-org/acme
     limit: 1000
-    fork: true
-    exclude:
-      tags: [archived]
 
 projects:
   alpha:

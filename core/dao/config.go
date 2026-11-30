@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -521,7 +520,7 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		projects    []Project
 		conflicts   []Conflict
 		sourceBlock []sources.Source
-		excluded    = map[string]bool{} // keys of the repos that the source leaves out
+		listing     *sourceListing // what the source lists, and what it leaves out
 	)
 
 	// Remote-source mode: fetch repos and map to projects.
@@ -533,7 +532,9 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		src.Path = initFlags.SourcePath
 		src.Limit = initFlags.Limit
 		src.Archived = initFlags.Archived
-		src.Fork = initFlags.Fork
+		if !initFlags.Fork {
+			src.Fork = &initFlags.Fork
+		}
 		src.NoTags = initFlags.NoTags
 		src.NoTopicTags = initFlags.NoTopicTags
 		src.Exclude = sources.Exclude{Repos: initFlags.ExcludeRepos, Tags: initFlags.ExcludeTags}
@@ -549,28 +550,12 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		if err != nil {
 			return []Project{}, nil, fmt.Errorf("fetching repos for %s: %w", src.Label(), err)
 		}
-		// What the source excludes is not a project, also not when a clone
+		// What the source leaves out is not a project, also not when a clone
 		// of it is found on disk
+		listing = newSourceListing(src, listed, fetchListing)
 		for _, p := range listed.Projects {
-			if listed.Excluded[projectKey(p)] {
-				excluded[projectKey(p)] = true
-				continue
-			}
-			projects = append(projects, p)
-		}
-
-		// The tags of the repos that the listing leaves out (archived repos
-		// and forks, unless included) are only known from the complete one. A
-		// clone of one of them that is excluded by a tag is not a project.
-		if autoDiscover && len(src.Exclude.Tags) > 0 && (!src.Archived || !src.Fork || src.Limit > 0) {
-			complete := src
-			complete.Archived, complete.Fork, complete.Limit = true, true, 0
-			all, err := fetchListing(context.Background(), complete)
-			if err != nil {
-				return []Project{}, nil, fmt.Errorf("fetching repos for %s: %w", src.Label(), err)
-			}
-			for key := range all.Excluded {
-				excluded[key] = true
+			if !listing.leftOut[projectKey(p)] {
+				projects = append(projects, p)
 			}
 		}
 		RenameDuplicates(projects)
@@ -613,10 +598,25 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		if err != nil {
 			return []Project{}, nil, err
 		}
+		// A clone of a repo that the source leaves out (an archived repo, a
+		// fork, or one that it excludes) is not a project either
+		if listing != nil {
+			var kept []Project
+			for _, p := range prs {
+				if p.URL != "" {
+					out, err := listing.leavesOut(p.URL)
+					if err != nil {
+						return []Project{}, nil, err
+					}
+					if out {
+						continue
+					}
+				}
+				kept = append(kept, p)
+			}
+			prs = kept
+		}
 		RenameDuplicates(prs)
-		prs = slices.DeleteFunc(prs, func(p Project) bool {
-			return p.URL != "" && excluded[projectKey(p)]
-		})
 
 		// Drop on-disk repos already represented by a fetched source repo or
 		// the root project, and leave out what clashes with another project,
@@ -666,8 +666,8 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 			if s.Archived {
 				txt += "\n    archived: true"
 			}
-			if s.Fork {
-				txt += "\n    fork: true"
+			if !s.IncludesForks() {
+				txt += "\n    fork: false"
 			}
 			if s.NoTags {
 				txt += "\n    no_tags: true"

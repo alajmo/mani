@@ -1,10 +1,10 @@
 Index: 15
-Name: A clone of a repo that the source excludes by tag is not added
+Name: A clone of an archived repo is not added when the source leaves archived repos out
 WantErr: false
 Cmd:
 (mkdir -p gamma && cd gamma && git init -b main && git remote add origin https://github.com/acme/gamma && touch empty);
 (mkdir -p other && cd other && git init -b main && git remote add origin https://github.com/me/other && touch empty);
-sed -i 's/    archived: true/    archived: false/' mani.yaml;
+sed -i '/    archived: true/d' mani.yaml;
 mani refresh --color=false
 
 
@@ -13,6 +13,5 @@ Initialized empty Git repository in /home/test/test/tmp/golden/refresh/golden-15
 Initialized empty Git repository in /home/test/test/tmp/golden/refresh/golden-15/other/.git/
 Refreshed /home/test/test/tmp/golden/refresh/golden-15/mani.yaml
 
-Added (2):
-  + beta
+Added (1):
   + other

@@ -1,5 +1,5 @@
-# The source leaves repos out by name and by tag. The tags of a repo are
-# matched also when the source writes none (no_tags).
+# The source leaves repos out by name and by topic. Topics are matched also
+# when the source writes no tags (no_tags), and without regard to case.
 
 sources:
   - source: github-org/acme
@@ -7,16 +7,15 @@ sources:
     no_tags: true
     exclude:
       repos: ["alp*"]
-      tags: [archived]
+      tags: [Go]
 
 projects:
   # A project that is there already is kept, also when its repo is excluded.
   alpha:
     url: git@github.com:acme/alpha.git
 
-  beta:
-    url: git@github.com:acme/beta.git
-    desc: Beta worker
+  gamma:
+    url: git@github.com:acme/gamma.git
 
 tasks:
   hello:

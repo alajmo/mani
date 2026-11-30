@@ -3,6 +3,8 @@ package sources
 import (
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestParse(t *testing.T) {
@@ -86,8 +88,9 @@ func TestSource_Label(t *testing.T) {
 }
 
 func TestSource_ToGitHubListOptions(t *testing.T) {
-	// Default (Archived/Fork false) means EXCLUDE: the provider filter is the
+	// By default archived repos are left out: the provider filter is the
 	// non-nil pointer to false (keep only repos where the attribute is false).
+	// Forks are included: no filter.
 	s := Source{Source: "github/x", Limit: 50}
 	opts := s.ToGitHubListOptions()
 	if opts.Name != "x" || opts.Limit != 50 {
@@ -96,17 +99,61 @@ func TestSource_ToGitHubListOptions(t *testing.T) {
 	if opts.Archived == nil || *opts.Archived != false {
 		t.Fatalf("default archived should map to filter=&false, got %v", opts.Archived)
 	}
-	if opts.Fork == nil || *opts.Fork != false {
-		t.Fatalf("default fork should map to filter=&false, got %v", opts.Fork)
+	if opts.Fork != nil {
+		t.Fatalf("default fork should map to no filter (nil), got %v", *opts.Fork)
 	}
 
 	// Include (true) means NO filter: the provider pointer is nil.
-	incl := Source{Source: "github/x", Archived: true, Fork: true}.ToGitHubListOptions()
+	yes, no := true, false
+	incl := Source{Source: "github/x", Archived: true, Fork: &yes}.ToGitHubListOptions()
 	if incl.Archived != nil {
 		t.Fatalf("archived:true should map to no filter (nil), got %v", *incl.Archived)
 	}
 	if incl.Fork != nil {
 		t.Fatalf("fork:true should map to no filter (nil), got %v", *incl.Fork)
+	}
+
+	excl := Source{Source: "github/x", Fork: &no}.ToGitHubListOptions()
+	if excl.Fork == nil || *excl.Fork != false {
+		t.Fatalf("fork:false should map to filter=&false, got %v", excl.Fork)
+	}
+}
+
+func TestSource_Switches(t *testing.T) {
+	// The `fork` key defaults to including forks when it is not written
+	for yamlText, want := range map[string]bool{
+		"source: github/x":              true,
+		"source: github/x\nfork: true":  true,
+		"source: github/x\nfork: false": false,
+	} {
+		var s Source
+		if err := yaml.Unmarshal([]byte(yamlText), &s); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.IncludesForks(); got != want {
+			t.Errorf("%q: IncludesForks() = %v, want %v", yamlText, got, want)
+		}
+	}
+
+	// A source that lists every repo there is
+	no := false
+	for _, s := range []Source{
+		{Source: "github/x"},
+		{Source: "github/x", Fork: &no, Limit: 10},
+	} {
+		if !s.Filtered() {
+			t.Errorf("%+v: Filtered() = false, want true", s)
+		}
+		c := s.Complete()
+		if c.Filtered() || !c.Archived || !c.IncludesForks() || c.Limit != 0 {
+			t.Errorf("%+v: Complete() = %+v, which leaves repos out", s, c)
+		}
+		if c.Source != s.Source {
+			t.Errorf("Complete() changed the source to %q", c.Source)
+		}
+	}
+	if (Source{Source: "github/x", Archived: true}).Filtered() {
+		t.Error("a source that includes archived repos and forks, without a limit, lists every repo")
 	}
 }
 
@@ -153,13 +200,13 @@ func TestSource_MapOptions(t *testing.T) {
 func TestSource_Excludes(t *testing.T) {
 	s := Source{Source: "github/x", Exclude: Exclude{
 		Repos: []string{"Sandbox", "legacy-*", "v[0-9]"},
-		Tags:  []string{"archived", "deprecated"},
+		Tags:  []string{"Experimental", "deprecated"},
 	}}
 
 	for _, tt := range []struct {
-		repo string
-		tags []string
-		want bool
+		repo   string
+		topics []string
+		want   bool
 	}{
 		{"sandbox", nil, true},
 		{"SANDBOX", nil, true}, // names are compared without regard to case
@@ -170,20 +217,20 @@ func TestSource_Excludes(t *testing.T) {
 		{"v1", nil, true},
 		{"v10", nil, false},
 		{"api", nil, false},
-		{"api", []string{"public", "archived"}, true},
+		{"api", []string{"go", "experimental"}, true}, // topics are compared without regard to case
 		{"api", []string{"deprecated"}, true},
-		{"api", []string{"Archived", "deprecated-soon"}, false}, // a tag is matched as it is
-		{"archived", []string{"public"}, false},                 // a tag is not a name
+		{"api", []string{"deprecated-soon", "go"}, false}, // a topic is matched whole
+		{"deprecated", []string{"go"}, false},             // a topic is not a name
 	} {
-		if got := s.Excludes(tt.repo, tt.tags); got != tt.want {
-			t.Errorf("Excludes(%q, %v) = %v, want %v", tt.repo, tt.tags, got, tt.want)
+		if got := s.Excludes(tt.repo, tt.topics); got != tt.want {
+			t.Errorf("Excludes(%q, %v) = %v, want %v", tt.repo, tt.topics, got, tt.want)
 		}
 	}
 
-	if (Source{Source: "github/x"}).Excludes("api", []string{"archived"}) {
+	if (Source{Source: "github/x"}).Excludes("api", []string{"deprecated"}) {
 		t.Error("a source without exclude should exclude nothing")
 	}
-	if !s.ExcludesRepo("legacy-api") || s.ExcludesRepo("archived") {
+	if !s.ExcludesRepo("legacy-api") || s.ExcludesRepo("deprecated") {
 		t.Error("ExcludesRepo should only match by name")
 	}
 }
