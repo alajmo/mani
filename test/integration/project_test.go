@@ -122,6 +122,14 @@ second line" --color=false
 			`,
 			WantErr: true,
 		},
+
+		{
+			// A project with one could not be edited, nor any project after it
+			TestName:   "Error when a project name has a quote",
+			InputFiles: []string{"mani-project-add/mani.yaml"},
+			TestCmd:    "mani project add \"bob's\" --url git@github.com:org/new-repo.git --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

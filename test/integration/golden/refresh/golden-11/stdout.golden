@@ -13,7 +13,7 @@ Refreshed /home/test/test/tmp/golden/refresh/golden-11/mani.yaml
 Added (1):
   + beta
 
-Not added (1) — the name or the directory is in use:
+Not added (1) — the name or the directory can't be used:
   ! beta  git@github.com:acme/beta.git  (github-org/acme)
       the directory beta holds a clone of https://github.com/me/beta
 

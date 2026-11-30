@@ -641,6 +641,7 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 			}
 		}
 		RenameDuplicates(projects)
+		projects, conflicts = keepValidNames(projects, initFlags.Source)
 		sourceBlock = []sources.Source{src}
 	}
 
@@ -672,7 +673,10 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 			}
 		}
 
-		projects = append([]Project{rootProject}, projects...)
+		// The root project is named after the directory of the config
+		root, invalid := keepValidNames([]Project{rootProject}, "")
+		projects = append(root, projects...)
+		conflicts = append(conflicts, invalid...)
 	}
 
 	if autoDiscover {
@@ -703,7 +707,9 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		// Drop on-disk repos already represented by a fetched source repo or
 		// the root project, and leave out what clashes with another project,
 		// so the generated mani.yaml never carries a duplicate project key.
-		projects, conflicts = reconcileDiscovered(projects, prs, useSource, initFlags.Source)
+		var discovered []Conflict
+		projects, discovered = reconcileDiscovered(projects, prs, useSource, initFlags.Source)
+		conflicts = append(conflicts, discovered...)
 	}
 
 	funcMap := template.FuncMap{
@@ -813,6 +819,22 @@ func RenameDuplicates(projects []Project) {
 			projects[i].Name = p.Path
 		}
 	}
+}
+
+// keepValidNames returns the projects whose name is a valid project name, and
+// the others as conflicts: a project is not added under a name that it doesn't
+// have, nothing is renamed.
+func keepValidNames(projects []Project, source string) ([]Project, []Conflict) {
+	var kept []Project
+	var conflicts []Conflict
+	for _, p := range projects {
+		if c, bad := forbiddenNameChar(p.Name); bad {
+			conflicts = append(conflicts, Conflict{Project: p, Source: source, Reason: invalidNameReason(p.Name, c), KeepPath: true})
+			continue
+		}
+		kept = append(kept, p)
+	}
+	return kept, conflicts
 }
 
 // reconcileDiscovered makes the projects of a new config out of the projects

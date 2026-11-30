@@ -66,9 +66,11 @@ or directory is in use is not added, and nothing is renamed to make it fit: it
 is listed as not added, with what is in its way. That is the case when two
 sources have a repository of the same name (the first source in the config
 keeps the name), when a project has the name already, or when the directory
-holds a clone of another repository. Add such a repository by hand under
-another name with 'mani project add', or leave it out with the 'exclude:' block
-of its source. It is listed on every refresh until then.
+holds a clone of another repository. A project name can't have a quote or a
+bracket (' " [ ] { }), so a clone in a directory with one in its name is not
+added either. Add such a repository by hand under another name with 'mani
+project add', or leave it out with the 'exclude:' block of its source. It is
+listed on every refresh until then.
 
 A source leaves repositories out with its 'exclude:' block: its archived
 repositories (unless 'archived: false'), its forks ('forks: true'), and
@@ -236,13 +238,14 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 }
 
 // printNotAdded lists the repositories that are left out of a config because
-// their name or directory is in use, and says what to do about them.
+// their name or directory is in use, or their name can't be a project name, and
+// says what to do about them.
 func printNotAdded(conflicts []dao.Conflict, prefix string) {
 	if len(conflicts) == 0 {
 		return
 	}
 
-	fmt.Printf("\n%sNot added (%d) — the name or the directory is in use:\n", prefix, len(conflicts))
+	fmt.Printf("\n%sNot added (%d) — the name or the directory can't be used:\n", prefix, len(conflicts))
 	fromSource := false
 	for _, c := range conflicts {
 		from := "on disk"

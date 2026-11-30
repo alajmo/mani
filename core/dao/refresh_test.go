@@ -1182,10 +1182,11 @@ projects:
 
 func TestRefresh_ProjectNamesAndTagsThatNeedQuoting(t *testing.T) {
 	// The name of a project comes from a directory or a repo, and may be
-	// anything. It has to be written so that it's read back as that name.
+	// anything but a name with a quote or a bracket. It has to be written so
+	// that it's read back as that name.
 	path := writeConfig(t, "projects:\n  a:\n    url: x\n")
 
-	names := []string{"null", "we: ird", "@scope", "[archive]", "!old", "123", "2fa-tool", "plain"}
+	names := []string{"null", "we: ird", "@scope", "#archive", "&archive", "!old", "123", "2fa-tool", "plain"}
 	withDiscoverLocal(t, func(string) ([]Project, error) {
 		var found []Project
 		for _, name := range names {
@@ -2197,6 +2198,140 @@ func TestRefresh_ClonesOfReposThatTheSourceLeavesOut(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, tt.want) || len(res.NotAdded) != 0 {
 			t.Errorf("%q: added = %v, not added = %+v; want %v", tt.exclude, got, res.NotAdded, tt.want)
+		}
+	}
+}
+
+func TestRefresh_ClonesOfASourceThatListsNoRepos(t *testing.T) {
+	// Every repo of the source is archived, and archived repos are left out:
+	// its listing is empty, and doesn't tell the host of the source. That is
+	// known from the complete listing, which is fetched once. A clone of an
+	// archived repo is left out, and a clone of a repo that is gone is not
+	// added back. A clone of a repo of another owner is added.
+	archived := []Project{
+		{Name: "old", Path: "old", URL: "git@github.com:acme/old.git", Tags: []string{"archived"}},
+		{Name: "older", Path: "older", URL: "git@github.com:acme/older.git", Tags: []string{"archived"}},
+	}
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "old", Path: "old", URL: "git@github.com:acme/old.git"},
+			{Name: "older", Path: "older", URL: "https://github.com/acme/older"},
+			{Name: "gone", Path: "gone", URL: "git@github.com:acme/gone.git"},
+			{Name: "theirs", Path: "theirs", URL: "git@github.com:other/theirs.git"},
+		}, nil
+	})
+
+	for _, tt := range []struct {
+		upstream []Project
+		want     []string
+	}{
+		{archived, []string{"theirs"}},
+		// A source without repos doesn't know its host: nothing on disk is
+		// known to be one of its repos
+		{nil, []string{"old", "older", "gone", "theirs"}},
+	} {
+		calls := 0
+		fetch := func(_ context.Context, src sources.Source) (sourceRepos, error) {
+			calls++
+			var listed sourceRepos
+			for _, p := range tt.upstream {
+				if src.IncludesArchived() {
+					listRepo(&listed, src, p)
+				}
+			}
+			return listed, nil
+		}
+
+		path := writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  api:\n    url: git@github.com:acme/api.git\n")
+		res, err := refreshMani(path, false, true, fetch, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := names(res.Added); !reflect.DeepEqual(got, tt.want) || len(res.NotAdded) != 0 {
+			t.Errorf("added = %v, not added = %+v; want %v", got, res.NotAdded, tt.want)
+		}
+		// The listing, and the complete listing once
+		if calls != 2 {
+			t.Errorf("the source was listed %d times, want 2", calls)
+		}
+		// An empty listing tells nothing about what is gone
+		if len(res.Stale) != 0 || len(res.Unconfirmed) != 0 {
+			t.Errorf("stale = %v, unconfirmed = %v; want none", res.Stale, res.Unconfirmed)
+		}
+	}
+}
+
+func TestRefresh_CloneInADirectoryWithAQuoteOrABracket(t *testing.T) {
+	// The name of a clone is the name of its directory, and a project name
+	// can't have a quote or a bracket: the clone is reported, not renamed
+	path := writeConfig(t, "projects:\n  api:\n    url: git@github.com:me/api.git\n")
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "api", Path: "api", URL: "git@github.com:me/api.git"},
+			{Name: "joe's-tools", Path: "joe's-tools", URL: "git@github.com:joe/tools.git"},
+			{Name: "web", Path: "web", URL: "git@github.com:me/web.git"},
+		}, nil
+	})
+
+	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"web"}) {
+		t.Fatalf("added = %v, want [web]", got)
+	}
+	want := "the name joe's-tools has a `'`, and a project name can't have a quote or a bracket"
+	if len(res.NotAdded) != 1 || res.NotAdded[0].Reason != want || !res.NotAdded[0].KeepPath {
+		t.Fatalf("not added = %+v, want one with %q", res.NotAdded, want)
+	}
+
+	// It can be added under another name, in its directory, and the config can
+	// be edited after that
+	if err := AddProject(path, Project{Name: "joes-tools", Path: "joe's-tools", URL: "git@github.com:joe/tools.git"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveProject(path, "web"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRefresh_AutoDiscovery(t *testing.T) {
+	// auto_discovery is true or false. Anything else is an error, also when
+	// --auto-discovery is given: a typo would add the clones that were to be
+	// kept out.
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{{Name: "web", Path: "web", URL: "git@github.com:me/web.git"}}, nil
+	})
+	on := true
+
+	for _, tt := range []struct {
+		value string
+		added []string
+		err   string
+	}{
+		{"true", []string{"web"}, ""},
+		{"false", []string{}, ""},
+		{"fasle", nil, "line 3: auto_discovery is not true or false"},
+		{`"false"`, nil, "line 3: auto_discovery is not true or false"},
+		{"[false]", nil, "line 3: auto_discovery is not true or false"},
+		{"", nil, "line 3: auto_discovery has no value: it takes true or false"},
+	} {
+		path := writeConfig(t, "sources:\n  - source: github/me\nauto_discovery: "+tt.value+"\nprojects:\n")
+		res, err := refreshMani(path, false, true, fixedFetch(nil), nil, nil, nil)
+		if tt.err != "" {
+			if want := path + ": " + tt.err; err == nil || err.Error() != want {
+				t.Errorf("%q: err = %v, want %q", tt.value, err, want)
+			}
+			if _, err := refreshMani(path, false, true, fixedFetch(nil), &on, nil, nil); err == nil {
+				t.Errorf("%q: no error with --auto-discovery", tt.value)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%q: %v", tt.value, err)
+		}
+		if got := names(res.Added); !reflect.DeepEqual(got, tt.added) {
+			t.Errorf("%q: added = %v, want %v", tt.value, got, tt.added)
 		}
 	}
 }

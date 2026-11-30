@@ -43,6 +43,22 @@ func TestInit(t *testing.T) {
 			TestCmd:    "mani init --limit 50 --color=false",
 			WantErr:    true,
 		},
+
+		{
+			// A project name can't have a quote or a bracket: the repo is
+			// listed, with the command that adds it under another name. The
+			// clone is removed after the run: a Go module can't have a file
+			// whose path has a quote.
+			TestName:   "Initialize mani with a repository in a directory with a quote in its name",
+			InputFiles: []string{},
+			TestCmd: `
+			(mkdir -p "joe's-tools" && touch "joe's-tools/empty" && cd "joe's-tools" && git init -b main && git remote add origin https://github.com/joe/tools);
+			(mkdir -p tap-report && touch tap-report/empty && cd tap-report && git init -b main && git remote add origin https://github.com/alajmo/tap-report);
+			mani init --color=false;
+			rm -rf "joe's-tools"
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

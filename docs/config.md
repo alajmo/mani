@@ -45,7 +45,8 @@ sync_gitignore: true
 # config directory by hand and adds them to projects (the same local
 # discovery 'mani init' performs). Set to false to make refresh only re-query
 # the remote sources block. It is read from the config that is refreshed, not
-# from the configs that it imports.
+# from the configs that it imports. It takes true or false: anything else is
+# an error.
 auto_discovery: true
 
 # When running the TUI, specifies whether it should reload when the mani config is changed
@@ -53,7 +54,8 @@ reload_tui_on_change: false
 
 # List of Projects
 projects:
-  # Project name [required]
+  # Project name [required]. 'mani project add', 'mani init' and 'mani refresh'
+  # don't add a project whose name has a quote or a bracket (' " [ ] { })
   pinto:
     # Determines if the project should be synchronized during 'mani sync'
     sync: true
@@ -526,6 +528,11 @@ Add it by hand under another name with `mani project add <url> --name <name>`,
 or leave it out with `exclude:`. When two sources have a repository of the same
 name, the first source in the list keeps the name.
 
+A project name can't have a quote or a bracket (`'`, `"`, `[`, `]`, `{`, `}`):
+mani can't edit the projects of a config with such a project in it. A clone in
+a directory with one in its name is listed as not added as well, to be added
+under another name, in its directory.
+
 Each entry has a single `source:` field whose value mirrors what was
 passed to `--source`. The optional `path:` field places every project from
 that source under a common directory: with `path: my-org`, a repo `alpha`
@@ -540,7 +547,7 @@ Set it on init with `--source-path`. Accepted source prefixes:
   gt's account there (`gt auth login --host https://codeberg.org`).
 
 The name of a user or organization is checked against what the provider
-allows: letters, digits and `-` on GitHub, and `_` and `.` as well on Gitea.
+allows: letters, digits, `-` and `_` on GitHub, and `.` as well on Gitea.
 
 Multiple entries are allowed; `mani refresh` iterates all of them. The block
 is ignored by every command other than `refresh`. See

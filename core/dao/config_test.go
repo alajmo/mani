@@ -41,6 +41,49 @@ func names(ps []Project) []string {
 	return out
 }
 
+func TestReconcileDiscovered_NameWithAQuoteOrABracket(t *testing.T) {
+	// A repo whose name can't be a project name is not added, and not renamed:
+	// it is reported, and can be added under another name in its directory
+	discovered := []Project{
+		{Name: "api", Path: "api", URL: "git@github.com:me/api.git"},
+		{Name: "joe's-tools", Path: "joe's-tools", URL: "git@github.com:joe/tools.git"},
+		{Name: "a[b", Path: "a[b"},
+	}
+
+	got, conflicts := reconcileDiscovered(nil, discovered, false, "")
+	if g := names(got); !equalStrings(g, []string{"api"}) {
+		t.Fatalf("names = %v, want [api]", g)
+	}
+	var reasons []string
+	for _, c := range conflicts {
+		if !c.KeepPath || c.Source != "" {
+			t.Errorf("conflict = %+v, want one that keeps its path", c)
+		}
+		reasons = append(reasons, c.Reason)
+	}
+	want := []string{
+		"the name joe's-tools has a `'`, and a project name can't have a quote or a bracket",
+		"the name a[b has a `[`, and a project name can't have a quote or a bracket",
+	}
+	if !reflect.DeepEqual(reasons, want) {
+		t.Fatalf("reasons = %q, want %q", reasons, want)
+	}
+}
+
+func TestKeepValidNames(t *testing.T) {
+	// The root project is named after the directory of the config
+	kept, conflicts := keepValidNames([]Project{
+		{Name: "work", Path: "."},
+		{Name: `joe"s`, Path: ".", URL: "git@github.com:joe/x.git"},
+	}, "github/joe")
+	if g := names(kept); !equalStrings(g, []string{"work"}) {
+		t.Fatalf("kept = %v, want [work]", g)
+	}
+	if len(conflicts) != 1 || conflicts[0].Project.Name != `joe"s` || conflicts[0].Source != "github/joe" || !conflicts[0].KeepPath {
+		t.Fatalf("conflicts = %+v", conflicts)
+	}
+}
+
 func TestReconcileDiscovered(t *testing.T) {
 	// Collected = what a remote --source fetch produced. `alpha` uses a source
 	// path, so its path differs from where it'd be cloned on disk.

@@ -407,9 +407,11 @@ func parseProviderName(flag string) (providerName, error) {
 }
 
 // validOwnerName reports whether name is a name that the provider allows for a
-// user or an organization, and which characters it allows.
+// user or an organization, and which characters it allows. On GitHub that is a
+// `_` as well: the users of an Enterprise with managed users are named
+// <handle>_<shortcode>.
 func validOwnerName(provider, name string) (bool, string) {
-	allowed, chars := "letters, digits and -", "-"
+	allowed, chars := "letters, digits, - and _", "-_"
 	if provider == "gitea" {
 		allowed, chars = "letters, digits, -, _ and .", "-_."
 	}

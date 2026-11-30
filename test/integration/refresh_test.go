@@ -169,6 +169,36 @@ func TestRefresh(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			// A project name can't have a quote or a bracket. The clone is
+			// listed, with the command that adds it under another name, in
+			// its directory. After that, the config can be edited. The clone
+			// is removed after the run: a Go module can't have a file whose
+			// path has a quote.
+			TestName:   "A clone in a directory with a quote in its name is not added",
+			InputFiles: []string{"mani-refresh-nosources/mani.yaml"},
+			TestCmd: `
+			(mkdir -p "joe's-tools" && cd "joe's-tools" && git init -b main && git remote add origin https://github.com/joe/tools && touch empty);
+			(mkdir -p web && cd web && git init -b main && git remote add origin https://github.com/me/web && touch empty);
+			mani refresh --color=false;
+			mani project add https://github.com/joe/tools --name joes-tools --path "joe's-tools";
+			mani project rm web --force;
+			mani refresh --color=false;
+			rm -rf "joe's-tools"
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "Error when auto_discovery is not true or false",
+			InputFiles: []string{"mani-refresh-nosources/mani.yaml"},
+			TestCmd: `
+			sed -i 's/^projects:/auto_discovery: fasle\nprojects:/' mani.yaml;
+			mani refresh --auto-discovery=false --color=false
+			`,
+			WantErr: true,
+		},
 	}
 
 	for i, tt := range cases {

@@ -112,6 +112,15 @@ func (c *TagInvalid) Error() string {
 	return fmt.Sprintf("invalid tag `%s`: %s", c.Name, c.Reason)
 }
 
+type ProjectNameInvalid struct {
+	Name string
+	Char rune // the character that a project name can't have
+}
+
+func (c *ProjectNameInvalid) Error() string {
+	return fmt.Sprintf("invalid project name `%s`: it has a `%c`, and a project name can't have a quote or a bracket (' \" [ ] { })", c.Name, c.Char)
+}
+
 type ProjectAlreadyExists struct {
 	Name string
 }

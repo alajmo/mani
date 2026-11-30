@@ -11,7 +11,7 @@ Added (2):
   + alpha
   + beta
 
-Not added (2) — the name or the directory is in use:
+Not added (2) — the name or the directory can't be used:
   ! alpha  git@github.com:mani-bot/alpha.git  (github-user/mani-bot)
       the name alpha is taken by git@github.com:acme/alpha.git
   ! beta  git@github.com:mani-bot/beta.git  (github-user/mani-bot)

@@ -49,7 +49,9 @@ mani.yaml to keep them out.
 A repository whose name or directory is in use is not added, and is listed with
 what is in its way: nothing is renamed to make it fit. With --auto-discovery
 that is a repository of the source whose directory holds a clone of another
-repository, or a local repository with the name of another project.
+repository, or a local repository with the name of another project. A project
+name can't have a quote or a bracket (' " [ ] { }): a repository in a directory
+with one in its name is listed as well.
 
 Archived repositories are left out unless --exclude-archived=false is given,
 and forks are added unless --exclude-forks is given. --exclude-repos leaves

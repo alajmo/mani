@@ -29,6 +29,9 @@ func AddProject(configPath string, p Project, configured []Project) error {
 	if strings.TrimSpace(p.Name) == "" {
 		return errors.New("a project name is required")
 	}
+	if c, bad := forbiddenNameChar(p.Name); bad {
+		return &core.ProjectNameInvalid{Name: p.Name, Char: c}
+	}
 
 	for _, tag := range p.Tags {
 		if err := validateTag(tag); err != nil {
@@ -121,6 +124,22 @@ func projectAtPath(configPath string, raw []byte, p Project, configured []Projec
 		}
 	}
 	return Project{}, false
+}
+
+// forbiddenNameChars are the characters that a project name can't have. A
+// quote or a bracket in a key is taken for the start of a quoted or a flow key
+// when the `projects:` block is edited, and a config with such a project can't
+// be edited: no project can be added to it or removed from it.
+const forbiddenNameChars = `'"[]{}`
+
+// forbiddenNameChar returns the first character of name that a project name
+// can't have.
+func forbiddenNameChar(name string) (rune, bool) {
+	i := strings.IndexAny(name, forbiddenNameChars)
+	if i < 0 {
+		return 0, false
+	}
+	return rune(name[i]), true
 }
 
 // validateTag checks that a tag can be written to the list of tags of a

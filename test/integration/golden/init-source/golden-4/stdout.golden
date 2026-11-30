@@ -12,7 +12,7 @@ Initialized empty Git repository in /home/test/test/tmp/golden/init-source/golde
 Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-4
 - Created mani.yaml
 
-Not added (1) — the name or the directory is in use:
+Not added (1) — the name or the directory can't be used:
   ! beta  git@github.com:acme/beta.git  (github-org/acme)
       the directory beta holds a clone of https://github.com/me/beta
 

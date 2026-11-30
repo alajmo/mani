@@ -3,8 +3,9 @@ package dao
 import "fmt"
 
 // Conflict is a repository that is not added to a config, because its name or
-// its directory is in use. Nothing is renamed or moved to make it fit: it is
-// reported, to be added by hand under another name, or excluded.
+// its directory is in use, or its name can't be a project name. Nothing is
+// renamed or moved to make it fit: it is reported, to be added by hand under
+// another name, or excluded.
 type Conflict struct {
 	Project Project // as it would have been added
 	Source  string  // the source that lists it, empty for a repository found on disk
@@ -62,6 +63,9 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 	}
 
 	owner, dirTaken := pl.dirs[dir]
+	if pl.nameInvalid(p, source, !dirTaken) {
+		return false
+	}
 	if holder, ok := pl.names[p.Name]; ok {
 		pl.conflict(p, source, fmt.Sprintf("the name %s is taken by %s", p.Name, describeProject(holder)), !dirTaken)
 		return false
@@ -78,6 +82,9 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 // placeClone places a repository that is found on disk, in a directory that no
 // project has. It reports whether the repository can be added.
 func (pl *placer) placeClone(p Project) bool {
+	if pl.nameInvalid(p, "", true) {
+		return false
+	}
 	if holder, ok := pl.names[p.Name]; ok {
 		pl.conflict(p, "", fmt.Sprintf("the name %s is taken by %s", p.Name, describeProject(holder)), true)
 		return false
@@ -87,8 +94,24 @@ func (pl *placer) placeClone(p Project) bool {
 	return true
 }
 
+// nameInvalid records a repository whose name is not a valid project name, and
+// reports whether it is one. Its name is the name of its directory: it can be
+// added under another name, and keep that directory when it's free.
+func (pl *placer) nameInvalid(p Project, source string, keepPath bool) bool {
+	c, bad := forbiddenNameChar(p.Name)
+	if bad {
+		pl.conflict(p, source, invalidNameReason(p.Name, c), keepPath)
+	}
+	return bad
+}
+
 func (pl *placer) conflict(p Project, source, reason string, keepPath bool) {
 	pl.conflicts = append(pl.conflicts, Conflict{Project: p, Source: source, Reason: reason, KeepPath: keepPath})
+}
+
+// invalidNameReason says why name can't be the name of a project.
+func invalidNameReason(name string, c rune) string {
+	return fmt.Sprintf("the name %s has a `%c`, and a project name can't have a quote or a bracket", name, c)
 }
 
 // describeProject says which project has a name: all projects in a conflict

@@ -25,6 +25,8 @@ A repository URL is required — either as the argument or via --url:
     segment, minus ".git"). Override the derived name with --name.
   - A plain name needs --url to supply the repository.
 
+A project name can't have a quote or a bracket (' " [ ] { }).
+
 The project is appended to the 'projects:' mapping and cloned on the next
 'mani sync'. Comments and formatting elsewhere in mani.yaml are preserved.`,
 

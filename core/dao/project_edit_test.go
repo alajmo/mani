@@ -647,6 +647,40 @@ func TestAddProject_NameIsRequired(t *testing.T) {
 	}
 }
 
+func TestAddProject_NameWithAQuoteOrABracket(t *testing.T) {
+	// A quote or a bracket in a key is read as the start of a quoted or a flow
+	// key when the projects are edited: with such a project in it, no project
+	// could be added to the config or removed from it
+	input := "projects:\n  a:\n    url: x\n"
+	path := writeConfig(t, input)
+	for _, name := range []string{"bob's", `a"b`, "a[b", "a]b", "a{b", "a}b", "'a'"} {
+		err := AddProject(path, Project{Name: name, Path: "b", URL: "y"}, nil)
+		var invalid *core.ProjectNameInvalid
+		if !errors.As(err, &invalid) || invalid.Name != name {
+			t.Fatalf("name %q: err = %v; want ProjectNameInvalid", name, err)
+		}
+		if got := readConfig(t, path); got != input {
+			t.Fatalf("name %q: the config was modified: %q", name, got)
+		}
+	}
+
+	err := AddProject(path, Project{Name: "bob's", Path: "b", URL: "y"}, nil)
+	if want := "invalid project name `bob's`: it has a `'`, and a project name can't have a quote or a bracket (' \" [ ] { })"; err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+
+	// The path of a project may have them: it's not a key
+	if err := AddProject(path, Project{Name: "bobs", Path: "bob's", URL: "y"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddProject(path, Project{Name: "c", URL: "z"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveProject(path, "bobs"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestEdit_ProjectAfterAValueThatKeepsItsLineBreaks(t *testing.T) {
 	// `|+` takes the blank lines after it as part of the value. Removing the
 	// project after it, or adding one, must not change that value: the edit

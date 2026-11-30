@@ -113,8 +113,12 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	}
 
 	// Resolve auto-discovery: explicit flag (non-nil) wins, else the config
-	// field, which defaults to true.
-	autoDisc := readAutoDiscovery(doc)
+	// field, which defaults to true. A field that can't be read is an error
+	// with the flag as well.
+	autoDisc, err := readAutoDiscovery(doc)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", configPath, err)
+	}
 	if autoDiscovery != nil {
 		autoDisc = *autoDiscovery
 	}
@@ -303,17 +307,21 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// A clone of a repo that is gone upstream stays on disk when its project
 	// is pruned. Discovery must not add it back, or the next refresh would
 	// prune it again.
-	ofSource := func(url string) bool {
+	ofSource := func(url string) (bool, error) {
 		for _, listing := range listings {
-			if urlOwnedBy(url, listing.src.Name(), listing.hosts) {
-				return true
+			if owned, err := listing.owns(url); err != nil || owned {
+				return owned, err
 			}
 		}
-		return false
+		return false, nil
 	}
 	isGone := func(url string) (bool, error) {
 		for _, listing := range listings {
-			if !urlOwnedBy(url, listing.src.Name(), listing.hosts) {
+			owned, err := listing.owns(url)
+			if err != nil {
+				return false, err
+			}
+			if !owned {
 				continue
 			}
 			state, err := listing.state("url:" + urlKey(url))
@@ -371,7 +379,16 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	knownURL := map[string]bool{}
 	for _, set := range [][]Project{existing, configured} {
 		for _, p := range set {
-			if p.URL != "" && ofSource(p.URL) {
+			// Knowing a repo of a source may take a listing to be fetched,
+			// which is only needed when there is something on disk
+			if p.URL == "" || len(found) == 0 {
+				continue
+			}
+			owned, err := ofSource(p.URL)
+			if err != nil {
+				return nil, err
+			}
+			if owned {
 				knownURL[urlKey(p.URL)] = true
 			}
 		}
@@ -602,22 +619,8 @@ func (l *sourceListing) state(key string) (upstreamState, error) {
 	}
 
 	if l.src.Filtered() {
-		if l.complete == nil {
-			listed, err := l.fetch(context.Background(), l.src.Complete())
-			if err != nil {
-				return upstreamUnknown, fmt.Errorf("fetching repos for %s: %w", l.src.Label(), err)
-			}
-			// The complete listing may itself be one that can't show every
-			// repo, when the first one could: what is missing from it is then
-			// not known to be gone
-			l.partial = l.partial || listed.Partial
-			l.complete = make(map[string]bool, len(listed.Projects))
-			for key := range listed.leftOut(l.src) {
-				l.leftOut[key] = true
-			}
-			for _, p := range listed.Projects {
-				l.complete[projectKey(p)] = true
-			}
+		if err := l.fetchComplete(); err != nil {
+			return upstreamUnknown, err
 		}
 		if l.complete[key] {
 			return upstreamExists, nil
@@ -628,6 +631,50 @@ func (l *sourceListing) state(key string) (upstreamState, error) {
 		return upstreamUnknown, nil
 	}
 	return upstreamGone, nil
+}
+
+// fetchComplete fetches the complete listing of the source, once: every repo,
+// with archived repos and forks, and no limit.
+func (l *sourceListing) fetchComplete() error {
+	if l.complete != nil {
+		return nil
+	}
+
+	listed, err := l.fetch(context.Background(), l.src.Complete())
+	if err != nil {
+		return fmt.Errorf("fetching repos for %s: %w", l.src.Label(), err)
+	}
+	// The complete listing may itself be one that can't show every repo, when
+	// the first one could: what is missing from it is then not known to be gone
+	l.partial = l.partial || listed.Partial
+	l.complete = make(map[string]bool, len(listed.Projects))
+	for key := range listed.leftOut(l.src) {
+		l.leftOut[key] = true
+	}
+	for _, p := range listed.Projects {
+		l.complete[projectKey(p)] = true
+	}
+	for host := range hostsOf(listed.Projects) {
+		l.hosts[host] = true
+	}
+	return nil
+}
+
+// owns reports whether a git URL is of a repo of the source: of its owner, on
+// its host. The host is known from the repos that the source lists. When it
+// lists none, as when all of them are archived, it is known from the complete
+// listing, which is fetched for a URL of the owner.
+func (l *sourceListing) owns(rawURL string) (bool, error) {
+	if len(l.hosts) == 0 && l.src.Filtered() {
+		host, _, ok := parseGitURL(rawURL)
+		if !ok || !urlOwnedBy(rawURL, l.src.Name(), map[string]bool{host: true}) {
+			return false, nil
+		}
+		if err := l.fetchComplete(); err != nil {
+			return false, err
+		}
+	}
+	return urlOwnedBy(rawURL, l.src.Name(), l.hosts), nil
 }
 
 // leavesOut reports whether a git URL is of a repo that the source leaves out:
@@ -642,8 +689,8 @@ func (l *sourceListing) leavesOut(rawURL string) (bool, error) {
 	if l.leftOut[key] {
 		return true, nil
 	}
-	if !urlOwnedBy(rawURL, l.src.Name(), l.hosts) {
-		return false, nil
+	if owned, err := l.owns(rawURL); err != nil || !owned {
+		return false, err
 	}
 	_, repo, _ := parseGitURL(rawURL)
 	if l.src.ExcludesRepo(path.Base(repo)) {
@@ -829,19 +876,24 @@ func projectDirOf(doc *yaml.Node, configDir string) (string, error) {
 }
 
 // readAutoDiscovery reads the top-level `auto_discovery` field from the parsed
-// config document, defaulting to true when absent or unparseable. It is a
-// setting of the config that is refreshed: one in a config that it imports is
-// not read.
-func readAutoDiscovery(doc *yaml.Node) bool {
+// config document, defaulting to true when absent. Anything but true or false
+// is an error: a typo there would add the clones that were to be kept out. It
+// is a setting of the config that is refreshed: one in a config that it
+// imports is not read.
+func readAutoDiscovery(doc *yaml.Node) (bool, error) {
 	n := findChild(doc, "auto_discovery")
 	if n == nil {
-		return true
+		return true, nil
+	}
+	// An empty value would be false, and it reads as the default
+	if n.ShortTag() == "!!null" {
+		return false, fmt.Errorf("line %d: auto_discovery has no value: it takes true or false", n.Line)
 	}
 	var v bool
 	if err := n.Decode(&v); err != nil {
-		return true
+		return false, fmt.Errorf("line %d: auto_discovery is not true or false", n.Line)
 	}
-	return v
+	return v, nil
 }
 
 // --- yaml.Node helpers --------------------------------------------------
