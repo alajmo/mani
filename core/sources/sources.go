@@ -10,6 +10,7 @@ package sources
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/alajmo/mani/core/provider/gitea"
@@ -30,12 +31,10 @@ type Source struct {
 
 	Limit int `yaml:"limit,omitempty"`
 
-	// IncludeTags writes tags on the projects of the source: `archived`,
-	// `fork`, the visibility, and the topics of the repository.
-	// IncludeTopicTags writes its topics among them. Both are on unless they
-	// are set to false: use IncludesTags and IncludesTopicTags.
-	IncludeTags      *bool `yaml:"include_tags,omitempty"`
-	IncludeTopicTags *bool `yaml:"include_topic_tags,omitempty"`
+	// TagsFrom lists the kinds of tags that the projects of the source get,
+	// from AllTagKinds. Nil (not written) is all of them, and an empty list is
+	// none: use WritesTags.
+	TagsFrom *[]string `yaml:"tags_from,omitempty"`
 
 	// Exclude says which repositories of the source are never added as
 	// projects, also not when a clone of one is on disk. A repository that is
@@ -62,21 +61,32 @@ type Exclude struct {
 	Topics []string `yaml:"topics,omitempty"`
 }
 
+// AllTagKinds are the kinds of tags that a source can give its projects, in the
+// order that they are written: `archived`, `fork`, the visibility of the
+// repository (public, private, internal), and its topics.
+var AllTagKinds = []string{"archived", "fork", "visibility", "topics"}
+
 // sourceKeys are the keys of a source, as they are listed in an error.
-const sourceKeys = "it takes `source`, `path`, `limit`, `include_tags`, `include_topic_tags` and `exclude`"
+const sourceKeys = "it takes `source`, `path`, `limit`, `tags_from` and `exclude`"
+
+// tagKindsList is AllTagKinds, as it is listed in an error.
+const tagKindsList = "archived, fork, visibility and topics"
 
 // UnmarshalYAML reads a source, and says what is wrong with a key that it
 // doesn't have: a typo, or a key that is set elsewhere, would be ignored.
 func (s *Source) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.MappingNode {
 		for i := 0; i+1 < len(n.Content); i += 2 {
-			key := n.Content[i]
+			key, value := n.Content[i], n.Content[i+1]
 			switch key.Value {
-			case "source", "path", "limit", "include_tags", "include_topic_tags", "exclude":
-			case "no_tags":
-				return fmt.Errorf("line %d: a source has no `no_tags`: tags are left out with `include_tags: false`", key.Line)
-			case "no_topic_tags":
-				return fmt.Errorf("line %d: a source has no `no_topic_tags`: the tags of topics are left out with `include_topic_tags: false`", key.Line)
+			case "source", "path", "limit", "exclude":
+			case "tags_from":
+				// An empty value would be all tags, and reads as none
+				if value.Kind != yaml.SequenceNode {
+					return fmt.Errorf("line %d: tags_from is not a list: it takes %s, or [] for no tags", value.Line, tagKindsList)
+				}
+			case "no_tags", "no_topic_tags", "include_tags", "include_topic_tags":
+				return fmt.Errorf("line %d: a source has no `%s`: the tags that its projects get are listed in `tags_from`", key.Line, key.Value)
 			case "archived":
 				return fmt.Errorf("line %d: a source has no `archived`: archived repos are left out with `exclude: archived:`, which is true unless it is set to false", key.Line)
 			case "fork", "forks":
@@ -104,17 +114,22 @@ func (s Source) IncludesForks() bool {
 	return !s.Exclude.Forks
 }
 
-// IncludesTags reports whether tags are written on the projects of the source.
-// They are, unless the source has `include_tags: false`.
-func (s Source) IncludesTags() bool {
-	return s.IncludeTags == nil || *s.IncludeTags
+// WritesTags reports whether the projects of the source get the tags of a
+// kind, of AllTagKinds. They get all of them, unless `tags_from` lists others.
+func (s Source) WritesTags(kind string) bool {
+	return s.TagsFrom == nil || slices.Contains(*s.TagsFrom, kind)
 }
 
-// IncludesTopicTags reports whether the topics of a repository are written as
-// tags on its project. They are when tags are, unless the source has
-// `include_topic_tags: false`.
-func (s Source) IncludesTopicTags() bool {
-	return s.IncludesTags() && (s.IncludeTopicTags == nil || *s.IncludeTopicTags)
+// TagKinds returns the kinds of tags that the projects of the source get, in
+// the order of AllTagKinds.
+func (s Source) TagKinds() []string {
+	kinds := []string{}
+	for _, kind := range AllTagKinds {
+		if s.WritesTags(kind) {
+			kinds = append(kinds, kind)
+		}
+	}
+	return kinds
 }
 
 // Complete returns the source with nothing filtered out of its listing: its
@@ -216,9 +231,12 @@ func (s Source) Validate() error {
 		}
 	}
 
-	// The tags of topics are among the tags, which are not written
-	if !s.IncludesTags() && s.IncludeTopicTags != nil && *s.IncludeTopicTags {
-		return fmt.Errorf("source %s: include_topic_tags is true and include_tags is false: no tags are written, also not those of topics", s.Source)
+	if s.TagsFrom != nil {
+		for _, kind := range *s.TagsFrom {
+			if !slices.Contains(AllTagKinds, kind) {
+				return fmt.Errorf("source %s: tags_from has %q, which is not a kind of tag: it takes %s", s.Source, kind, tagKindsList)
+			}
+		}
 	}
 	return nil
 }
@@ -297,8 +315,10 @@ func (s Source) ToGitHubListOptions() github.ListOptions {
 
 func (s Source) ToGitHubMapOptions() github.MapOptions {
 	return github.MapOptions{
-		NoTags:      !s.IncludesTags(),
-		NoTopicTags: !s.IncludesTopicTags(),
+		NoArchivedTag:   !s.WritesTags("archived"),
+		NoForkTag:       !s.WritesTags("fork"),
+		NoVisibilityTag: !s.WritesTags("visibility"),
+		NoTopicTags:     !s.WritesTags("topics"),
 	}
 }
 
@@ -314,8 +334,10 @@ func (s Source) ToGiteaListOptions() gitea.ListOptions {
 
 func (s Source) ToGiteaMapOptions() gitea.MapOptions {
 	return gitea.MapOptions{
-		NoTags:      !s.IncludesTags(),
-		NoTopicTags: !s.IncludesTopicTags(),
+		NoArchivedTag:   !s.WritesTags("archived"),
+		NoForkTag:       !s.WritesTags("fork"),
+		NoVisibilityTag: !s.WritesTags("visibility"),
+		NoTopicTags:     !s.WritesTags("topics"),
 	}
 }
 

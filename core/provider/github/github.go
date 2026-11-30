@@ -47,8 +47,11 @@ type ListOptions struct {
 // The mapping itself lives in the dao package (it produces dao.Project,
 // which we can't import from here without a cycle).
 type MapOptions struct {
-	NoTags      bool
-	NoTopicTags bool
+	// Each leaves out a kind of tag. The zero value writes all of them.
+	NoArchivedTag   bool
+	NoForkTag       bool
+	NoVisibilityTag bool
+	NoTopicTags     bool
 }
 
 // Runner shells out to `gh`. Tests inject a fake.

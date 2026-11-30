@@ -2,12 +2,14 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/spf13/cobra"
 
 	"github.com/alajmo/mani/core"
 	"github.com/alajmo/mani/core/dao"
 	"github.com/alajmo/mani/core/exec"
+	"github.com/alajmo/mani/core/sources"
 )
 
 func initCmd() *cobra.Command {
@@ -50,6 +52,10 @@ repositories out by name, and --exclude-topics by topic. They are all written
 to the 'exclude:' block of the source, which 'mani refresh' follows, and a
 clone of a repository that is left out is not added either.
 
+The projects get tags from their repository: archived, fork, its visibility
+(public, private, internal) and its topics. --tags-from says which of them, and
+is written to 'tags_from:' of the source.
+
 The provider's CLI must be installed and authenticated before use.
 The auto-detect form (github/, gitea/, …) probes the org endpoint first
 and falls back to the user endpoint; explicit -org/-user forms skip the
@@ -73,8 +79,11 @@ probe and go directly to the right endpoint.`,
   # Initialize from a GitHub org, without forks, sandbox repos, and repos with the topic deprecated
   mani init --source github/my-org --exclude-forks --exclude-repos 'sandbox-*' --exclude-topics deprecated
 
-  # Initialize from a GitHub org with a smaller limit and no tags of topics
-  mani init --source github/my-org --limit 50 --include-topic-tags=false
+  # Initialize from a GitHub org with a smaller limit, tagging projects only with their topics
+  mani init --source github/my-org --limit 50 --tags-from topics
+
+  # Initialize from a GitHub org, without tags
+  mani init --source github/my-org --tags-from=
 
   # Initialize without auto-discovering projects
   mani init --auto-discovery=false
@@ -86,16 +95,11 @@ probe and go directly to the right endpoint.`,
 		Run: func(cmd *cobra.Command, args []string) {
 			// The flags that say what is fetched from a source
 			if initFlags.Source == "" {
-				for _, flag := range []string{"source-path", "limit", "include-tags", "include-topic-tags", "exclude-archived", "exclude-forks", "exclude-repos", "exclude-topics"} {
+				for _, flag := range []string{"source-path", "limit", "tags-from", "exclude-archived", "exclude-forks", "exclude-repos", "exclude-topics"} {
 					if cmd.Flags().Changed(flag) {
 						core.CheckIfError(fmt.Errorf("--%s requires --source", flag))
 					}
 				}
-			}
-
-			// The tags of topics are among the tags
-			if !initFlags.IncludeTags && initFlags.IncludeTopicTags && cmd.Flags().Changed("include-topic-tags") {
-				core.CheckIfError(fmt.Errorf("--include-topic-tags is given with --include-tags=false: no tags are written, also not those of topics"))
 			}
 
 			initFlags.AutoDiscoverySet = cmd.Flags().Changed("auto-discovery")
@@ -121,8 +125,7 @@ probe and go directly to the right endpoint.`,
 	cmd.Flags().StringVar(&initFlags.Source, "source", "", "remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)")
 	cmd.Flags().StringVar(&initFlags.SourcePath, "source-path", "", "common path prefix under which the source's projects are placed")
 	cmd.Flags().IntVar(&initFlags.Limit, "limit", 1000, "maximum number of repositories to fetch from the remote source")
-	cmd.Flags().BoolVar(&initFlags.IncludeTags, "include-tags", true, "write tags on the projects: archived, fork, the visibility and the topics of a repository")
-	cmd.Flags().BoolVar(&initFlags.IncludeTopicTags, "include-topic-tags", true, "write the topics of a repository among the tags of its project")
+	cmd.Flags().StringSliceVar(&initFlags.TagsFrom, "tags-from", slices.Clone(sources.AllTagKinds), "the tags that the projects get: archived, fork, visibility and topics (comma-separated, empty for none)")
 	cmd.Flags().BoolVar(&initFlags.ExcludeArchived, "exclude-archived", true, "leave out the archived repositories of the source (--exclude-archived=false to add them)")
 	cmd.Flags().BoolVar(&initFlags.ExcludeForks, "exclude-forks", false, "leave out the forks of the source")
 	cmd.Flags().StringSliceVar(&initFlags.ExcludeRepos, "exclude-repos", nil, "repositories of the source to leave out, by name or glob pattern (comma-separated)")

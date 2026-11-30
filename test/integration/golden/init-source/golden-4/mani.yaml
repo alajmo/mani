@@ -1,8 +1,10 @@
 sources:
   - source: github-org/acme
     limit: 1000
+    tags_from: [archived, fork, visibility, topics]
     exclude:
       archived: true
+      forks: false
 
 projects:
   alpha:

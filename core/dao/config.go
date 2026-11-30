@@ -531,11 +531,8 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		}
 		src.Path = initFlags.SourcePath
 		src.Limit = initFlags.Limit
-		if !initFlags.IncludeTags {
-			src.IncludeTags = &initFlags.IncludeTags
-		}
-		if !initFlags.IncludeTopicTags {
-			src.IncludeTopicTags = &initFlags.IncludeTopicTags
+		if initFlags.TagsFrom != nil {
+			src.TagsFrom = &initFlags.TagsFrom
 		}
 		src.Exclude = sources.Exclude{
 			Archived: &initFlags.ExcludeArchived,
@@ -662,39 +659,31 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		},
 		"sourceItem": func(s sources.Source) string {
 			txt := "- source: " + s.Source
-			if s.Path != "" {
-				txt += "\n    path: " + yamlQuote(s.Path)
-			}
 			if s.Limit > 0 {
 				txt += fmt.Sprintf("\n    limit: %d", s.Limit)
 			}
-			// The tags of topics are among the tags: without tags, there are
-			// none to leave out
-			if !s.IncludesTags() {
-				txt += "\n    include_tags: false"
-			} else if !s.IncludesTopicTags() {
-				txt += "\n    include_topic_tags: false"
+			if s.Path != "" {
+				txt += "\n    path: " + yamlQuote(s.Path)
 			}
-
-			// `archived` is always written, so the config says that archived
-			// repos are left out
-			txt += "\n    exclude:"
-			txt += fmt.Sprintf("\n      archived: %t", !s.IncludesArchived())
-			if !s.IncludesForks() {
-				txt += "\n      forks: true"
-			}
-			list := func(key string, values []string) {
-				if len(values) == 0 {
-					return
-				}
+			// The defaults are written too, so that the config says which
+			// tags the projects get, and which repos are left out
+			flow := func(values []string) string {
 				quoted := make([]string, len(values))
 				for i, v := range values {
 					quoted[i] = yamlQuoteFlow(v)
 				}
-				txt += "\n      " + key + ": [" + strings.Join(quoted, ", ") + "]"
+				return "[" + strings.Join(quoted, ", ") + "]"
 			}
-			list("repos", s.Exclude.Repos)
-			list("topics", s.Exclude.Topics)
+			txt += "\n    tags_from: " + flow(s.TagKinds())
+			txt += "\n    exclude:"
+			txt += fmt.Sprintf("\n      archived: %t", !s.IncludesArchived())
+			txt += fmt.Sprintf("\n      forks: %t", !s.IncludesForks())
+			if len(s.Exclude.Repos) > 0 {
+				txt += "\n      repos: " + flow(s.Exclude.Repos)
+			}
+			if len(s.Exclude.Topics) > 0 {
+				txt += "\n      topics: " + flow(s.Exclude.Topics)
+			}
 			return txt
 		},
 	}

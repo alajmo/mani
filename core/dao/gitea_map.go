@@ -13,13 +13,11 @@ func ProjectFromGiteaRepo(r gitea.Repo, opts gitea.MapOptions) Project {
 		Desc: r.Description,
 		URL:  r.SSHURL,
 	}
-	if !opts.NoTags {
-		p.Tags = synthesizeGiteaTags(r, opts.NoTopicTags)
-	}
+	p.Tags = synthesizeGiteaTags(r, opts)
 	return p
 }
 
-func synthesizeGiteaTags(r gitea.Repo, noTopicTags bool) []string {
+func synthesizeGiteaTags(r gitea.Repo, opts gitea.MapOptions) []string {
 	var tags []string
 	add := func(t string) {
 		for _, existing := range tags {
@@ -29,14 +27,16 @@ func synthesizeGiteaTags(r gitea.Repo, noTopicTags bool) []string {
 		}
 		tags = append(tags, t)
 	}
-	if r.Archived {
+	if r.Archived && !opts.NoArchivedTag {
 		add("archived")
 	}
-	if r.Fork {
+	if r.Fork && !opts.NoForkTag {
 		add("fork")
 	}
-	add(r.Visibility())
-	if !noTopicTags {
+	if !opts.NoVisibilityTag {
+		add(r.Visibility())
+	}
+	if !opts.NoTopicTags {
 		for _, t := range r.Topics {
 			add(t)
 		}

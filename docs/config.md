@@ -463,27 +463,36 @@ repositories.
 
 ```yaml
 sources:
-  - source: github/my-org       # verbatim --source flag value
-    path: my-org                # common path prefix for this source's projects
-    limit: 1000                 # max repos to fetch
-    include_tags: true          # write tags on the projects (default true)
-    include_topic_tags: false   # write topics among the tags (default true)
-    exclude:                    # repos that are never added
+  - source: github/my-org       # where the repos come from: the --source flag value
+    limit: 1000                 # how many repos to list
+    path: my-org                # where their projects go
+    tags_from: [archived, fork, visibility, topics]   # which tags their projects get
+    exclude:                    # which repos are not added
       archived: true            # archived repos (default true: left out)
-      forks: true               # forks (default false: added)
+      forks: false              # forks (default false: added)
       repos: [sandbox, legacy-*]
       topics: [deprecated]
 
   - source: codeberg/joe        # Codeberg / Forgejo / Gitea via tea
 ```
 
-The projects of a source get tags from their repository: `archived`, `fork`,
-its visibility (`public`, `private`, `internal`) and its topics. Set
-`include_tags: false` to write none, or `include_topic_tags: false` to leave
-out the topics. Both default to `true`, and are set on init with
-`--include-tags=false` and `--include-topic-tags=false`. The topics are among
-the tags, so `include_topic_tags: true` with `include_tags: false` is an
-error.
+`mani init` writes `tags_from` and `exclude:` with their defaults, so that a
+new config says which tags the projects get and which repositories are left
+out.
+
+The optional `tags_from` lists the tags that the projects of the source get
+from their repository:
+
+- `archived` — the tag `archived`, when the repository is archived
+- `fork` — the tag `fork`, when it is a fork
+- `visibility` — `public`, `private` or `internal`
+- `topics` — each of its topics, as it is
+
+Without `tags_from` they get all of them, and with `tags_from: []` none. For a
+repository that is public, with the topics `go` and `api`, `tags_from:
+[visibility]` gives the tag `public`, and `tags_from: [topics]` the tags `go`
+and `api`. Set it on init with `--tags-from visibility,topics`, or
+`--tags-from=` for none.
 
 The optional `exclude:` block says which repositories of the source are left
 out:
@@ -495,8 +504,8 @@ out:
 - `repos` — names of repositories, or glob patterns that match a whole name
   (`legacy-*`, `v[0-9]`). Names are compared without regard to case.
 - `topics` — a repository with one of these topics is left out. Topics are
-  compared without regard to case, and are matched also when the source
-  writes no tags (`include_tags: false`, `include_topic_tags: false`).
+  compared without regard to case, and are matched also when the projects
+  don't get them as tags (`tags_from`).
 
 Set them on init with `--exclude-archived`, `--exclude-forks`,
 `--exclude-repos` and `--exclude-topics`. A key that a source or its `exclude:`

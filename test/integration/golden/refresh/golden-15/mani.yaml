@@ -1,10 +1,10 @@
 # The source leaves repos out by name and by topic. Topics are matched also
-# when the source writes no tags (include_tags: false), and without regard to
+# when the projects don't get them as tags (tags_from), and without regard to
 # case.
 
 sources:
   - source: github-org/acme
-    include_tags: false
+    tags_from: []
     exclude:
       repos: ["alp*"]
       topics: [Go]

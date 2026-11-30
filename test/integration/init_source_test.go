@@ -68,19 +68,27 @@ func TestInitSource(t *testing.T) {
 		},
 
 		{
-			// The projects get the tags archived, fork and the visibility,
-			// and not the topics go and api
-			TestName:   "Initialize from a GitHub organization, without the tags of topics",
+			// The projects get the tags of their topics (go, api), and not
+			// their visibility
+			TestName:   "Initialize from a GitHub organization, with only the tags of topics",
 			InputFiles: []string{},
-			TestCmd:    "mani init --source github-org/acme --include-topic-tags=false --sync-gitignore=false --color=false",
+			TestCmd:    "mani init --source github-org/acme --tags-from topics --sync-gitignore=false --color=false",
 			WantErr:    false,
 		},
 
 		{
-			TestName:   "Error when the tags of topics are included, and tags are not",
+			TestName:   "Error on a kind of tag that there is not",
 			InputFiles: []string{},
-			TestCmd:    "mani init --source github-org/acme --include-tags=false --include-topic-tags --sync-gitignore=false --color=false",
+			TestCmd:    "mani init --source github-org/acme --tags-from visibility,topic --sync-gitignore=false --color=false",
 			WantErr:    true,
+		},
+
+		{
+			// The projects get no tags
+			TestName:   "Initialize from a GitHub organization, without tags",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source github-org/acme --tags-from= --sync-gitignore=false --color=false",
+			WantErr:    false,
 		},
 	}
 

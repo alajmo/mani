@@ -16,10 +16,7 @@ func ProjectFromGitHubRepo(r github.Repo, opts github.MapOptions) Project {
 		URL:  r.SSHURL,
 	}
 
-	if !opts.NoTags {
-		p.Tags = synthesizeGitHubTags(r, opts.NoTopicTags)
-	}
-
+	p.Tags = synthesizeGitHubTags(r, opts)
 	return p
 }
 
@@ -34,7 +31,10 @@ func ProjectFromGitHubRepo(r github.Repo, opts github.MapOptions) Project {
 // We deliberately don't emit the default branch: it's not useful to
 // filter on, mani already follows remote HEAD, and `defaultBranch=main`
 // would be the lone ugly key=value tag in the set.
-func synthesizeGitHubTags(r github.Repo, noTopicTags bool) []string {
+//
+// opts leaves out kinds of tags (the `tags_from` of a source). A repo without
+// tags of the kinds that are left has none: nil.
+func synthesizeGitHubTags(r github.Repo, opts github.MapOptions) []string {
 	var tags []string
 	add := func(t string) {
 		for _, existing := range tags {
@@ -45,16 +45,16 @@ func synthesizeGitHubTags(r github.Repo, noTopicTags bool) []string {
 		tags = append(tags, t)
 	}
 
-	if r.Archived {
+	if r.Archived && !opts.NoArchivedTag {
 		add("archived")
 	}
-	if r.Fork {
+	if r.Fork && !opts.NoForkTag {
 		add("fork")
 	}
-	if r.Visibility != "" {
+	if r.Visibility != "" && !opts.NoVisibilityTag {
 		add(strings.ToLower(r.Visibility))
 	}
-	if !noTopicTags {
+	if !opts.NoTopicTags {
 		for _, t := range r.Topics {
 			add(t)
 		}

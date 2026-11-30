@@ -1996,10 +1996,13 @@ func TestRefresh_ExcludeThatCantBeUsed(t *testing.T) {
 		// What a source doesn't have, also what goes under exclude
 		"archived: true": "line 3: a source has no `archived`: archived repos are left out with `exclude: archived:`, which is true unless it is set to false",
 		"fork: false":    "line 3: a source has no `fork`: forks are left out with `exclude: forks: true`",
-		"no_tag: true":   "line 3: a source has no `no_tag`: it takes `source`, `path`, `limit`, `include_tags`, `include_topic_tags` and `exclude`",
-		"no_tags: true":  "line 3: a source has no `no_tags`: tags are left out with `include_tags: false`",
+		"no_tag: true":   "line 3: a source has no `no_tag`: it takes `source`, `path`, `limit`, `tags_from` and `exclude`",
+		"no_tags: true":  "line 3: a source has no `no_tags`: the tags that its projects get are listed in `tags_from`",
 
-		"include_tags: false\n    include_topic_tags: true": "source github/acme: include_topic_tags is true and include_tags is false",
+		// Which tags the projects get
+		"tags_from: [visibility, topic]": `source github/acme: tags_from has "topic", which is not a kind of tag: it takes archived, fork, visibility and topics`,
+		"tags_from: topics":              "line 3: tags_from is not a list: it takes archived, fork, visibility and topics, or [] for no tags",
+		"tags_from:":                     "line 3: tags_from is not a list",
 	} {
 		path := writeConfig(t, "sources:\n  - source: github/acme\n    "+body+"\nprojects:\n")
 		before := readConfig(t, path)

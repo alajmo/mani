@@ -169,6 +169,10 @@ repositories out by name, and --exclude-topics by topic. They are all written
 to the 'exclude:' block of the source, which 'mani refresh' follows, and a
 clone of a repository that is left out is not added either.
 
+The projects get tags from their repository: archived, fork, its visibility
+(public, private, internal) and its topics. --tags-from says which of them, and
+is written to 'tags_from:' of the source.
+
 The provider's CLI must be installed and authenticated before use.
 The auto-detect form (github/, gitea/, …) probes the org endpoint first
 and falls back to the user endpoint; explicit -org/-user forms skip the
@@ -199,8 +203,11 @@ init [flags]
   # Initialize from a GitHub org, without forks, sandbox repos, and repos with the topic deprecated
   mani init --source github/my-org --exclude-forks --exclude-repos 'sandbox-*' --exclude-topics deprecated
 
-  # Initialize from a GitHub org with a smaller limit and no tags of topics
-  mani init --source github/my-org --limit 50 --include-topic-tags=false
+  # Initialize from a GitHub org with a smaller limit, tagging projects only with their topics
+  mani init --source github/my-org --limit 50 --tags-from topics
+
+  # Initialize from a GitHub org, without tags
+  mani init --source github/my-org --tags-from=
 
   # Initialize without auto-discovering projects
   mani init --auto-discovery=false
@@ -218,12 +225,11 @@ init [flags]
       --exclude-repos strings    repositories of the source to leave out, by name or glob pattern (comma-separated)
       --exclude-topics strings   leave out the repositories of the source with one of these topics (comma-separated)
   -h, --help                     help for init
-      --include-tags             write tags on the projects: archived, fork, the visibility and the topics of a repository (default true)
-      --include-topic-tags       write the topics of a repository among the tags of its project (default true)
       --limit int                maximum number of repositories to fetch from the remote source (default 1000)
       --source string            remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)
       --source-path string       common path prefix under which the source's projects are placed
   -g, --sync-gitignore           synchronize .gitignore file (default true)
+      --tags-from strings        the tags that the projects get: archived, fork, visibility and topics (comma-separated, empty for none) (default [archived,fork,visibility,topics])
 ```
 
 ## refresh

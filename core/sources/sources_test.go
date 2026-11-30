@@ -1,6 +1,8 @@
 package sources
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -202,15 +204,15 @@ func TestIncludeFilter(t *testing.T) {
 	}
 }
 
-func TestSource_MapOptions(t *testing.T) {
-	// Tags, and the tags of topics, are written unless they are left out.
-	// Without tags there are no tags of topics either.
-	for yamlText, want := range map[string][2]bool{ // no tags, no topic tags
-		"source: github/x": {false, false},
-		"source: github/x\ninclude_tags: true\ninclude_topic_tags: true":   {false, false},
-		"source: github/x\ninclude_topic_tags: false":                      {false, true},
-		"source: github/x\ninclude_tags: false":                            {true, true},
-		"source: github/x\ninclude_tags: false\ninclude_topic_tags: false": {true, true},
+func TestSource_TagsFrom(t *testing.T) {
+	// The projects get the kinds of tags that tags_from lists: all of them
+	// when it is not written, and none when it is empty
+	for yamlText, want := range map[string][]string{
+		"source: github/x": {"archived", "fork", "visibility", "topics"},
+		"source: github/x\ntags_from: [topics, archived, fork, visibility]": {"archived", "fork", "visibility", "topics"},
+		"source: github/x\ntags_from: [visibility]":                         {"visibility"},
+		"source: github/x\ntags_from: [archived, topics]":                   {"archived", "topics"},
+		"source: github/x\ntags_from: []":                                   {},
 	} {
 		var s Source
 		if err := yaml.Unmarshal([]byte(yamlText), &s); err != nil {
@@ -219,21 +221,30 @@ func TestSource_MapOptions(t *testing.T) {
 		if err := s.Validate(); err != nil {
 			t.Fatalf("%q: %v", yamlText, err)
 		}
-		gh := s.ToGitHubMapOptions()
-		if got := [2]bool{gh.NoTags, gh.NoTopicTags}; got != want {
-			t.Errorf("%q: github no tags, no topic tags = %v, want %v", yamlText, got, want)
+		if got := s.TagKinds(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: TagKinds() = %v, want %v", yamlText, got, want)
 		}
-		gt := s.ToGiteaMapOptions()
-		if got := [2]bool{gt.NoTags, gt.NoTopicTags}; got != want {
-			t.Errorf("%q: gitea no tags, no topic tags = %v, want %v", yamlText, got, want)
+
+		// What the providers are told to leave out
+		gh, gt := s.ToGitHubMapOptions(), s.ToGiteaMapOptions()
+		got := map[string][2]bool{
+			"archived":   {gh.NoArchivedTag, gt.NoArchivedTag},
+			"fork":       {gh.NoForkTag, gt.NoForkTag},
+			"visibility": {gh.NoVisibilityTag, gt.NoVisibilityTag},
+			"topics":     {gh.NoTopicTags, gt.NoTopicTags},
+		}
+		for kind, no := range got {
+			left := !slices.Contains(want, kind)
+			if no != [2]bool{left, left} {
+				t.Errorf("%q: %s left out (github, gitea) = %v, want %v", yamlText, kind, no, left)
+			}
 		}
 	}
 
-	// Tags of topics, and no tags
-	yes, no := true, false
-	err := Source{Source: "github/x", IncludeTags: &no, IncludeTopicTags: &yes}.Validate()
-	if err == nil || !strings.Contains(err.Error(), "include_topic_tags is true and include_tags is false") {
-		t.Fatalf("Validate() = %v, want an error", err)
+	// A kind of tag that there is not
+	err := Source{Source: "github/x", TagsFrom: &[]string{"visibility", "topic"}}.Validate()
+	if err == nil || err.Error() != `source github/x: tags_from has "topic", which is not a kind of tag: it takes archived, fork, visibility and topics` {
+		t.Fatalf("Validate() = %v, want an error about topic", err)
 	}
 }
 

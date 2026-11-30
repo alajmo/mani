@@ -1,22 +1,24 @@
 sources:
   - source: github-org/acme
     limit: 1000
-    include_topic_tags: false
+    tags_from: [topics]
     exclude:
       archived: true
+      forks: false
 
 projects:
   alpha:
     url: git@github.com:acme/alpha.git
     desc: Alpha service
     tags:
-      - public
+      - go
+      - api
   
   beta:
     url: git@github.com:acme/beta.git
     desc: Beta worker
     tags:
-      - private
+      - go
   
 tasks:
   hello:

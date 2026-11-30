@@ -57,7 +57,7 @@ func TestProjectFromGiteaRepo_DedupesTopicCollidingWithSynth(t *testing.T) {
 
 func TestProjectFromGiteaRepo_NoTags(t *testing.T) {
 	r := gitea.Repo{Name: "a", Topics: []string{"x"}}
-	p := ProjectFromGiteaRepo(r, gitea.MapOptions{NoTags: true})
+	p := ProjectFromGiteaRepo(r, gitea.MapOptions{NoArchivedTag: true, NoForkTag: true, NoVisibilityTag: true, NoTopicTags: true})
 	if p.Tags != nil {
 		t.Fatalf("expected nil tags, got %v", p.Tags)
 	}

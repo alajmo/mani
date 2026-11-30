@@ -204,6 +204,10 @@ repositories out by name, and --exclude-topics by topic. They are all written
 to the 'exclude:' block of the source, which 'mani refresh' follows, and a
 clone of a repository that is left out is not added either.
 
+The projects get tags from their repository: archived, fork, its visibility
+(public, private, internal) and its topics. --tags-from says which of them, and
+is written to 'tags_from:' of the source.
+
 The provider's CLI must be installed and authenticated before use.
 The auto-detect form (github/, gitea/, …) probes the org endpoint first
 and falls back to the user endpoint; explicit -org/-user forms skip the
@@ -229,12 +233,6 @@ repositories of the source to leave out, by name or glob pattern (comma-separate
 \fB--exclude-topics=[]\fR
 leave out the repositories of the source with one of these topics (comma-separated)
 .TP
-\fB--include-tags[=true]\fR
-write tags on the projects: archived, fork, the visibility and the topics of a repository
-.TP
-\fB--include-topic-tags[=true]\fR
-write the topics of a repository among the tags of its project
-.TP
 \fB--limit=1000\fR
 maximum number of repositories to fetch from the remote source
 .TP
@@ -246,6 +244,9 @@ common path prefix under which the source's projects are placed
 .TP
 \fB-g, --sync-gitignore[=true]\fR
 synchronize .gitignore file
+.TP
+\fB--tags-from=[archived,fork,visibility,topics]\fR
+the tags that the projects get: archived, fork, visibility and topics (comma-separated, empty for none)
 .RE
 .RE
 .TP

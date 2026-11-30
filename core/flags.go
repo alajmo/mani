@@ -125,11 +125,10 @@ type InitFlags struct {
 	SyncGitignore    bool
 
 	// GitHub-source mode (set when --source github/<name> is used).
-	Source      string // raw flag value, e.g. "github/my-org"
-	SourcePath  string // common path prefix for the source's projects
-	Limit            int
-	IncludeTags      bool // write tags on the projects (default true)
-	IncludeTopicTags bool // write the topics among the tags (default true)
+	Source     string // raw flag value, e.g. "github/my-org"
+	SourcePath string // common path prefix for the source's projects
+	Limit      int
+	TagsFrom   []string // the kinds of tags that the projects get (nil: all)
 
 	// What the source leaves out (its `exclude:` block)
 	ExcludeArchived bool // archived repos (default true)

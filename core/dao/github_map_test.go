@@ -67,7 +67,7 @@ func TestProjectFromGitHubRepo_DedupesTopicCollidingWithSynth(t *testing.T) {
 
 func TestProjectFromGitHubRepo_NoTags(t *testing.T) {
 	r := github.Repo{Name: "a", Visibility: "public", Topics: []string{"x"}}
-	p := ProjectFromGitHubRepo(r, github.MapOptions{NoTags: true})
+	p := ProjectFromGitHubRepo(r, github.MapOptions{NoArchivedTag: true, NoForkTag: true, NoVisibilityTag: true, NoTopicTags: true})
 	if p.Tags != nil {
 		t.Fatalf("expected no tags, got %v", p.Tags)
 	}
@@ -83,6 +83,25 @@ func TestProjectFromGitHubRepo_NoTopicTags(t *testing.T) {
 	}
 	if len(p.Tags) == 0 {
 		t.Fatalf("expected non-topic tags, got none")
+	}
+}
+
+func TestProjectFromGitHubRepo_EachKindOfTag(t *testing.T) {
+	r := github.Repo{Name: "a", Archived: true, Fork: true, Visibility: "public", Topics: []string{"go"}}
+	for _, tt := range []struct {
+		opts github.MapOptions
+		want []string
+	}{
+		{github.MapOptions{}, []string{"archived", "fork", "public", "go"}},
+		{github.MapOptions{NoArchivedTag: true}, []string{"fork", "public", "go"}},
+		{github.MapOptions{NoForkTag: true}, []string{"archived", "public", "go"}},
+		{github.MapOptions{NoVisibilityTag: true}, []string{"archived", "fork", "go"}},
+		{github.MapOptions{NoTopicTags: true}, []string{"archived", "fork", "public"}},
+		{github.MapOptions{NoArchivedTag: true, NoForkTag: true, NoVisibilityTag: true}, []string{"go"}},
+	} {
+		if got := ProjectFromGitHubRepo(r, tt.opts).Tags; !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%+v: tags = %v, want %v", tt.opts, got, tt.want)
+		}
 	}
 }
 
