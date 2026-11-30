@@ -18,7 +18,7 @@ func CheckProviderCLI(s sources.Source) error {
 	case "github":
 		return github.CheckGhAvailable()
 	case "gitea":
-		return gitea.CheckTeaAvailable()
+		return gitea.CheckGtAvailable()
 	}
 	return fmt.Errorf("source %q has no recognized provider", s.Source)
 }

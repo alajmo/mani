@@ -6,7 +6,7 @@ import (
 )
 
 // TestInitSource covers `mani init --source <provider>/<name>`, which
-// fetches repositories from a remote provider (via the stubbed gh/tea CLIs)
+// fetches repositories from a remote provider (via the stubbed gh/gt CLIs)
 // and scaffolds mani.yaml with both a `sources:` block and the discovered
 // `projects:`. --sync-gitignore=false keeps the output to a single
 // mani.yaml so the golden is stable.
@@ -92,18 +92,18 @@ func TestInitSource(t *testing.T) {
 		},
 
 		{
-			// tea's default login is another server: the repos of codeberg.org
-			// are listed with its login of codeberg.org
-			TestName:   "Initialize from a Codeberg organization, with the tea login of codeberg.org",
+			// gt's default instance is another server: the repos of codeberg.org
+			// are listed from codeberg.org
+			TestName:   "Initialize from a Codeberg organization, from codeberg.org",
 			InputFiles: []string{},
 			TestCmd:    "mani init --source codeberg-org/acme --sync-gitignore=false --color=false",
 			WantErr:    false,
 		},
 
 		{
-			TestName:   "Error when tea has no login for codeberg.org",
+			TestName:   "Error when gt has no account for codeberg.org",
 			InputFiles: []string{},
-			TestCmd:    "TEA_MOCK_NO_CODEBERG=1 mani init --source codeberg-org/acme --sync-gitignore=false --color=false",
+			TestCmd:    "GT_MOCK_NO_CODEBERG=1 mani init --source codeberg-org/acme --sync-gitignore=false --color=false",
 			WantErr:    true,
 		},
 	}

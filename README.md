@@ -158,11 +158,11 @@ Alternatively, scaffold `mani.yaml` directly from a remote source:
 
 ```sh
 mani init --source github/my-org        # GitHub (needs gh)
-mani init --source gitea/my-org         # Gitea / Forgejo (needs tea)
+mani init --source gitea/my-org         # Gitea / Forgejo (needs gt)
 mani init --source codeberg/some-user   # Codeberg (alias for gitea)
 ```
 
-This fetches the org's repositories via the provider's CLI ([`gh`](https://cli.github.com) for GitHub, [`tea`](https://gitea.com/gitea/tea) for Gitea-compatible hosts), writes them to `mani.yaml` with synthesized tags (archived, fork, visibility, topics), and records the query in a `sources:` block. Run `mani refresh` later to pick up any new repositories.
+This fetches the org's repositories via the provider's CLI ([`gh`](https://cli.github.com) for GitHub, [`gt`](https://gitea.com/gitea/cli) for Gitea-compatible hosts), writes them to `mani.yaml` with synthesized tags (archived, fork, visibility, topics), and records the query in a `sources:` block. Run `mani refresh` later to pick up any new repositories.
 
 To add or remove individual projects without hand-editing the file, use `mani project add` and `mani project rm`. Both edit `mani.yaml` losslessly — comments, blank lines, and formatting outside the touched entry are preserved.
 

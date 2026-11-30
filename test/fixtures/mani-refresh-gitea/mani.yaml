@@ -1,5 +1,5 @@
 # Gitea source with an empty `projects:` block — refresh inserts the
-# fetched repos into the empty mapping via the `tea` provider.
+# fetched repos into the empty mapping via the `gt` provider.
 
 sources:
   - source: gitea-org/acme

@@ -321,8 +321,8 @@ func TestSource_Validate(t *testing.T) {
 }
 
 func TestSource_Host(t *testing.T) {
-	// codeberg names a host, whose tea login lists its repos. The others are
-	// listed with the default login of their CLI.
+	// codeberg names a host, whose instance lists its repos. The others are
+	// listed from the default instance of their CLI.
 	for source, want := range map[string]string{
 		"codeberg/joe":      "codeberg.org",
 		"codeberg-org/acme": "codeberg.org",

@@ -1,11 +1,11 @@
 // Package gitea fetches repository metadata from a Gitea instance by
-// shelling out to the `tea` CLI. Mirrors core/provider/github in shape;
-// no HTTP client or auth handling on our side — `tea` already knows
-// which Gitea instance the user is logged into. A source of a known host
-// (codeberg.org) is listed with tea's login of that host.
+// shelling out to `gt`, the Gitea CLI (https://gitea.com/gitea/cli). Mirrors
+// core/provider/github in shape; no HTTP client or auth handling on our side —
+// `gt` already knows the instances the user is logged in to. A source of a
+// known host (codeberg.org) is listed from that instance, the others from the
+// default instance of `gt`.
 //
-// Works against any Gitea-compatible host that `tea` supports: Gitea,
-// Forgejo, Codeberg, etc.
+// Works against any Gitea-compatible instance: Gitea, Forgejo, Codeberg, etc.
 package gitea
 
 import (
@@ -13,7 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -60,9 +60,9 @@ type ListOptions struct {
 	Name string
 	Hint Hint
 
-	// Host, when set, is the host whose tea login is used: codeberg.org for a
-	// codeberg source. When empty, tea uses its default login, which can be
-	// any server.
+	// Host, when set, is the host of the instance that is listed:
+	// codeberg.org for a codeberg source. When empty, the default instance
+	// of gt is, which can be any server.
 	Host string
 
 	Limit    int
@@ -80,22 +80,25 @@ type MapOptions struct {
 
 type Runner func(ctx context.Context, args ...string) ([]byte, error)
 
+// DefaultRunner runs `gt`. Its errors are written as JSON, which holds the
+// HTTP status of a failed request.
 func DefaultRunner(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "tea", args...)
+	cmd := exec.CommandContext(ctx, "gt", args...)
+	cmd.Env = append(os.Environ(), "GITEA_CLI_ERROR_FORMAT=json")
 	out, err := cmd.Output()
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
-			return nil, &cliError{args: args, output: strings.TrimSpace(string(exitErr.Stderr))}
+			return nil, newCLIError(args, exitErr.Stderr)
 		}
-		return nil, fmt.Errorf("tea %s: %w", strings.Join(args, " "), err)
+		return nil, fmt.Errorf("gt %s: %w", strings.Join(args, " "), err)
 	}
 	return out, nil
 }
 
-func CheckTeaAvailable() error {
-	if _, err := exec.LookPath("tea"); err != nil {
-		return fmt.Errorf("`tea` CLI is required for Gitea sources but was not found on PATH.\nInstall it from https://gitea.com/gitea/tea and run `tea login add` for your Gitea instance")
+func CheckGtAvailable() error {
+	if _, err := exec.LookPath("gt"); err != nil {
+		return fmt.Errorf("`gt` CLI is required for Gitea, Forgejo and Codeberg sources but was not found on PATH.\nInstall it from https://gitea.com/gitea/cli and run `gt auth login --host <instance URL>`")
 	}
 	return nil
 }
@@ -122,14 +125,10 @@ func ListAll(ctx context.Context, opts ListOptions, run Runner) ([]Repo, bool, e
 		run = DefaultRunner
 	}
 
-	// A source of a host is listed with the tea login of that host, and not
-	// with the default login, which may be of another server
+	// A source of a host is listed from the instance of that host, and not
+	// from the default instance, which may be another server
 	if opts.Host != "" {
-		login, err := loginForHost(ctx, opts.Host, run)
-		if err != nil {
-			return nil, false, err
-		}
-		run = withLogin(run, login)
+		run = withHost(run, opts.Host)
 	}
 
 	var repos []Repo
@@ -143,12 +142,8 @@ func ListAll(ctx context.Context, opts ListOptions, run Runner) ([]Repo, bool, e
 		repos, partial, err = fetchUserRepos(ctx, opts.Name, run)
 	default:
 		repos, err = fetchAllPages(ctx, fmt.Sprintf("/orgs/%s/repos", opts.Name), run)
-		if err != nil && notAnOrg(err) {
-			orgErr := err
+		if err != nil && isNotFound(err) {
 			repos, partial, err = fetchUserRepos(ctx, opts.Name, run)
-			if err != nil && !isNotFound(orgErr) {
-				err = fmt.Errorf("%w (as an organization: %v)", err, orgErr)
-			}
 		}
 	}
 	if err != nil {
@@ -163,56 +158,12 @@ func ListAll(ctx context.Context, opts ListOptions, run Runner) ([]Repo, bool, e
 	return repos, partial, nil
 }
 
-// loginForHost returns the name of the tea login of a host, from `tea logins
-// list`. Of several logins of the host, the first is taken.
-func loginForHost(ctx context.Context, host string, run Runner) (string, error) {
-	out, err := run(ctx, "logins", "list", "--output", "json")
-	if err != nil {
-		return "", fmt.Errorf("listing the tea logins, to find the one of %s: %w", host, err)
-	}
-	var logins []map[string]any
-	if err := json.Unmarshal(out, &logins); err != nil {
-		return "", fmt.Errorf("reading the tea logins, to find the one of %s: %w", host, err)
-	}
-
-	for _, login := range logins {
-		// The keys are the columns of tea's table of logins, matched
-		// without regard to case
-		var name, loginURL string
-		for key, value := range login {
-			s, _ := value.(string)
-			switch strings.ToLower(key) {
-			case "name":
-				name = s
-			case "url":
-				loginURL = s
-			}
-		}
-		if name != "" && strings.EqualFold(hostOf(loginURL), host) {
-			return name, nil
-		}
-	}
-	return "", fmt.Errorf("tea has no login for %s: add one with `tea login add --url https://%s`", host, host)
-}
-
-// hostOf returns the host of the URL of a tea login, which may be written
-// without a scheme.
-func hostOf(loginURL string) string {
-	if !strings.Contains(loginURL, "://") {
-		loginURL = "https://" + loginURL
-	}
-	u, err := url.Parse(loginURL)
-	if err != nil {
-		return ""
-	}
-	return u.Hostname()
-}
-
-// withLogin returns run, with the `tea api` requests made with a tea login.
-func withLogin(run Runner, login string) Runner {
+// withHost returns run, with the `gt api` requests made to the instance of a
+// host. gt uses the account that it has for that instance.
+func withHost(run Runner, host string) Runner {
 	return func(ctx context.Context, args ...string) ([]byte, error) {
 		if len(args) > 0 && args[0] == "api" {
-			args = append([]string{"api", "--login", login}, args[1:]...)
+			args = append([]string{"api", "--host", "https://" + host}, args[1:]...)
 		}
 		return run(ctx, args...)
 	}
@@ -260,8 +211,9 @@ func authenticatedUser(ctx context.Context, run Runner) (string, error) {
 }
 
 // fetchAllPages manually paginates Gitea's `page`/`limit` query params,
-// accumulating repos until a page contributes no new ones. We don't rely on a
-// `--paginate` flag in `tea` since it isn't reliably available across versions.
+// accumulating repos until a page contributes no new ones. `gt api --paginate`
+// follows the links of the pages, and is not used: the pages are counted here,
+// so that an instance that caps them, or ignores `page`, is handled.
 //
 // We deliberately do NOT stop at "fewer items than the requested limit": an
 // instance whose MAX_RESPONSE_ITEMS is configured below pageSize caps every
@@ -317,38 +269,9 @@ func fetchOnce(ctx context.Context, path string, run Runner) ([]Repo, error) {
 	}
 	var repos []Repo
 	if err := json.Unmarshal(out, &repos); err != nil {
-		// Depending on its version, `tea api` prints the error of the API and
-		// exits with 0, also for a 404. That is an object, and not the list
-		// of repos.
-		var apiErr struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(out, &apiErr) == nil && apiErr.Message != "" {
-			return nil, &apiError{path: path, message: apiErr.Message}
-		}
 		return nil, fmt.Errorf("gitea: decode response: %w", err)
 	}
 	return repos, nil
-}
-
-// apiError is an error that the API answered with, of which only the message
-// is known and not the status.
-type apiError struct {
-	path    string
-	message string
-}
-
-func (e *apiError) Error() string {
-	return fmt.Sprintf("gitea: %s: %s", e.path, e.message)
-}
-
-// notAnOrg reports whether the listing of an organization failed in a way
-// that leaves the name to be a user: with a 404, or with an error of the API
-// of which the status isn't known. If it's a user the listing of the user
-// succeeds, and if not it fails with what is wrong.
-func notAnOrg(err error) bool {
-	var apiErr *apiError
-	return isNotFound(err) || errors.As(err, &apiErr)
 }
 
 func filter(repos []Repo, opts ListOptions) []Repo {
@@ -373,11 +296,17 @@ func isNotFound(err error) bool {
 		return false
 	}
 
-	// Only what the CLI printed says what went wrong. The call itself holds
-	// the name of the source, and a name such as `team404` is not a status.
-	msg := err.Error()
+	// gt says the HTTP status of a request that failed
 	var cliErr *cliError
-	if errors.As(err, &cliErr) {
+	if errors.As(err, &cliErr) && cliErr.status != 0 {
+		return cliErr.status == 404
+	}
+
+	// Otherwise only what the CLI printed says what went wrong. The call
+	// itself holds the name of the source, and a name such as `team404` is
+	// not a status.
+	msg := err.Error()
+	if cliErr != nil {
 		msg = cliErr.output
 	}
 	msg = strings.ToLower(msg)
@@ -385,13 +314,34 @@ func isNotFound(err error) bool {
 	return strings.Contains(msg, "http 404") || strings.Contains(msg, "404 not found") || strings.Contains(msg, "not found")
 }
 
-// cliError is a failed call of the `tea` CLI: what was called, and what it
-// printed on stderr.
+// cliError is a failed call of the `gt` CLI: what was called, what it printed
+// on stderr, and the HTTP status of the request, when it says.
 type cliError struct {
 	args   []string
 	output string
+	status int
 }
 
 func (e *cliError) Error() string {
-	return fmt.Sprintf("tea %s: %s", strings.Join(e.args, " "), e.output)
+	return fmt.Sprintf("gt %s: %s", strings.Join(e.args, " "), e.output)
+}
+
+// newCLIError reads the error that gt wrote on stderr. With
+// GITEA_CLI_ERROR_FORMAT=json it is one line of JSON:
+//
+//	{"error":{"code":1,"kind":"failure","message":"...","status":404}}
+//
+// Anything else is taken as the message.
+func newCLIError(args []string, stderr []byte) *cliError {
+	output := strings.TrimSpace(string(stderr))
+	var report struct {
+		Error struct {
+			Message string `json:"message"`
+			Status  int    `json:"status"`
+		} `json:"error"`
+	}
+	if json.Unmarshal([]byte(output), &report) == nil && report.Error.Message != "" {
+		return &cliError{args: args, output: report.Error.Message, status: report.Error.Status}
+	}
+	return &cliError{args: args, output: output}
 }

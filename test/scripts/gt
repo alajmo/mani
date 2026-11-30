@@ -1,0 +1,47 @@
+#!/bin/bash
+# Mock `gt` (the Gitea CLI, https://gitea.com/gitea/cli) for mani integration
+# tests.
+#
+# mani's gitea provider only runs `gt api ...`, with GITEA_CLI_ERROR_FORMAT=json.
+# This mock answers the auth-user probe (`gt api user`) and the paginated org
+# listing (`gt api /orgs/<name>/repos?page=N&limit=50`) with canned JSON for the
+# org `acme` on a fictional Gitea host, its default instance. The org `acme` on
+# codeberg.org is listed with `--host https://codeberg.org`, unless
+# GT_MOCK_NO_CODEBERG is set: gt then has no account there.
+
+args="$*"
+
+# An error, as gt writes it with GITEA_CLI_ERROR_FORMAT=json
+fail() {
+  local code="$1" kind="$2" message="$3" status="$4"
+  echo "{\"error\":{\"code\":$code,\"kind\":\"$kind\",\"message\":\"$message\",\"status\":$status}}" >&2
+  exit "$code"
+}
+
+case "$args" in
+  *"api --host https://codeberg.org /orgs/acme/repos"*)
+    if [ -n "$GT_MOCK_NO_CODEBERG" ]; then
+      fail 4 authentication "no account for https://codeberg.org; run gt auth login --host https://codeberg.org" 401
+    fi
+    cat <<'JSON'
+[
+  {"name":"berry","full_name":"acme/berry","ssh_url":"git@codeberg.org:acme/berry.git","clone_url":"https://codeberg.org/acme/berry.git","description":"A Codeberg repo","default_branch":"main","private":false,"internal":false,"archived":false,"fork":false,"size":10,"topics":[]}
+]
+JSON
+    ;;
+  *"api user"*)
+    echo '{"login":"mani-bot"}'
+    ;;
+  *"/orgs/acme/repos"*)
+    cat <<'JSON'
+[
+  {"name":"tea-one","full_name":"acme/tea-one","ssh_url":"git@gitea.example.com:acme/tea-one.git","clone_url":"https://gitea.example.com/acme/tea-one.git","description":"First Gitea repo","default_branch":"main","private":false,"internal":false,"archived":false,"fork":false,"size":200,"topics":["infra"]},
+  {"name":"tea-two","full_name":"acme/tea-two","ssh_url":"git@gitea.example.com:acme/tea-two.git","clone_url":"https://gitea.example.com/acme/tea-two.git","description":"Second Gitea repo","default_branch":"main","private":true,"internal":false,"archived":false,"fork":false,"size":80,"topics":[]}
+]
+JSON
+    ;;
+  *)
+    echo "gt mock: unhandled invocation: gt $args" >&2
+    fail 1 failure "not found (HTTP 404 GET $args)" 404
+    ;;
+esac

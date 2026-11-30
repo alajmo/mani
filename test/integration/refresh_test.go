@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// TestRefresh exercises `mani refresh` end-to-end. The `gh`/`tea` provider
-// CLIs are stubbed (see test/scripts/gh and test/scripts/tea), which serve
+// TestRefresh exercises `mani refresh` end-to-end. The `gh`/`gt` provider
+// CLIs are stubbed (see test/scripts/gh and test/scripts/gt), which serve
 // a fixed upstream repo set for the org `acme`; each case varies the input
 // mani.yaml to drive a different add / prune / no-op path. The golden
 // mani.yaml proves the lossless edit: comments, blank lines, 2-space

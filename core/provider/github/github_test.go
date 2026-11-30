@@ -236,7 +236,7 @@ func TestIsNotFound_OnlyLooksAtWhatTheCLIPrinted(t *testing.T) {
 		&cliError{args: []string{"api", "/orgs/acme/repos"}, output: "gh: Not Found (HTTP 404)"},
 		&cliError{args: []string{"api", "/orgs/acme/repos"}, output: "404 Not Found"},
 		fmt.Errorf("wrapped: %w", &cliError{args: []string{"api", "/orgs/acme/repos"}, output: "HTTP 404: Not Found"}),
-		errors.New("tea api: HTTP 404 Not Found"), // an error of another runner
+		errors.New("HTTP 404 Not Found"), // an error of another runner
 	}
 	for _, err := range notFound {
 		if !isNotFound(err) {

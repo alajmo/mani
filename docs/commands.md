@@ -149,13 +149,14 @@ Supported providers:
   - github-org/&lt;name&gt;             explicit organization             (requires 'gh')
   - github-user/&lt;name&gt;            explicit user                     (requires 'gh')
   - gitea/&lt;name&gt;, forgejo/&lt;name&gt;,
-    codeberg/&lt;name&gt;               auto-detect (all Gitea-compatible) (requires 'tea')
-  - gitea-org/&lt;name&gt;, forgejo-org/&lt;name&gt;, codeberg-org/&lt;name&gt;        (requires 'tea')
-  - gitea-user/&lt;name&gt;, forgejo-user/&lt;name&gt;, codeberg-user/&lt;name&gt;    (requires 'tea')
+    codeberg/&lt;name&gt;               auto-detect (all Gitea-compatible) (requires 'gt')
+  - gitea-org/&lt;name&gt;, forgejo-org/&lt;name&gt;, codeberg-org/&lt;name&gt;        (requires 'gt')
+  - gitea-user/&lt;name&gt;, forgejo-user/&lt;name&gt;, codeberg-user/&lt;name&gt;    (requires 'gt')
 
-codeberg/ lists the repositories of codeberg.org, with tea's login of
-codeberg.org ('tea login add --url https://codeberg.org'). gitea/ and forgejo/
-list those of the server of tea's default login.
+'gt' is the Gitea CLI (https://gitea.com/gitea/cli). codeberg/ lists the
+repositories of codeberg.org, with gt's account there ('gt auth login --host
+https://codeberg.org'). gitea/ and forgejo/ list those of gt's default
+instance.
 
 With --source, the repositories that are cloned locally already are not added,
 unless --auto-discovery is given. 'mani refresh' adds them later, as it does
@@ -310,7 +311,7 @@ The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI
 to be installed and authenticated:
   - github sources need 'gh'
-  - gitea/forgejo/codeberg sources need 'tea'
+  - gitea/forgejo/codeberg sources need 'gt' (https://gitea.com/gitea/cli)
 
 ```
 refresh [flags]

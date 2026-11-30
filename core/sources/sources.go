@@ -371,8 +371,8 @@ type providerName struct {
 
 // Recognized prefixes. The base name (`github`, `gitea`, …) means
 // auto-detect; the `-org` / `-user` suffix forces a hint. codeberg is a host:
-// its repos are listed with the tea login of codeberg.org. gitea and forgejo
-// are listed with tea's default login.
+// its repos are listed from codeberg.org. gitea and forgejo are listed from
+// the default instance of gt.
 var providerPrefixes = map[string]struct{ canonical, hint, host string }{
 	"github":        {"github", "", ""},
 	"github-org":    {"github", "org", ""},

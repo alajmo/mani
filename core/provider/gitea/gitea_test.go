@@ -12,6 +12,11 @@ import (
 
 func boolPtr(b bool) *bool { return &b }
 
+// notFound is the error of a request that gt answers with a 404.
+func notFound(path string) error {
+	return &cliError{args: []string{"api", path}, output: "not found (HTTP 404 GET /api/v1" + path + ")", status: 404}
+}
+
 type fakeRunner struct {
 	responses map[string]string
 	errors    map[string]error
@@ -138,7 +143,7 @@ func TestList_FallsBackToUserPublicEndpointOn404(t *testing.T) {
 			"/users/joe/repos?page=2&limit=50": `[]`,
 		},
 		errors: map[string]error{
-			"/orgs/joe/repos?page=1&limit=50": errors.New("tea api: HTTP 404 Not Found"),
+			"/orgs/joe/repos?page=1&limit=50": notFound("/orgs/joe/repos"),
 		},
 	}
 	got, _, err := ListAll(context.Background(), ListOptions{Name: "joe"}, f.run)
@@ -161,7 +166,7 @@ func TestList_FallsBackToAuthdUserEndpoint(t *testing.T) {
 			"/user/repos?page=2&limit=50": `[]`,
 		},
 		errors: map[string]error{
-			"/orgs/joe/repos?page=1&limit=50": errors.New("tea api: HTTP 404 Not Found"),
+			"/orgs/joe/repos?page=1&limit=50": notFound("/orgs/joe/repos"),
 		},
 	}
 	got, _, err := ListAll(context.Background(), ListOptions{Name: "joe"}, f.run)
@@ -252,7 +257,7 @@ func TestList_AuthdUserEndpointKeepsOnlyOwnedRepos(t *testing.T) {
 			"/user/repos?page=2&limit=50": `[]`,
 		},
 		errors: map[string]error{
-			"/orgs/joe/repos?page=1&limit=50": errors.New("tea api: HTTP 404 Not Found"),
+			"/orgs/joe/repos?page=1&limit=50": notFound("/orgs/joe/repos"),
 		},
 	}
 	got, _, err := ListAll(context.Background(), ListOptions{Name: "joe"}, f.run)
@@ -272,10 +277,11 @@ func TestList_AuthdUserEndpointKeepsOnlyOwnedRepos(t *testing.T) {
 
 func TestIsNotFound_OnlyLooksAtWhatTheCLIPrinted(t *testing.T) {
 	notFound := []error{
-		&cliError{args: []string{"api", "/orgs/acme/repos"}, output: "gh: Not Found (HTTP 404)"},
+		&cliError{args: []string{"api", "/orgs/acme/repos"}, output: "not found (HTTP 404 GET /api/v1/orgs/acme/repos)", status: 404},
+		fmt.Errorf("wrapped: %w", &cliError{args: []string{"api", "/orgs/acme/repos"}, output: "gone", status: 404}),
+		// Without a status, what the CLI printed
 		&cliError{args: []string{"api", "/orgs/acme/repos"}, output: "404 Not Found"},
-		fmt.Errorf("wrapped: %w", &cliError{args: []string{"api", "/orgs/acme/repos"}, output: "HTTP 404: Not Found"}),
-		errors.New("tea api: HTTP 404 Not Found"), // an error of another runner
+		errors.New("HTTP 404 Not Found"), // an error of another runner
 	}
 	for _, err := range notFound {
 		if !isNotFound(err) {
@@ -283,11 +289,13 @@ func TestIsNotFound_OnlyLooksAtWhatTheCLIPrinted(t *testing.T) {
 		}
 	}
 
-	// The name of the source is part of the call, not of what went wrong
+	// The name of the source is part of the call, not of what went wrong. And
+	// a status that gt says is the one there is, whatever the message says.
 	other := []error{
 		nil,
 		&cliError{args: []string{"api", "/orgs/team404/repos?page=1"}, output: "401 Unauthorized"},
 		&cliError{args: []string{"api", "/orgs/notfound/repos"}, output: "dial tcp: connection refused"},
+		&cliError{args: []string{"api", "/orgs/acme/repos"}, output: "user not found", status: 401},
 	}
 	for _, err := range other {
 		if isNotFound(err) {
@@ -296,11 +304,33 @@ func TestIsNotFound_OnlyLooksAtWhatTheCLIPrinted(t *testing.T) {
 	}
 }
 
+func TestNewCLIError_ReadsTheJSONOfGt(t *testing.T) {
+	args := []string{"api", "/orgs/acme/repos"}
+	for stderr, want := range map[string]cliError{
+		`{"error":{"code":1,"kind":"failure","message":"not found (HTTP 404 GET /api/v1/orgs/acme/repos)","status":404}}` + "\n": {
+			output: "not found (HTTP 404 GET /api/v1/orgs/acme/repos)", status: 404,
+		},
+		`{"error":{"code":4,"kind":"authentication","message":"authentication rejected; run gt auth login","status":401}}`: {
+			output: "authentication rejected; run gt auth login", status: 401,
+		},
+		`{"error":{"code":2,"kind":"usage","message":"unknown flag: --bogus"}}`: {output: "unknown flag: --bogus"},
+		"gt: something went wrong\n": {output: "gt: something went wrong"},
+	} {
+		got := newCLIError(args, []byte(stderr))
+		if got.output != want.output || got.status != want.status {
+			t.Errorf("%q: output %q, status %d; want %q, %d", stderr, got.output, got.status, want.output, want.status)
+		}
+	}
+	if got := newCLIError(args, []byte(`{"error":{"message":"m","status":404}}`)).Error(); got != "gt api /orgs/acme/repos: m" {
+		t.Errorf("Error() = %q", got)
+	}
+}
+
 func TestListAll_ReportsAPartialListing(t *testing.T) {
 	list := func(responses map[string]string, name string) bool {
 		t.Helper()
 		// Not an organization: the user endpoints are tried
-		f := &fakeRunner{responses: responses, errors: map[string]error{orgReposKey(name): errors.New("HTTP 404: Not Found")}}
+		f := &fakeRunner{responses: responses, errors: map[string]error{orgReposKey(name): notFound("/orgs/" + name + "/repos")}}
 		_, partial, err := ListAll(context.Background(), ListOptions{Name: name}, f.run)
 		if err != nil {
 			t.Fatal(err)
@@ -347,89 +377,65 @@ func TestListAll_OrganizationListingIsPartial(t *testing.T) {
 	}
 }
 
-func TestListAll_FallsBackToUserWhenTheAPIErrorIsPrinted(t *testing.T) {
-	// Some versions of `tea api` print the error of the API and exit with 0.
-	// The status isn't known then, so the user endpoint is tried.
-	f := &fakeRunner{responses: map[string]string{
-		"/orgs/jane/repos?page=1&limit=50":  `{"message":"GetOrgByName","url":"https://gitea.example.com/api/swagger"}`,
-		"user":                              `{"login":"joe"}`,
-		"/users/jane/repos?page=1&limit=50": `[{"name":"x","full_name":"jane/x"}]`,
-		"/users/jane/repos?page=2&limit=50": `[]`,
-	}}
+func TestListAll_FallsBackToUserOnlyOnA404(t *testing.T) {
+	// Not an organization: the name is of a user
+	f := &fakeRunner{
+		responses: map[string]string{
+			"user":                              `{"login":"joe"}`,
+			"/users/jane/repos?page=1&limit=50": `[{"name":"x","full_name":"jane/x"}]`,
+			"/users/jane/repos?page=2&limit=50": `[]`,
+		},
+		errors: map[string]error{"/orgs/jane/repos?page=1&limit=50": notFound("/orgs/jane/repos")},
+	}
 	repos, _, err := ListAll(context.Background(), ListOptions{Name: "jane"}, f.run)
 	if err != nil || len(repos) != 1 {
 		t.Fatalf("repos = %v, err = %v; expected the repo of the user", repos, err)
 	}
 
-	// Neither an organization nor a user: both errors are reported
-	f = &fakeRunner{responses: map[string]string{
-		"/orgs/nobody/repos?page=1&limit=50":  `{"message":"token is required"}`,
-		"user":                                `{"login":"joe"}`,
-		"/users/nobody/repos?page=1&limit=50": `{"message":"token is required"}`,
-	}}
-	_, _, err = ListAll(context.Background(), ListOptions{Name: "nobody"}, f.run)
-	if err == nil || !strings.Contains(err.Error(), "/users/nobody/repos") || !strings.Contains(err.Error(), "as an organization") || !strings.Contains(err.Error(), "token is required") {
-		t.Fatalf("got error %v; expected both the user and the organization error", err)
+	// Any other error of the organization is reported as it is
+	rejected := &cliError{args: []string{"api", "/orgs/acme/repos"}, output: "authentication rejected; run gt auth login", status: 401}
+	f = &fakeRunner{errors: map[string]error{"/orgs/acme/repos?page=1&limit=50": rejected}}
+	if _, _, err := ListAll(context.Background(), ListOptions{Name: "acme"}, f.run); !errors.Is(err, rejected) {
+		t.Fatalf("err = %v; expected the error of the organization", err)
+	}
+	if len(f.calls) != 1 {
+		t.Fatalf("calls = %v; expected no fallback", f.calls)
 	}
 
 	// An explicit organization doesn't fall back
-	f = &fakeRunner{responses: map[string]string{"/orgs/jane/repos?page=1&limit=50": `{"message":"GetOrgByName"}`}}
-	if _, _, err := ListAll(context.Background(), ListOptions{Name: "jane", Hint: HintOrg}, f.run); err == nil {
-		t.Fatal("expected the error of the organization endpoint")
+	f = &fakeRunner{errors: map[string]error{"/orgs/jane/repos?page=1&limit=50": notFound("/orgs/jane/repos")}}
+	if _, _, err := ListAll(context.Background(), ListOptions{Name: "jane", Hint: HintOrg}, f.run); !isNotFound(err) {
+		t.Fatalf("err = %v; expected the 404 of the organization endpoint", err)
 	}
 }
 
-func TestList_HostIsListedWithItsLogin(t *testing.T) {
-	// A source of a host (codeberg.org) is listed with the tea login of that
-	// host, and not with the default login, which is another server here
-	logins := `[
-		{"Name":"work","URL":"https://gitea.example.com","Default":"true"},
-		{"Name":"cb","URL":"https://codeberg.org/","Default":"false"},
-		{"Name":"cb2","URL":"https://codeberg.org","Default":"false"}
-	]`
+func TestList_HostIsListedFromItsInstance(t *testing.T) {
+	// A source of a host (codeberg.org) is listed from the instance of that
+	// host, with --host, and not from the default instance of gt
 	var calls [][]string
 	run := func(_ context.Context, args ...string) ([]byte, error) {
 		calls = append(calls, args)
 		switch strings.Join(args, " ") {
-		case "logins list --output json":
-			return []byte(logins), nil
-		case "api --login cb /orgs/joe/repos?page=1&limit=50":
+		case "api --host https://codeberg.org /orgs/joe/repos?page=1&limit=50":
 			return []byte(`[{"name":"x","full_name":"joe/x"}]`), nil
-		case "api --login cb /orgs/joe/repos?page=2&limit=50":
+		case "api --host https://codeberg.org /orgs/joe/repos?page=2&limit=50":
 			return []byte(`[]`), nil
 		}
 		return nil, errors.New("unexpected args: " + strings.Join(args, " "))
 	}
-
 	repos, _, err := ListAll(context.Background(), ListOptions{Name: "joe", Hint: HintOrg, Host: "codeberg.org"}, run)
 	if err != nil || len(repos) != 1 {
 		t.Fatalf("repos = %v, err = %v; calls = %v", repos, err, calls)
 	}
 
-	// Lower-case keys, and a URL without a scheme
-	logins = `[{"name":"cb","url":"codeberg.org"}]`
-	if _, _, err := ListAll(context.Background(), ListOptions{Name: "joe", Hint: HintOrg, Host: "codeberg.org"}, run); err != nil {
-		t.Fatalf("err = %v; calls = %v", err, calls)
-	}
-
-	// No login of the host
-	logins = `[{"Name":"work","URL":"https://gitea.example.com"}]`
-	_, _, err = ListAll(context.Background(), ListOptions{Name: "joe", Hint: HintOrg, Host: "codeberg.org"}, run)
-	if err == nil || err.Error() != "tea has no login for codeberg.org: add one with `tea login add --url https://codeberg.org`" {
-		t.Fatalf("err = %v; expected that there is no login for codeberg.org", err)
-	}
-
-	// Without a host, no login is chosen: tea's default one is used
-	calls = nil
-	f := &fakeRunner{responses: map[string]string{
-		"/orgs/joe/repos?page=1&limit=50": `[]`,
-	}}
+	// Without a host, the default instance of gt is
+	f := &fakeRunner{responses: map[string]string{"/orgs/joe/repos?page=1&limit=50": `[]`}}
 	if _, _, err := ListAll(context.Background(), ListOptions{Name: "joe", Hint: HintOrg}, f.run); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range f.calls {
-		if slices.Contains(c, "--login") || c[0] == "logins" {
-			t.Fatalf("calls = %v; expected the default login", f.calls)
+		if slices.Contains(c, "--host") {
+			t.Fatalf("calls = %v; expected the default instance", f.calls)
 		}
 	}
 }

@@ -474,7 +474,7 @@ sources:
       repos: [sandbox, legacy-*]
       topics: [deprecated]
 
-  - source: codeberg/joe        # Codeberg / Forgejo / Gitea via tea
+  - source: codeberg/joe        # Codeberg / Forgejo / Gitea via gt
 ```
 
 `mani init` writes `tags_from` and `exclude:` with their defaults, so that a
@@ -534,11 +534,10 @@ project key stays `alpha`. Omit it for a flat layout (path = repo name).
 Set it on init with `--source-path`. Accepted source prefixes:
 
 - `github/<org-or-user>`
-- `gitea/<owner>`, `forgejo/<owner>` — listed through the `tea` CLI, from the
-  server of its default login.
-- `codeberg/<owner>` — listed through `tea` as well, from codeberg.org, with
-  tea's login of codeberg.org (`tea login add --url https://codeberg.org`).
-  Without one, it is an error.
+- `gitea/<owner>`, `forgejo/<owner>` — listed through `gt`, the Gitea CLI,
+  from its default instance.
+- `codeberg/<owner>` — listed through `gt` as well, from codeberg.org, with
+  gt's account there (`gt auth login --host https://codeberg.org`).
 
 The name of a user or organization is checked against what the provider
 allows: letters, digits and `-` on GitHub, and `_` and `.` as well on Gitea.
@@ -550,7 +549,7 @@ is ignored by every command other than `refresh`. See
 Provider CLIs are required:
 
 - GitHub: [`gh`](https://cli.github.com) (run `gh auth login`)
-- Gitea/Forgejo/Codeberg: [`tea`](https://gitea.com/gitea/tea) (run `tea login add --url <host>`)
+- Gitea/Forgejo/Codeberg: [`gt`](https://gitea.com/gitea/cli) (run `gt auth login --host <instance URL>`)
 
 Mani does not store or read provider tokens directly — auth is delegated to
 each provider's CLI.

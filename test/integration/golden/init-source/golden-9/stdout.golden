@@ -1,5 +1,5 @@
 Index: 9
-Name: Initialize from a Codeberg organization, with the tea login of codeberg.org
+Name: Initialize from a Codeberg organization, from codeberg.org
 WantErr: false
 Cmd:
 mani init --source codeberg-org/acme --sync-gitignore=false --color=false
