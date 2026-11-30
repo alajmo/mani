@@ -3,7 +3,9 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -59,10 +61,24 @@ when the URLs differ. A repository on disk is a project by its directory: a
 second clone of a remote, in another directory, is added as a project of its
 own. The clone of a repository that is gone upstream is not added again.
 
-A directory can only hold one repository. When two sources have a repository
-of the same name, or the directory of a repository of a source holds a clone of
-another repository, the repository of the source is added under another name
-(name-2), in a directory of that name.
+A project has a name and a directory of its own. A new repository whose name
+or directory is in use is not added, and nothing is renamed to make it fit: it
+is listed as not added, with what is in its way. That is the case when two
+sources have a repository of the same name (the first source in the config
+keeps the name), when a project has the name already, or when the directory
+holds a clone of another repository. Add such a repository by hand under
+another name with 'mani project add', or leave it out with the 'exclude:' block
+of its source. It is listed on every refresh until then.
+
+A source leaves repositories out with 'exclude:', by name (or glob pattern) and
+by tag: the topics of a repository, its visibility, 'archived' and 'fork'. What
+is excluded is never added. A project that is there already is kept.
+
+  sources:
+    - source: github/my-org
+      exclude:
+        repos: [sandbox, legacy-*]
+        tags: [archived, fork, deprecated]
 
 The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI
@@ -176,10 +192,10 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 	switch {
 	case len(res.Added) > 0 || len(res.Removed) > 0:
 		fmt.Printf("%sRefreshed %s\n", prefix, res.ConfigPath)
-	case len(res.Stale) == 0 && len(res.Unconfirmed) == 0:
+	case len(res.Stale) == 0 && len(res.Unconfirmed) == 0 && len(res.NotAdded) == 0:
 		fmt.Printf("%s%s is up to date.\n", prefix, name)
 	default:
-		// There was nothing to add, and what is gone upstream is kept
+		// Nothing could be added, and what is gone upstream is kept
 		fmt.Printf("%s%s is unchanged.\n", prefix, name)
 	}
 
@@ -212,4 +228,82 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 			fmt.Printf("  ? %s\n", p.Name)
 		}
 	}
+	printNotAdded(res.NotAdded, prefix)
+}
+
+// printNotAdded lists the repositories that are left out of a config because
+// their name or directory is in use, and says what to do about them.
+func printNotAdded(conflicts []dao.Conflict, prefix string) {
+	if len(conflicts) == 0 {
+		return
+	}
+
+	fmt.Printf("\n%sNot added (%d) — the name or the directory is in use:\n", prefix, len(conflicts))
+	fromSource := false
+	for _, c := range conflicts {
+		from := "on disk"
+		if c.Source != "" {
+			from = c.Source
+			fromSource = true
+		}
+
+		line := "  ! " + c.Project.Name
+		if c.Project.URL != "" {
+			line += "  " + c.Project.URL
+		}
+		fmt.Printf("%s  (%s)\n", line, from)
+		fmt.Printf("      %s\n", c.Reason)
+	}
+
+	fmt.Printf("\nTo add one, give it a name that is free:\n  %s\n", addCommand(conflicts[0]))
+	if fromSource {
+		fmt.Println("To leave one out, list its name under `exclude: repos:` of its source.")
+	}
+}
+
+// addCommand is the `mani project add` command that adds a repository that is
+// in conflict under another name.
+func addCommand(c dao.Conflict) string {
+	p := c.Project
+
+	// The path defaults to the name. A repository whose directory is free
+	// stays in it, any other goes to a directory of the new name, next to
+	// where it would have been.
+	dir := ""
+	projectPath := p.Path
+	if projectPath == "" {
+		projectPath = p.Name
+	}
+	if c.KeepPath {
+		dir = projectPath
+	} else if parent := path.Dir(filepath.ToSlash(projectPath)); parent != "." {
+		dir = parent + "/<name>"
+	}
+
+	cmd := "mani project add"
+	if p.URL != "" {
+		cmd += " " + shellQuote(p.URL) + " --name <name>"
+	} else {
+		cmd += " <name> --url <url>"
+	}
+	if dir != "" {
+		cmd += " --path " + shellQuote(dir)
+	}
+	return cmd
+}
+
+// shellQuote quotes s for a shell, when it has to be.
+func shellQuote(s string) string {
+	plain := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("@%+=:,./-_<>", r)
+	}
+	for _, r := range s {
+		if !plain(r) {
+			return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+		}
+	}
+	if s == "" {
+		return "''"
+	}
+	return s
 }

@@ -1,5 +1,5 @@
 Index: 11
-Name: A repo of a source whose directory holds a clone of another repo gets its own directory
+Name: A repo of a source whose directory holds a clone of another repo is not added
 WantErr: false
 Cmd:
 (mkdir -p beta && cd beta && git init -b main && git remote add origin https://github.com/me/beta && touch empty);
@@ -10,6 +10,13 @@ mani refresh --color=false
 Initialized empty Git repository in /home/test/test/tmp/golden/refresh/golden-11/beta/.git/
 Refreshed /home/test/test/tmp/golden/refresh/golden-11/mani.yaml
 
-Added (2):
-  + beta-2
+Added (1):
   + beta
+
+Not added (1) — the name or the directory is in use:
+  ! beta  git@github.com:acme/beta.git  (github-org/acme)
+      the directory beta holds a clone of https://github.com/me/beta
+
+To add one, give it a name that is free:
+  mani project add git@github.com:acme/beta.git --name <name>
+To leave one out, list its name under `exclude: repos:` of its source.

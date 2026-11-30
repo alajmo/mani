@@ -14,11 +14,6 @@ projects:
     env:
       REGION: eu-west-1
 
-  beta-2:
-    url: git@github.com:acme/beta.git
-    desc: Beta worker
-    tags: [private, go]
-
   beta:
     url: https://github.com/me/beta
 

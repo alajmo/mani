@@ -32,6 +32,28 @@ func TestInitSource(t *testing.T) {
 			TestCmd:    "mani init --source gitlab/acme --color=false",
 			WantErr:    true,
 		},
+
+		{
+			// The repos that are left out are not in the config, and the
+			// source in the config excludes them for `mani refresh`
+			TestName:   "Initialize from a GitHub organization, leaving out repos by name and by tag",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source github-org/acme --archived --exclude-repos 'alp*' --exclude-tags archived,deprecated --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			// The directory of the repo beta of the source holds a clone of
+			// another repo. The clone is the project, and the repo of the
+			// source is reported: it is not added under another name.
+			TestName:   "A repo of the source whose directory holds a clone of another repo is not added",
+			InputFiles: []string{},
+			TestCmd: `
+			(mkdir -p beta && cd beta && git init -b main && git remote add origin https://github.com/me/beta && touch empty);
+			mani init --source github-org/acme --auto-discovery --sync-gitignore=false --color=false
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

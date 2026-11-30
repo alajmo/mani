@@ -30,8 +30,13 @@ type RefreshResult struct {
 	// be repos that the account logged in to the provider's CLI can't see.
 	// They are never pruned.
 	Unconfirmed []Project
-	Kept        []Project
-	DryRun      bool
+
+	// NotAdded are repositories that are new, and whose name or directory is
+	// in use. They are left out, and are reported on every refresh until they
+	// are added by hand under another name, or excluded from their source.
+	NotAdded []Conflict
+	Kept     []Project
+	DryRun   bool
 }
 
 // fetchFunc fetches repos for a single source and returns them mapped to
@@ -146,17 +151,10 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		configuredKey[projectKey(p)] = true
 	}
 
-	// The directories of the projects there already are. A repo of a source is
-	// the same project as the one in its directory, also when their URLs can't
-	// be matched (an ssh host alias, or a project without a URL).
-	projectDirs := map[string]string{}
-	for _, p := range existing {
-		if dir, err := core.GetAbsolutePath(projectDir, p.Path, p.Name); err == nil {
-			projectDirs[filepath.Clean(dir)] = projectKey(p)
+	for _, src := range srcs {
+		if err := src.Validate(); err != nil {
+			return nil, fmt.Errorf("%s: %w", configPath, err)
 		}
-	}
-	for _, p := range configured {
-		projectDirs[filepath.Clean(p.Path)] = projectKey(p)
 	}
 
 	result := &RefreshResult{ConfigPath: configPath, DryRun: dryRun}
@@ -164,9 +162,11 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// Two sources can return the same upstream repo (e.g. a fork mirrored
 	// across orgs, or the same source listed twice). diffProjects only knows
 	// about `existing`, not what an earlier source already queued, so without
-	// these guards the repo is added once per source — and the later name
-	// dedup would keep both as `repo` and `repo-2`, two entries for one URL.
-	// Track by projectKey across all sources so each repo lands at most once.
+	// this guard the repo is queued once per source. Track by projectKey across
+	// all sources so each repo lands at most once.
+	//
+	// What is stale is tracked by the name of the project: two projects may
+	// have the URL of one repo, and both are stale when it is gone.
 	addedSeen := make(map[string]bool)
 	staleSeen := make(map[string]bool)
 	var listings []*sourceListing
@@ -175,7 +175,6 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// Projects that are removed leave their directory to a repo of a source,
 	// also of another source than the one that removes them. All sources are
 	// therefore diffed before anything is added.
-	removedKey := map[string]bool{}
 	var gone []Project
 	for _, src := range srcs {
 		listed, err := fetch(context.Background(), src)
@@ -185,11 +184,18 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		listing := newSourceListing(src, listed, fetch)
 		listings = append(listings, listing)
 
+		// What the source excludes exists upstream, and is never added
 		added, stale, _ := diffProjects(existing, listed.Projects, src.Name())
-		addedBySource = append(addedBySource, added)
+		var wanted []Project
+		for _, p := range added {
+			if !listed.Excluded[projectKey(p)] {
+				wanted = append(wanted, p)
+			}
+		}
+		addedBySource = append(addedBySource, wanted)
 
 		for _, p := range stale {
-			if staleSeen[projectKey(p)] {
+			if staleSeen[p.Name] {
 				continue
 			}
 
@@ -204,7 +210,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			if state == upstreamExists {
 				continue
 			}
-			staleSeen[projectKey(p)] = true
+			staleSeen[p.Name] = true
 
 			if state == upstreamUnknown {
 				result.Unconfirmed = append(result.Unconfirmed, p)
@@ -221,40 +227,78 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	if prune && len(gone) > 0 && !dryRun && confirmPrune != nil {
 		prune = confirmPrune(gone)
 	}
+	removed := map[string]bool{}
 	if prune {
 		result.Removed = gone
 		for _, p := range gone {
-			removedKey[projectKey(p)] = true
+			removed[p.Name] = true
 		}
 	} else {
 		result.Stale = gone
 	}
 
-	for _, added := range addedBySource {
+	// A new repo is added under its own name, into its own directory. When
+	// either is in use it is not added: nothing is renamed or moved to make it
+	// fit. It is reported instead, to be added by hand or excluded.
+	//
+	// The names and directories that are in use are those of the projects there
+	// already are, also in imported configs: projects with the same name in
+	// different configs are combined into one project. A project that is
+	// removed leaves both behind.
+	dirOf := func(p Project) string {
+		abs, err := core.GetAbsolutePath(projectDir, p.Path, p.Name)
+		if err != nil {
+			return ""
+		}
+		return filepath.Clean(abs)
+	}
+	pl := newPlacer(dirOf)
+	knownDir := map[string]bool{}
+	for _, p := range existing {
+		knownDir[dirOf(p)] = true
+		if !removed[p.Name] {
+			pl.take(p)
+		}
+	}
+	for _, p := range configured {
+		// The paths of the loaded config are absolute
+		knownDir[filepath.Clean(p.Path)] = true
+		if !removed[p.Name] {
+			pl.take(p)
+		}
+	}
+
+	// The repos of the sources that are new, in the order of the sources
+	type candidate struct {
+		project Project
+		source  string
+	}
+	var candidates []candidate
+	for i, added := range addedBySource {
 		for _, p := range added {
 			// Already a project, defined in an imported config
 			if configuredKey[projectKey(p)] {
 				continue
 			}
-			// Already a project, with a URL that isn't the one of the source.
-			// Unless that project is removed, which leaves the directory to
-			// the repo of the source.
-			if dir, err := core.GetAbsolutePath(projectDir, p.Path, p.Name); err == nil {
-				if key, ok := projectDirs[filepath.Clean(dir)]; ok && !removedKey[key] {
-					continue
-				}
-			}
 			if addedSeen[projectKey(p)] {
 				continue
 			}
 			addedSeen[projectKey(p)] = true
-			result.Added = append(result.Added, p)
+
+			// Already a project, with a URL that can't be matched to the one
+			// of the source: a project without a URL in the directory of the
+			// repo, or one with the URL of the repo on another host (an ssh
+			// host alias), in its directory or under its name.
+			if owner, ok := pl.dirs[dirOf(p)]; ok && (owner.URL == "" || sameRepository(owner.URL, p.URL)) {
+				continue
+			}
+			if holder, ok := pl.names[p.Name]; ok && sameRepository(holder.URL, p.URL) {
+				continue
+			}
+
+			candidates = append(candidates, candidate{project: p, source: srcs[i].Label()})
 		}
 	}
-
-	// The repos queued so far are those of the sources. What is discovered on
-	// disk is added after them.
-	fromSources := len(result.Added)
 
 	// A clone of a repo that is gone upstream stays on disk when its project
 	// is pruned. Discovery must not add it back, or the next refresh would
@@ -282,99 +326,98 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		}
 		return false, nil
 	}
+	isExcluded := func(url string) bool {
+		for _, listing := range listings {
+			if listing.excludes(url) {
+				return true
+			}
+		}
+		return false
+	}
 
-	// Local discovery: append on-disk git repos not already configured (or
-	// already queued by a source above). Matched by path, then URL, so a repo
-	// pulled in by a source isn't added a second time from disk.
-	//
-	// The directory that a repo of a source is to be cloned into may hold a
-	// clone of another repo. It is found here, and is not free.
-	var foreignDirs map[string]bool
+	// Local discovery: the git repos on disk, under the directory of the
+	// config. The directory that a repo of a source is to be cloned into may
+	// hold a clone of another repo, which is known before the repos of the
+	// sources are given their place.
+	configDir := filepath.Dir(configPath)
+	var found []Project
 	if autoDisc {
-		var local []Project
-		local, foreignDirs, err = discoverLocalProjects(filepath.Dir(configPath), projectDir, existing, result.Added, configured, ofSource, isGone)
+		found, err = discoverLocal(configDir)
 		if err != nil {
-			return nil, fmt.Errorf("discovering local repositories in %s: %w", filepath.Dir(configPath), err)
+			return nil, fmt.Errorf("discovering local repositories in %s: %w", configDir, err)
 		}
-		result.Added = append(result.Added, local...)
-	}
-
-	// Projects are matched by URL, so an upstream repo whose name equals an
-	// existing project key (or another added project) can slip through as
-	// "added" — writing it verbatim would produce a duplicate YAML mapping
-	// key and corrupt the config. Disambiguate added names by suffixing.
-	//
-	// Names of projects in imported configs are taken as well: projects with
-	// the same name in different configs are combined into one project.
-	taken := make(map[string]bool, len(existing))
-	for _, p := range existing {
-		taken[p.Name] = true
-	}
-	for _, p := range configured {
-		taken[p.Name] = true
-	}
-	for _, p := range result.Removed {
-		delete(taken, p.Name)
-	}
-	//
-	// Two sources may each have a repo with the same name, which without a
-	// `path:` on the source also is the same directory. The second one gets
-	// another name, and is moved to a directory of that name: two repos can't
-	// be cloned into one directory. What is discovered on disk stays where it
-	// is.
-	//
-	// The same goes for a repo of a source whose directory holds a clone of
-	// another repo: that repo would never be cloned, and the clone would be
-	// taken for it.
-	//
-	// The directory it is moved to must be free as well: not the one of a
-	// project there already is, of another added project, or of a clone that
-	// is discovered on disk in this run.
-	dirOf := func(projectPath, name string) string {
-		abs, err := core.GetAbsolutePath(projectDir, projectPath, name)
-		if err != nil {
-			return ""
-		}
-		return filepath.Clean(abs)
-	}
-	addedDirs := map[string]bool{}
-	for _, p := range result.Added[fromSources:] {
-		addedDirs[dirOf(p.Path, p.Name)] = true
-	}
-	occupied := func(dir string) bool {
-		if addedDirs[dir] || foreignDirs[dir] {
-			return true
-		}
-		key, ok := projectDirs[dir]
-		return ok && !removedKey[key]
-	}
-	for i := range result.Added {
-		base := result.Added[i].Name
-		name := base
-		if taken[name] {
-			name = uniqueProjectName(base, taken)
-		}
-
-		if dir := dirOf(result.Added[i].Path, name); i < fromSources && (addedDirs[dir] || foreignDirs[dir]) {
-			parent := path.Dir(filepath.ToSlash(result.Added[i].Path))
-
-			// The names that are passed over are only taken while looking
-			var passed []string
-			for occupied(dirOf(path.Join(parent, name), name)) {
-				taken[name] = true
-				passed = append(passed, name)
-				name = uniqueProjectName(base, taken)
+		for _, p := range found {
+			if dir := filepath.Clean(filepath.Join(configDir, p.Path)); !knownDir[dir] {
+				pl.disk[dir] = p
 			}
-			for _, n := range passed {
-				delete(taken, n)
+		}
+	}
+
+	for _, c := range candidates {
+		if pl.placeRepo(c.project, c.source) {
+			result.Added = append(result.Added, c.project)
+		}
+	}
+
+	// What is on disk and not a project yet is added after the repos of the
+	// sources. A repo is known by its directory. It's also known by its URL if
+	// it is a repo of a source: that one is in the config already, or new, and
+	// possibly in another directory (the `path:` of the source). Other repos
+	// are not known by their URL: a second clone of a remote, in another
+	// directory, is a project of its own, as it is for `mani init`.
+	knownURL := map[string]bool{}
+	for _, set := range [][]Project{existing, configured} {
+		for _, p := range set {
+			if p.URL != "" && ofSource(p.URL) {
+				knownURL[urlKey(p.URL)] = true
 			}
-			result.Added[i].Path = path.Join(parent, name)
+		}
+	}
+	for _, c := range candidates {
+		if c.project.URL != "" {
+			knownURL[urlKey(c.project.URL)] = true
+		}
+	}
+	for _, p := range found {
+		dir := filepath.Clean(filepath.Join(configDir, p.Path))
+		if knownDir[dir] {
+			continue
+		}
+		knownDir[dir] = true // guard against the same directory twice
+
+		// The clone of a repo of a source that is added
+		if _, ok := pl.dirs[dir]; ok {
+			continue
+		}
+		if p.URL != "" {
+			if knownURL[urlKey(p.URL)] || isExcluded(p.URL) {
+				continue
+			}
+			goneUpstream, err := isGone(p.URL)
+			if err != nil {
+				return nil, err
+			}
+			if goneUpstream {
+				continue
+			}
 		}
 
-		result.Added[i].Name = name
-		taken[name] = true
-		addedDirs[dirOf(result.Added[i].Path, name)] = true
+		// The path is relative to project_dir, as it's written to the config
+		if relPath, err := filepath.Rel(projectDir, dir); err == nil {
+			p.Path = filepath.ToSlash(relPath)
+		} else {
+			p.Path = filepath.ToSlash(dir)
+		}
+		// Worktrees discovered on disk aren't emitted by renderProjectLines,
+		// so drop them to keep the returned project in step with what's
+		// actually written to mani.yaml.
+		p.WorktreeList = nil
+
+		if pl.placeClone(p) {
+			result.Added = append(result.Added, p)
+		}
 	}
+	result.NotAdded = pl.conflicts
 
 	result.Kept = keptProjects(existing, result.Added, result.Removed, result.Stale, result.Unconfirmed)
 
@@ -501,16 +544,18 @@ type sourceListing struct {
 	fetch   fetchFunc
 
 	listed   map[string]bool // keys of the repos in the listing
+	excluded map[string]bool // keys of the listed repos that the source excludes
 	complete map[string]bool // keys of all repos upstream, nil until needed
 }
 
 func newSourceListing(src sources.Source, listed sourceRepos, fetch fetchFunc) *sourceListing {
 	l := &sourceListing{
-		src:     src,
-		hosts:   hostsOf(listed.Projects),
-		partial: listed.Partial,
-		fetch:   fetch,
-		listed:  make(map[string]bool, len(listed.Projects)),
+		src:      src,
+		hosts:    hostsOf(listed.Projects),
+		partial:  listed.Partial,
+		fetch:    fetch,
+		listed:   make(map[string]bool, len(listed.Projects)),
+		excluded: listed.Excluded,
 	}
 	for _, p := range listed.Projects {
 		l.listed[projectKey(p)] = true
@@ -549,6 +594,10 @@ func (l *sourceListing) state(key string) (upstreamState, error) {
 			if err != nil {
 				return upstreamUnknown, fmt.Errorf("refreshing %s: %w", l.src.Label(), err)
 			}
+			// The complete listing may itself be one that can't show every
+			// repo, when the first one could: what is missing from it is then
+			// not known to be gone
+			l.partial = l.partial || listed.Partial
 			l.complete = make(map[string]bool, len(listed.Projects))
 			for _, p := range listed.Projects {
 				l.complete[projectKey(p)] = true
@@ -563,6 +612,20 @@ func (l *sourceListing) state(key string) (upstreamState, error) {
 		return upstreamUnknown, nil
 	}
 	return upstreamGone, nil
+}
+
+// excludes reports whether a git URL is of a repo that the `exclude:` block of
+// the source leaves out: one that is listed and excluded, or a repo of the
+// source (also one that the listing leaves out) whose name is excluded.
+func (l *sourceListing) excludes(rawURL string) bool {
+	if l.excluded["url:"+urlKey(rawURL)] {
+		return true
+	}
+	if !urlOwnedBy(rawURL, l.src.Name(), l.hosts) {
+		return false
+	}
+	_, repo, _ := parseGitURL(rawURL)
+	return l.src.ExcludesRepo(path.Base(repo))
 }
 
 // hostsOf returns the hosts of the URLs of projects.
@@ -704,17 +767,6 @@ func urlOwnedBy(rawURL, owner string, hosts map[string]bool) bool {
 	return first == strings.ToLower(owner)
 }
 
-// uniqueProjectName returns base, or base-2, base-3, … — the first that is
-// not already present in taken.
-func uniqueProjectName(base string, taken map[string]bool) string {
-	for i := 2; ; i++ {
-		candidate := fmt.Sprintf("%s-%d", base, i)
-		if !taken[candidate] {
-			return candidate
-		}
-	}
-}
-
 func keptProjects(existing, added, removed, stale, unconfirmed []Project) []Project {
 	excluded := map[string]bool{}
 	for _, set := range [][]Project{added, removed, stale, unconfirmed} {
@@ -730,107 +782,6 @@ func keptProjects(existing, added, removed, stale, unconfirmed []Project) []Proj
 		kept = append(kept, p)
 	}
 	return kept
-}
-
-// discoverLocalProjects walks dir for git repositories and returns those that
-// aren't projects already.
-//
-// The known projects are existing (the projects in the config being refreshed),
-// alreadyAdded (queued by a source) and configured (the projects of the loaded
-// config, which includes those of imported configs). The paths of the first two
-// are relative to projectDir, the paths of configured are absolute.
-//
-// The path of a returned project is relative to projectDir, as it's written to
-// the config.
-//
-// ofSource reports whether a URL is of a repo of a source (its host and owner),
-// and gone whether such a repo no longer exists upstream. The clone of a repo
-// that is gone is left alone.
-//
-// A repo that is queued by a source is not cloned yet, or cloned into its
-// directory. When that directory holds a clone of another repo, it is returned
-// in foreign: the directory is taken, whether or not the clone in it becomes a
-// project.
-func discoverLocalProjects(dir, projectDir string, existing, alreadyAdded, configured []Project, ofSource func(url string) bool, gone func(url string) (bool, error)) (local []Project, foreign map[string]bool, err error) {
-	found, err := discoverLocal(dir)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// A repo is known by its directory. It's also known by its URL if it is a
-	// repo of a source: that one is in the config already, or queued to be
-	// added, possibly in another directory (the `path:` of the source). Other
-	// repos are not known by their URL: a second clone of a remote, in another
-	// directory, is a project of its own, as it is for `mani init`.
-	knownDir := map[string]bool{}
-	knownURL := map[string]bool{}
-	queuedDir := map[string]string{} // the URL of the repo that is queued for a directory
-	foreign = map[string]bool{}
-	for _, p := range existing {
-		absPath, err := core.GetAbsolutePath(projectDir, p.Path, p.Name)
-		if err != nil {
-			return nil, nil, err
-		}
-		knownDir[filepath.Clean(absPath)] = true
-		if p.URL != "" && ofSource != nil && ofSource(p.URL) {
-			knownURL[urlKey(p.URL)] = true
-		}
-	}
-	for _, p := range configured {
-		knownDir[filepath.Clean(p.Path)] = true
-		if p.URL != "" && ofSource != nil && ofSource(p.URL) {
-			knownURL[urlKey(p.URL)] = true
-		}
-	}
-	for _, p := range alreadyAdded {
-		absPath, err := core.GetAbsolutePath(projectDir, p.Path, p.Name)
-		if err != nil {
-			return nil, nil, err
-		}
-		queuedDir[filepath.Clean(absPath)] = p.URL
-		if p.URL != "" {
-			knownURL[urlKey(p.URL)] = true
-		}
-	}
-
-	for _, p := range found {
-		absPath := filepath.Join(dir, p.Path)
-		if knownDir[filepath.Clean(absPath)] {
-			continue
-		}
-		if queued, ok := queuedDir[filepath.Clean(absPath)]; ok {
-			// The repo of the source, cloned already
-			if sameRepository(p.URL, queued) {
-				continue
-			}
-			foreign[filepath.Clean(absPath)] = true
-		}
-		if p.URL != "" && knownURL[urlKey(p.URL)] {
-			continue
-		}
-		if p.URL != "" && gone != nil {
-			isGone, err := gone(p.URL)
-			if err != nil {
-				return nil, nil, err
-			}
-			if isGone {
-				continue
-			}
-		}
-		knownDir[filepath.Clean(absPath)] = true // guard against the same directory twice
-
-		if relPath, err := filepath.Rel(projectDir, absPath); err == nil {
-			p.Path = filepath.ToSlash(relPath)
-		} else {
-			p.Path = filepath.ToSlash(absPath)
-		}
-		// Worktrees discovered on disk aren't emitted by renderProjectLines,
-		// so drop them to keep the returned project in step with what's
-		// actually written to mani.yaml.
-		p.WorktreeList = nil
-		local = append(local, p)
-	}
-	return local, foreign, nil
 }
 
 // projectDirOf returns the directory that the project paths in a config are

@@ -1,0 +1,10 @@
+Index: 3
+Name: Initialize from a GitHub organization, leaving out repos by name and by tag
+WantErr: false
+Cmd:
+mani init --source github-org/acme --archived --exclude-repos 'alp*' --exclude-tags archived,deprecated --sync-gitignore=false --color=false
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-3
+- Created mani.yaml

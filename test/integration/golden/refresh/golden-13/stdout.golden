@@ -1,0 +1,11 @@
+Index: 13
+Name: A source leaves out the repos that it excludes by name and by tag
+WantErr: false
+Cmd:
+mani refresh --color=false
+
+---
+Refreshed /home/test/test/tmp/golden/refresh/golden-13/mani.yaml
+
+Added (1):
+  + beta

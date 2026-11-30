@@ -1,0 +1,21 @@
+Index: 4
+Name: A repo of the source whose directory holds a clone of another repo is not added
+WantErr: false
+Cmd:
+(mkdir -p beta && cd beta && git init -b main && git remote add origin https://github.com/me/beta && touch empty);
+mani init --source github-org/acme --auto-discovery --sync-gitignore=false --color=false
+
+
+---
+Initialized empty Git repository in /home/test/test/tmp/golden/init-source/golden-4/beta/.git/
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-4
+- Created mani.yaml
+
+Not added (1) — the name or the directory is in use:
+  ! beta  git@github.com:acme/beta.git  (github-org/acme)
+      the directory beta holds a clone of https://github.com/me/beta
+
+To add one, give it a name that is free:
+  mani project add git@github.com:acme/beta.git --name <name>
+To leave one out, list its name under `exclude: repos:` of its source.

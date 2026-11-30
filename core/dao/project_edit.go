@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -50,6 +51,9 @@ func AddProject(configPath string, p Project) error {
 		if projects.Entry(p.Name) != nil {
 			return &core.ProjectAlreadyExists{Name: p.Name}
 		}
+		if owner, ok := projectAtPath(configPath, raw, p); ok {
+			return &core.ProjectPathInUse{Path: displayPath(p), Project: owner}
+		}
 		projects.InsertEntrySpaced(yamlQuote(p.Name), renderProjectLines(p))
 	} else {
 		// No `projects:` block at all — create one at the root.
@@ -57,6 +61,48 @@ func AddProject(configPath string, p Project) error {
 	}
 
 	return writeValidatedConfig(configPath, raw, ydoc.Bytes(), []string{p.Name}, nil)
+}
+
+// projectAtPath returns the name of the project in the config whose directory
+// is the one that p would get. Two projects can't share a directory: they
+// would be one clone.
+func projectAtPath(configPath string, raw []byte, p Project) (string, bool) {
+	// What can't be read here is reported when the edit is verified
+	var root yaml.Node
+	if err := yaml.Unmarshal(raw, &root); err != nil {
+		return "", false
+	}
+	doc := documentNode(&root)
+	if doc == nil || doc.Kind != yaml.MappingNode {
+		return "", false
+	}
+	projectsNode := findChild(doc, "projects")
+	if projectsNode == nil {
+		return "", false
+	}
+	existing, err := projectsFromNode(projectsNode)
+	if err != nil {
+		return "", false
+	}
+	projectDir, err := projectDirOf(doc, filepath.Dir(configPath))
+	if err != nil {
+		return "", false
+	}
+
+	dirOf := func(p Project) string {
+		abs, err := core.GetAbsolutePath(projectDir, p.Path, p.Name)
+		if err != nil {
+			return ""
+		}
+		return filepath.Clean(abs)
+	}
+	dir := dirOf(p)
+	for _, e := range existing {
+		if dir != "" && dirOf(e) == dir {
+			return e.Name, true
+		}
+	}
+	return "", false
 }
 
 // validateTag checks that a tag can be written to the list of tags of a

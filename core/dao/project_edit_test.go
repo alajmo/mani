@@ -514,7 +514,7 @@ func TestAddProject_TagCantStartWithQuestionMark(t *testing.T) {
 	}
 
 	// Other tags that YAML doesn't read back as they are written
-	for _, tag := range []string{"a?", ":x"} {
+	for _, tag := range []string{":x"} {
 		err := AddProject(path, Project{Name: "b", Path: "b", URL: "y", Tags: []string{tag}})
 		var invalid *core.TagInvalid
 		if !errors.As(err, &invalid) || invalid.Name != tag {
@@ -525,7 +525,7 @@ func TestAddProject_TagCantStartWithQuestionMark(t *testing.T) {
 		}
 	}
 
-	want := []string{"a b", "#x", "x: y", "-x", "a,b", "[x]", "null", "123", "it's", "c++"}
+	want := []string{"a b", "#x", "x: y", "-x", "a,b", "[x]", "null", "123", "it's", "c++", "a?", "what ?"}
 	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y", Tags: want}); err != nil {
 		t.Fatal(err)
 	}
@@ -690,5 +690,31 @@ func TestEdit_ProjectAfterAValueThatKeepsItsLineBreaks(t *testing.T) {
 	}
 	if len(res.Removed) != 2 || len(res.Added) != 1 || value(path) != "hi\n\n" {
 		t.Fatalf("removed = %+v, added = %+v, X = %q:\n%s", res.Removed, res.Added, value(path), readConfig(t, path))
+	}
+}
+
+func TestAddProject_PathOfAnotherProject(t *testing.T) {
+	// Two projects in one directory would be one clone
+	input := "project_dir: work\nprojects:\n  a:\n    url: x\n  b:\n    path: libs/b\n    url: y\n"
+	path := writeConfig(t, input)
+
+	for _, p := range []Project{
+		{Name: "c", Path: "a", URL: "z"},                // the default path of a
+		{Name: "c", Path: "./libs/../libs/b", URL: "z"}, // the path of b, written differently
+		{Name: "c", Path: filepath.Join(filepath.Dir(path), "work", "a"), URL: "z"},
+	} {
+		err := AddProject(path, p)
+		var inUse *core.ProjectPathInUse
+		if !errors.As(err, &inUse) {
+			t.Fatalf("path %q: err = %v; expected the path to be in use", p.Path, err)
+		}
+		if got := readConfig(t, path); got != input {
+			t.Fatalf("path %q: the config was modified: %q", p.Path, got)
+		}
+	}
+
+	// A path that is free, also one that only looks like the one of a project
+	if err := AddProject(path, Project{Name: "c", Path: "libs/a", URL: "z"}); err != nil {
+		t.Fatal(err)
 	}
 }

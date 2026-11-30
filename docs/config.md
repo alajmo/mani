@@ -470,6 +470,9 @@ sources:
     fork: true                  # include forks (mani init writes this by default)
     no_tags: false              # omit all synthesized tags
     no_topic_tags: false        # omit topic tags only
+    exclude:                    # repos that are never added
+      repos: [sandbox, legacy-*]
+      tags: [archived, fork, deprecated]
 
   - source: codeberg/joe        # Codeberg / Forgejo / Gitea via tea
 ```
@@ -481,6 +484,28 @@ archived repos and is left out of a scaffolded config unless you pass
 is on by default), so a scaffolded `sources:` entry carries `fork: true`; pass
 `--fork=false` to exclude forks (the key is then omitted and refresh excludes
 them).
+
+The optional `exclude:` block leaves repositories of the source out. They are
+never added by `mani refresh` or `mani init`, also not when a clone of one is
+found on disk. A project that is in the config already is kept.
+
+- `repos` — names of repositories, or glob patterns that match a whole name
+  (`legacy-*`, `v[0-9]`). Names are compared without regard to case.
+- `tags` — a repository with one of these tags is left out. The tags are the
+  ones mani gives to the repositories of a source: their topics, their
+  visibility (`public`, `private`, `internal`), `archived` and `fork`. They are
+  matched also when the source writes no tags (`no_tags`, `no_topic_tags`).
+
+So `tags: [archived, fork]` leaves out archived repositories and forks, as
+`archived: false` and `fork: false` do. Set them on init with `--exclude-repos`
+and `--exclude-tags`.
+
+Every project has a name and a directory of its own. A new repository whose
+name or directory is in use is not added, and is not renamed to make it fit:
+`mani refresh` lists it as not added, with what is in its way, on every run.
+Add it by hand under another name with `mani project add <url> --name <name>`,
+or leave it out with `exclude:`. When two sources have a repository of the same
+name, the first source in the list keeps the name.
 
 Each entry has a single `source:` field whose value mirrors what was
 passed to `--source`. The optional `path:` field places every project from

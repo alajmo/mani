@@ -1,0 +1,14 @@
+# Both sources have the repos alpha and beta. The first source keeps the
+# names: the repos of the second one are not renamed, and are not added.
+
+sources:
+  - source: github-org/acme
+  - source: github-user/mani-bot
+    path: bot
+
+projects:
+
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

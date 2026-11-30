@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -453,16 +454,19 @@ func yamlQuote(s string) string {
 }
 
 // yamlQuoteFlow is yamlQuote for a scalar inside a flow collection ([a, b]),
-// where a plain scalar can't hold the characters that delimit the collection.
+// where a plain scalar can't hold the characters that delimit the collection,
+// nor a `?`, which starts a mapping key there ([?x] is a list with a mapping).
 func yamlQuoteFlow(s string) string {
 	quoted := yamlQuote(s)
-	if quoted == s && strings.ContainsAny(s, ",[]{}") {
+	if quoted == s && strings.ContainsAny(s, ",[]{}?") {
 		return strconv.Quote(s)
 	}
 	return quoted
 }
 
-func InitMani(args []string, initFlags core.InitFlags) ([]Project, error) {
+// InitMani creates a mani.yaml. It returns the projects that are in it, and the
+// repositories that are left out because their name or directory is in use.
+func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, error) {
 	// Choose to initialize mani in a different directory
 	// 1. absolute or
 	// 2. relative or
@@ -475,26 +479,26 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, error) {
 		// relative path
 		wd, err := os.Getwd()
 		if err != nil {
-			return []Project{}, err
+			return []Project{}, nil, err
 		}
 		configDir = filepath.Join(wd, args[0])
 	} else {
 		// working directory
 		wd, err := os.Getwd()
 		if err != nil {
-			return []Project{}, err
+			return []Project{}, nil, err
 		}
 		configDir = wd
 	}
 
 	err := os.MkdirAll(configDir, os.ModePerm)
 	if err != nil {
-		return []Project{}, err
+		return []Project{}, nil, err
 	}
 
 	configPath := filepath.Join(configDir, "mani.yaml")
 	if _, err := os.Stat(configPath); err == nil {
-		return []Project{}, &core.AlreadyManiDirectory{Dir: configDir}
+		return []Project{}, nil, &core.AlreadyManiDirectory{Dir: configDir}
 	}
 
 	// Check if current directory is a git repository
@@ -515,14 +519,16 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, error) {
 
 	var (
 		projects    []Project
+		conflicts   []Conflict
 		sourceBlock []sources.Source
+		excluded    = map[string]bool{} // keys of the repos that the source leaves out
 	)
 
 	// Remote-source mode: fetch repos and map to projects.
 	if useSource {
 		src, err := sources.Parse(initFlags.Source)
 		if err != nil {
-			return []Project{}, err
+			return []Project{}, nil, err
 		}
 		src.Path = initFlags.SourcePath
 		src.Limit = initFlags.Limit
@@ -530,16 +536,28 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, error) {
 		src.Fork = initFlags.Fork
 		src.NoTags = initFlags.NoTags
 		src.NoTopicTags = initFlags.NoTopicTags
+		src.Exclude = sources.Exclude{Repos: initFlags.ExcludeRepos, Tags: initFlags.ExcludeTags}
+		if err := src.Validate(); err != nil {
+			return []Project{}, nil, err
+		}
 
 		if err := CheckProviderCLI(src); err != nil {
-			return []Project{}, err
+			return []Project{}, nil, err
 		}
 
-		fetched, err := FetchAndMap(context.Background(), src)
+		listed, err := fetchListing(context.Background(), src)
 		if err != nil {
-			return []Project{}, fmt.Errorf("fetching repos for %s: %w", src.Label(), err)
+			return []Project{}, nil, fmt.Errorf("fetching repos for %s: %w", src.Label(), err)
 		}
-		projects = append(projects, fetched...)
+		// What the source excludes is not a project, also not when a clone
+		// of it is found on disk
+		for _, p := range listed.Projects {
+			if listed.Excluded[projectKey(p)] {
+				excluded[projectKey(p)] = true
+				continue
+			}
+			projects = append(projects, p)
+		}
 		RenameDuplicates(projects)
 		sourceBlock = []sources.Source{src}
 	}
@@ -550,7 +568,7 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, error) {
 	if isGitRepo && !useSource {
 		url, err := core.GetWdRemoteURL(configDir)
 		if err != nil {
-			return []Project{}, err
+			return []Project{}, nil, err
 		}
 		rootName := filepath.Base(configDir)
 		rootPath := "."
@@ -578,16 +596,17 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, error) {
 	if autoDiscover {
 		prs, err := FindVCSystems(configDir)
 		if err != nil {
-			return []Project{}, err
+			return []Project{}, nil, err
 		}
 		RenameDuplicates(prs)
+		prs = slices.DeleteFunc(prs, func(p Project) bool {
+			return p.URL != "" && excluded[projectKey(p)]
+		})
 
 		// Drop on-disk repos already represented by a fetched source repo or
-		// the root project, and disambiguate any remaining name clash, so the
-		// generated mani.yaml never carries a duplicate project key.
-		prs = reconcileDiscovered(projects, prs, useSource)
-
-		projects = append(projects, prs...)
+		// the root project, and leave out what clashes with another project,
+		// so the generated mani.yaml never carries a duplicate project key.
+		projects, conflicts = reconcileDiscovered(projects, prs, useSource, initFlags.Source)
 	}
 
 	funcMap := template.FuncMap{
@@ -641,6 +660,21 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, error) {
 			if s.NoTopicTags {
 				txt += "\n    no_topic_tags: true"
 			}
+			if !s.Exclude.Empty() {
+				txt += "\n    exclude:"
+				list := func(key string, values []string) {
+					if len(values) == 0 {
+						return
+					}
+					quoted := make([]string, len(values))
+					for i, v := range values {
+						quoted[i] = yamlQuoteFlow(v)
+					}
+					txt += "\n      " + key + ": [" + strings.Join(quoted, ", ") + "]"
+				}
+				list("repos", s.Exclude.Repos)
+				list("tags", s.Exclude.Tags)
+			}
 			return txt
 		},
 	}
@@ -661,7 +695,7 @@ tasks:
     cmd: echo "Hello World"
 `)
 	if err != nil {
-		return []Project{}, err
+		return []Project{}, nil, err
 	}
 
 	var generated bytes.Buffer
@@ -670,19 +704,19 @@ tasks:
 		Projects []Project
 	}{sourceBlock, projects})
 	if err != nil {
-		return []Project{}, err
+		return []Project{}, nil, err
 	}
 
 	// The projects come from a provider or from disk. Never write a config
 	// that can't be read back.
 	var probe yaml.Node
 	if err := yaml.Unmarshal(generated.Bytes(), &probe); err != nil {
-		return []Project{}, fmt.Errorf("the generated config is not valid YAML, nothing was written: %w", err)
+		return []Project{}, nil, fmt.Errorf("the generated config is not valid YAML, nothing was written: %w", err)
 	}
 
 	err = os.WriteFile(configPath, generated.Bytes(), 0666)
 	if err != nil {
-		return []Project{}, err
+		return []Project{}, nil, err
 	}
 
 	// Update gitignore file only if inside a git repository
@@ -700,7 +734,7 @@ tasks:
 		if _, err := os.Stat(gitignoreFilepath); os.IsNotExist(err) {
 			err := os.WriteFile(gitignoreFilepath, []byte(""), 0644)
 			if err != nil {
-				return []Project{}, err
+				return []Project{}, nil, err
 			}
 		}
 
@@ -720,7 +754,7 @@ tasks:
 		// Add projects to gitignore file
 		err = UpdateProjectsToGitignore(projectNames, gitignoreFilepath)
 		if err != nil {
-			return []Project{}, err
+			return []Project{}, nil, err
 		}
 	}
 
@@ -731,7 +765,7 @@ tasks:
 		fmt.Println("- Created .gitignore")
 	}
 
-	return projects, nil
+	return projects, conflicts, nil
 }
 
 func RenameDuplicates(projects []Project) {
@@ -749,84 +783,63 @@ func RenameDuplicates(projects []Project) {
 	}
 }
 
-// reconcileDiscovered filters locally-discovered repos against the projects
-// already collected (a remote --source listing, or the root repo). An on-disk
-// repo that lives at the path of a collected project is that project and is
-// dropped; a remaining name clash is given a unique key. This guarantees the
-// generated mani.yaml never has a duplicate project key.
+// reconcileDiscovered makes the projects of a new config out of the projects
+// that are collected (the repos of a remote --source, or the root repo) and the
+// repos that are discovered on disk. Every project gets a name and a directory
+// of its own. A repo whose name or directory is in use is not a project: it is
+// returned as a conflict, to be reported. Nothing is renamed or moved.
 //
-// With fromSource, the collected projects are the repos of a source. An
-// on-disk repo with the URL of one of them is that repo, already cloned, and
-// is dropped as well: `mani init --source … --auto-discovery` doesn't emit two
-// entries for it.
+// An on-disk repo that lives at the path of a collected project is that project
+// and is dropped.
+//
+// With fromSource, the collected projects are the repos of a source, and source
+// is its label. An on-disk repo with the URL of one of them is that repo,
+// already cloned, and is dropped as well: `mani init --source … --auto-discovery`
+// doesn't emit two entries for it. The path of a repo of the source may hold a
+// clone of another repo. That path is taken, and the repo of the source is a
+// conflict: it would never be cloned, and the clone would be taken for it.
 //
 // Without it, a repo with the URL of a collected project is kept: two local
 // clones of one remote are two distinct projects, as for plain `mani init`.
 // So are duplicate URLs *within* the discovered set, in both cases.
-//
-// The path of a repo of a source may hold a clone of another repo. That path is
-// taken: the repo of the source would never be cloned, and the clone would be
-// taken for it. The repo of the source is given another name and a path of that
-// name, in collected, as `mani refresh` does.
-func reconcileDiscovered(collected, discovered []Project, fromSource bool) []Project {
+func reconcileDiscovered(collected, discovered []Project, fromSource bool, source string) ([]Project, []Conflict) {
+	pl := newPlacer(func(p Project) string {
+		return filepath.Clean(displayPath(p))
+	})
+	for _, p := range discovered {
+		pl.disk[pl.dirOf(p)] = p
+	}
+
+	var projects []Project
 	urls := make(map[string]bool)
-	paths := make(map[string]int)
-	names := make(map[string]bool)
-	for i, p := range collected {
-		if p.URL != "" && fromSource {
-			urls[urlKey(p.URL)] = true
+	for _, p := range collected {
+		// A project without a URL is not a repo of a source
+		if !fromSource || p.URL == "" {
+			pl.take(p)
+			projects = append(projects, p)
+			continue
 		}
-		paths[filepath.Clean(p.Path)] = i
-		names[p.Name] = true
+
+		urls[urlKey(p.URL)] = true
+		if pl.placeRepo(p, source) {
+			projects = append(projects, p)
+		}
 	}
-	onDisk := make(map[string]bool, len(discovered))
+
 	for _, p := range discovered {
-		onDisk[filepath.Clean(p.Path)] = true
-	}
-
-	var out []Project
-	for _, p := range discovered {
-		if i, ok := paths[filepath.Clean(p.Path)]; ok {
-			// The collected project itself, on disk. A project without a
-			// URL is not a repo of a source.
-			if !fromSource || collected[i].URL == "" || sameRepository(p.URL, collected[i].URL) {
-				continue
-			}
-
-			// Another repo: move the repo of the source out of its way
-			base, parent := collected[i].Name, filepath.Dir(filepath.Clean(collected[i].Path))
-			delete(names, base)
-			delete(paths, filepath.Clean(collected[i].Path))
-
-			var passed []string
-			name := base
-			for {
-				_, taken := paths[filepath.Join(parent, name)]
-				if !names[name] && !taken && !onDisk[filepath.Join(parent, name)] {
-					break
-				}
-				names[name] = true
-				passed = append(passed, name)
-				name = uniqueProjectName(base, names)
-			}
-			for _, n := range passed {
-				delete(names, n)
-			}
-			collected[i].Name = name
-			collected[i].Path = filepath.ToSlash(filepath.Join(parent, name))
-			names[name] = true
-			paths[filepath.Join(parent, name)] = i
+		// The collected project itself, on disk
+		if _, ok := pl.dirs[pl.dirOf(p)]; ok {
+			continue
 		}
 		if p.URL != "" && urls[urlKey(p.URL)] {
 			continue
 		}
-		if names[p.Name] {
-			p.Name = uniqueProjectName(p.Name, names)
+		if pl.placeClone(p) {
+			projects = append(projects, p)
 		}
-		names[p.Name] = true
-		out = append(out, p)
 	}
-	return out
+
+	return projects, pl.conflicts
 }
 
 func CheckUserColor(colorFlag bool) bool {

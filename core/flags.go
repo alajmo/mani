@@ -132,9 +132,8 @@ type InitFlags struct {
 	Fork        bool // include forks (default true = include)
 	NoTags      bool
 	NoTopicTags bool
-}
 
-type RefreshFlags struct {
-	DryRun bool
-	Prune  bool
+	// What the source leaves out (its `exclude:` block)
+	ExcludeRepos []string
+	ExcludeTags  []string
 }

@@ -23,14 +23,6 @@ func CheckProviderCLI(s sources.Source) error {
 	return fmt.Errorf("source %q has no recognized provider", s.Source)
 }
 
-// FetchAndMap fetches all repos for a source and maps them into Projects.
-// Single dispatch point so InitMani and RefreshMani don't switch on
-// provider type themselves.
-func FetchAndMap(ctx context.Context, s sources.Source) ([]Project, error) {
-	listed, err := fetchListing(ctx, s)
-	return listed.Projects, err
-}
-
 // sourceRepos is what a source lists.
 type sourceRepos struct {
 	Projects []Project
@@ -39,8 +31,28 @@ type sourceRepos struct {
 	// private repos of a user that isn't the one logged in to the provider's
 	// CLI. A repo that is missing from it can't be taken for gone.
 	Partial bool
+
+	// Excluded holds the keys of the listed repos that the `exclude:` block of
+	// the source leaves out. They exist upstream, and are never added.
+	Excluded map[string]bool
 }
 
+// exclude records p as left out by the source, when its name or one of tags
+// (all the tags of the repo, also those that the source doesn't write) is
+// excluded.
+func (l *sourceRepos) exclude(s sources.Source, p Project, tags []string) {
+	if !s.Excludes(p.Name, tags) {
+		return
+	}
+	if l.Excluded == nil {
+		l.Excluded = map[string]bool{}
+	}
+	l.Excluded[projectKey(p)] = true
+}
+
+// fetchListing fetches all repos of a source and maps them into Projects. It is
+// the single dispatch point, so that InitMani and RefreshMani don't switch on
+// the provider themselves.
 func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 	switch s.Provider() {
 	case "github":
@@ -49,11 +61,13 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 			return sourceRepos{}, err
 		}
 		mapOpts := s.ToGitHubMapOptions()
-		out := make([]Project, 0, len(repos))
+		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial}
 		for _, r := range repos {
-			out = append(out, applySourcePath(s, ProjectFromGitHubRepo(r, mapOpts)))
+			p := applySourcePath(s, ProjectFromGitHubRepo(r, mapOpts))
+			listed.Projects = append(listed.Projects, p)
+			listed.exclude(s, p, synthesizeGitHubTags(r, false))
 		}
-		return sourceRepos{Projects: out, Partial: partial}, nil
+		return listed, nil
 
 	case "gitea":
 		repos, partial, err := gitea.ListAll(ctx, s.ToGiteaListOptions(), nil)
@@ -61,11 +75,13 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 			return sourceRepos{}, err
 		}
 		mapOpts := s.ToGiteaMapOptions()
-		out := make([]Project, 0, len(repos))
+		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial}
 		for _, r := range repos {
-			out = append(out, applySourcePath(s, ProjectFromGiteaRepo(r, mapOpts)))
+			p := applySourcePath(s, ProjectFromGiteaRepo(r, mapOpts))
+			listed.Projects = append(listed.Projects, p)
+			listed.exclude(s, p, synthesizeGiteaTags(r, false))
 		}
-		return sourceRepos{Projects: out, Partial: partial}, nil
+		return listed, nil
 	}
 	return sourceRepos{}, fmt.Errorf("source %q has no recognized provider", s.Source)
 }

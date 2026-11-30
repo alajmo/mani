@@ -2,6 +2,7 @@ package dao
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -51,19 +52,27 @@ func TestReconcileDiscovered(t *testing.T) {
 		{Name: "alpha", Path: "alpha", URL: "git@github.com:acme/alpha.git"},
 		// Genuinely new on-disk repo — kept verbatim.
 		{Name: "gamma", Path: "gamma", URL: "git@github.com:acme/gamma.git"},
-		// Distinct repo whose name collides with source `beta` — keyed uniquely.
+		// Distinct repo whose name is the one of source `beta` — not added.
 		{Name: "beta", Path: "vendor/beta", URL: "git@example.com:other/beta.git"},
 	}
 
-	got := reconcileDiscovered(collected, discovered, true)
+	got, conflicts := reconcileDiscovered(collected, discovered, true, "github/acme")
 
-	want := []string{"gamma", "beta-2"}
+	want := []string{"alpha", "beta", "gamma"}
 	if g := names(got); !equalStrings(g, want) {
 		t.Fatalf("reconcileDiscovered names = %v, want %v", g, want)
 	}
-	// The renamed entry keeps its real path/URL so it still clones correctly.
-	if got[1].Path != "vendor/beta" || got[1].URL != "git@example.com:other/beta.git" {
-		t.Fatalf("renamed entry lost its fields: %+v", got[1])
+
+	// Nothing is renamed: the repo is reported, with what is in its way
+	if len(conflicts) != 1 {
+		t.Fatalf("conflicts = %+v, want one", conflicts)
+	}
+	c := conflicts[0]
+	if c.Project.Path != "vendor/beta" || c.Project.URL != "git@example.com:other/beta.git" || c.Source != "" {
+		t.Fatalf("conflict = %+v", c)
+	}
+	if c.Reason != "the name beta is taken by git@github.com:acme/beta.git" || !c.KeepPath {
+		t.Fatalf("conflict = %+v", c)
 	}
 }
 
@@ -75,8 +84,9 @@ func TestReconcileDiscovered_DropsSamePath(t *testing.T) {
 		{Name: "lib", Path: "lib", URL: "git@github.com:x/lib.git"}, // same path -> dropped
 		{Name: "app", Path: "app", URL: "git@github.com:x/app.git"},
 	}
-	if g := names(reconcileDiscovered(collected, discovered, true)); !equalStrings(g, []string{"app"}) {
-		t.Fatalf("names = %v, want [app]", g)
+	got, conflicts := reconcileDiscovered(collected, discovered, true, "github/x")
+	if g := names(got); !equalStrings(g, []string{"root", "lib", "app"}) || len(conflicts) != 0 {
+		t.Fatalf("names = %v, want [root lib app], conflicts = %+v", g, conflicts)
 	}
 }
 
@@ -87,8 +97,9 @@ func TestReconcileDiscovered_KeepsLocalCloneSiblings(t *testing.T) {
 		{Name: "a", Path: "a", URL: "git@github.com:x/repo.git"},
 		{Name: "b", Path: "b", URL: "git@github.com:x/repo.git"},
 	}
-	if g := names(reconcileDiscovered(nil, discovered, false)); !equalStrings(g, []string{"a", "b"}) {
-		t.Fatalf("names = %v, want [a b]", g)
+	got, conflicts := reconcileDiscovered(nil, discovered, false, "")
+	if g := names(got); !equalStrings(g, []string{"a", "b"}) || len(conflicts) != 0 {
+		t.Fatalf("names = %v, want [a b], conflicts = %+v", g, conflicts)
 	}
 }
 
@@ -155,20 +166,37 @@ func TestReconcileDiscovered_SecondCloneOfTheRootRemote(t *testing.T) {
 		{Name: "copy", Path: "copy", URL: "https://github.com/me/root.git"},
 		{Name: "other", Path: "other", URL: "git@github.com:me/other.git"},
 	}
-	if g := names(reconcileDiscovered(collected, discovered, false)); !equalStrings(g, []string{"copy", "other"}) {
-		t.Fatalf("names = %v, want [copy other]", g)
+	got, _ := reconcileDiscovered(collected, discovered, false, "")
+	if g := names(got); !equalStrings(g, []string{"root", "copy", "other"}) {
+		t.Fatalf("names = %v, want [root copy other]", g)
 	}
 
 	// With a source, a clone of one of its repos is that repo
-	if g := names(reconcileDiscovered(collected, discovered, true)); !equalStrings(g, []string{"other"}) {
-		t.Fatalf("names = %v, want [other]", g)
+	got, _ = reconcileDiscovered(collected, discovered, true, "github/me")
+	if g := names(got); !equalStrings(g, []string{"root", "other"}) {
+		t.Fatalf("names = %v, want [root other]", g)
+	}
+}
+
+func TestReconcileDiscovered_RootNameIsTaken(t *testing.T) {
+	// Plain `mani init` in a repo `app`, with another repo `app` below it: the
+	// config can't have two projects `app`. The second one is not renamed.
+	collected := []Project{{Name: "app", Path: ".", URL: "git@github.com:me/app.git"}}
+	discovered := []Project{{Name: "app", Path: "vendor/app", URL: "git@github.com:other/app.git"}}
+
+	got, conflicts := reconcileDiscovered(collected, discovered, false, "")
+	if g := names(got); !equalStrings(g, []string{"app"}) || got[0].Path != "." {
+		t.Fatalf("projects = %+v", got)
+	}
+	if len(conflicts) != 1 || conflicts[0].Reason != "the name app is taken by git@github.com:me/app.git" {
+		t.Fatalf("conflicts = %+v", conflicts)
 	}
 }
 
 func TestReconcileDiscovered_SourcePathHoldsAnotherRepo(t *testing.T) {
 	// `mani init --source … --auto-discovery`: the path of a repo of the source
-	// holds a clone of another repo. The repo of the source moves out of its
-	// way, to a path that nothing else has.
+	// holds a clone of another repo. The clone is the project. The repo of the
+	// source is not moved out of its way: it is not added, and is reported.
 	collected := []Project{
 		{Name: "alpha", Path: "acme/alpha", URL: "git@github.com:acme/alpha.git"},
 		{Name: "beta", Path: "acme/beta", URL: "git@github.com:acme/beta.git"},
@@ -176,30 +204,63 @@ func TestReconcileDiscovered_SourcePathHoldsAnotherRepo(t *testing.T) {
 	}
 	discovered := []Project{
 		{Name: "alpha", Path: "acme/alpha", URL: "git@github.com:me/alpha.git"}, // a fork
-		{Name: "alpha-2", Path: "acme/alpha-2", URL: "git@gitlab.com:x/y.git"},  // where alpha would move to
 		{Name: "beta", Path: "acme/beta", URL: "git@work:acme/beta.git"},        // the repo itself
 		{Name: "gamma", Path: "acme/gamma"},                                     // no remote
 	}
 
+	projects, conflicts := reconcileDiscovered(collected, discovered, true, "github/acme")
+
 	got := map[string]string{}
-	for _, p := range reconcileDiscovered(collected, discovered, true) {
-		got[p.Name] = p.URL + " in " + p.Path
-	}
-	for _, p := range collected {
+	for _, p := range projects {
 		if _, ok := got[p.Name]; ok {
 			t.Fatalf("the name %s is used twice", p.Name)
 		}
 		got[p.Name] = p.URL + " in " + p.Path
 	}
 	want := map[string]string{
-		"alpha":   "git@github.com:me/alpha.git in acme/alpha",
-		"alpha-2": "git@gitlab.com:x/y.git in acme/alpha-2",
-		"alpha-3": "git@github.com:acme/alpha.git in acme/alpha-3",
-		"beta":    "git@github.com:acme/beta.git in acme/beta",
-		"gamma":   " in acme/gamma",
-		"gamma-2": "git@github.com:acme/gamma.git in acme/gamma-2",
+		"alpha": "git@github.com:me/alpha.git in acme/alpha",
+		"beta":  "git@github.com:acme/beta.git in acme/beta",
+		"gamma": " in acme/gamma",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("projects = %v\nwant       %v", got, want)
+	}
+
+	reasons := map[string]string{}
+	for _, c := range conflicts {
+		if c.Source != "github/acme" || c.KeepPath {
+			t.Fatalf("conflict = %+v", c)
+		}
+		reasons[c.Project.URL] = c.Reason
+	}
+	wantReasons := map[string]string{
+		"git@github.com:acme/alpha.git": "the directory acme/alpha holds a clone of git@github.com:me/alpha.git",
+		"git@github.com:acme/gamma.git": "the directory acme/gamma holds a repository without a remote",
+	}
+	if !reflect.DeepEqual(reasons, wantReasons) {
+		t.Fatalf("conflicts = %v\nwant        %v", reasons, wantReasons)
+	}
+}
+
+func TestYamlQuoteFlow(t *testing.T) {
+	// The exclude patterns and tags that `mani init` writes as `[a, b]` must
+	// be read back as they are
+	values := []string{"alp*", "*-old", "?x", "x?", "[a-c]?", "v[0-9]", "a,b", "{a}", "&x", "!x", "#x", "x #y", "go", "123", "true"}
+	quoted := make([]string, len(values))
+	for i, v := range values {
+		quoted[i] = yamlQuoteFlow(v)
+	}
+
+	var got []any
+	written := "[" + strings.Join(quoted, ", ") + "]"
+	if err := yaml.Unmarshal([]byte(written), &got); err != nil {
+		t.Fatalf("%s is not valid YAML: %v", written, err)
+	}
+	want := make([]any, len(values))
+	for i, v := range values {
+		want[i] = v
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s is read as %v", written, got)
 	}
 }

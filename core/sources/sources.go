@@ -9,10 +9,12 @@ package sources
 
 import (
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/alajmo/mani/core/provider/gitea"
 	"github.com/alajmo/mani/core/provider/github"
+	"gopkg.in/yaml.v3"
 )
 
 // Source is one entry in the YAML `sources:` list. The `Source` field
@@ -35,6 +37,103 @@ type Source struct {
 	Limit       int  `yaml:"limit,omitempty"`
 	NoTags      bool `yaml:"no_tags,omitempty"`
 	NoTopicTags bool `yaml:"no_topic_tags,omitempty"`
+
+	// Exclude says which repositories of the source are never added as
+	// projects. A repository that is a project already stays one.
+	Exclude Exclude `yaml:"exclude,omitempty"`
+}
+
+// Exclude is the `exclude:` block of a source.
+type Exclude struct {
+	// Repos are names of repositories, or glob patterns that match their
+	// names (legacy-*).
+	Repos []string `yaml:"repos,omitempty"`
+
+	// Tags are tags that mani gives to the repositories of a source: their
+	// topics, their visibility (public, private, internal), `archived` and
+	// `fork`. A repository with one of them is left out. They are matched also
+	// when the source is set to not write tags (no_tags, no_topic_tags).
+	Tags []string `yaml:"tags,omitempty"`
+}
+
+// UnmarshalYAML reads an `exclude:` block, and says what it takes when it is
+// written as something else: a typo there would add the repositories that were
+// to be left out.
+func (e *Exclude) UnmarshalYAML(n *yaml.Node) error {
+	const takes = "it takes `repos` and `tags`, each a list"
+
+	if n.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: exclude is not a mapping: %s", n.Line, takes)
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		key, value := n.Content[i], n.Content[i+1]
+
+		var list *[]string
+		switch key.Value {
+		case "repos":
+			list = &e.Repos
+		case "tags":
+			list = &e.Tags
+		default:
+			return fmt.Errorf("line %d: exclude has no `%s`: %s", key.Line, key.Value, takes)
+		}
+		if err := value.Decode(list); err != nil {
+			return fmt.Errorf("line %d: exclude.%s is not a list of strings", value.Line, key.Value)
+		}
+	}
+	return nil
+}
+
+// Empty reports whether nothing is excluded.
+func (e Exclude) Empty() bool {
+	return len(e.Repos) == 0 && len(e.Tags) == 0
+}
+
+// ExcludesRepo reports whether the repository with the given name is left out
+// by name. Names are compared without regard to case, as the providers do.
+func (s Source) ExcludesRepo(repo string) bool {
+	repo = strings.ToLower(repo)
+	for _, pattern := range s.Exclude.Repos {
+		if ok, err := path.Match(strings.ToLower(pattern), repo); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}
+
+// Excludes reports whether a repository is left out by the `exclude:` block of
+// the source: by its name, or by one of its tags.
+func (s Source) Excludes(repo string, tags []string) bool {
+	if s.ExcludesRepo(repo) {
+		return true
+	}
+	for _, excluded := range s.Exclude.Tags {
+		for _, tag := range tags {
+			if tag == excluded {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Validate returns an error when the `exclude:` block of the source can't be
+// used: an entry is empty, or is not a valid pattern.
+func (s Source) Validate() error {
+	for _, pattern := range s.Exclude.Repos {
+		if strings.TrimSpace(pattern) == "" {
+			return fmt.Errorf("source %s: an entry of exclude.repos is empty", s.Source)
+		}
+		if _, err := path.Match(pattern, ""); err != nil {
+			return fmt.Errorf("source %s: exclude.repos has %q, which is not a valid pattern", s.Source, pattern)
+		}
+	}
+	for _, tag := range s.Exclude.Tags {
+		if strings.TrimSpace(tag) == "" {
+			return fmt.Errorf("source %s: an entry of exclude.tags is empty", s.Source)
+		}
+	}
+	return nil
 }
 
 // includeFilter maps a source-level "include this kind?" toggle onto the

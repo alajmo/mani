@@ -158,6 +158,14 @@ unless --auto-discovery is given. 'mani refresh' adds them later, as it does
 for every repository that is cloned by hand: set 'auto_discovery: false' in
 mani.yaml to keep them out.
 
+A repository whose name or directory is in use is not added, and is listed with
+what is in its way: nothing is renamed to make it fit. With --auto-discovery
+that is a repository of the source whose directory holds a clone of another
+repository, or a local repository with the name of another project.
+
+--exclude-repos and --exclude-tags leave repositories of the source out, and are
+written to the 'exclude:' block of the source, which 'mani refresh' follows.
+
 The provider's CLI must be installed and authenticated before use.
 The auto-detect form (github/, gitea/, …) probes the org endpoint first
 and falls back to the user endpoint; explicit -org/-user forms skip the
@@ -185,6 +193,9 @@ init [flags]
   # Initialize from a Gitea org, including archived repos and forks
   mani init --source gitea/my-org --archived
 
+  # Initialize from a GitHub org, without its sandbox repos and forks
+  mani init --source github/my-org --exclude-repos 'sandbox-*' --exclude-tags fork
+
   # Initialize from a GitHub org with a smaller limit and no topic tags
   mani init --source github/my-org --limit 50 --no-topic-tags
 
@@ -198,16 +209,18 @@ init [flags]
 ### Options
 
 ```
-      --archived             include archived repositories (default: exclude)
-      --auto-discovery       discover local Git repositories and add them to mani.yaml (off with --source, unless given) (default true)
-      --fork                 include forked repositories (default true)
-  -h, --help                 help for init
-      --limit int            maximum number of repositories to fetch from the remote source (default 1000)
-      --no-tags              omit synthesized tags from generated projects
-      --no-topic-tags        omit the tags that are made from the topics of a repository
-      --source string        remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)
-      --source-path string   common path prefix under which the source's projects are placed
-  -g, --sync-gitignore       synchronize .gitignore file (default true)
+      --archived                include archived repositories (default: exclude)
+      --auto-discovery          discover local Git repositories and add them to mani.yaml (off with --source, unless given) (default true)
+      --exclude-repos strings   repositories of the source to leave out, by name or glob pattern (comma-separated)
+      --exclude-tags strings    leave out the repositories of the source with one of these tags, such as a topic, archived or fork (comma-separated)
+      --fork                    include forked repositories (default true)
+  -h, --help                    help for init
+      --limit int               maximum number of repositories to fetch from the remote source (default 1000)
+      --no-tags                 omit synthesized tags from generated projects
+      --no-topic-tags           omit the tags that are made from the topics of a repository
+      --source string           remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)
+      --source-path string      common path prefix under which the source's projects are placed
+  -g, --sync-gitignore          synchronize .gitignore file (default true)
 ```
 
 ## refresh
@@ -257,10 +270,24 @@ when the URLs differ. A repository on disk is a project by its directory: a
 second clone of a remote, in another directory, is added as a project of its
 own. The clone of a repository that is gone upstream is not added again.
 
-A directory can only hold one repository. When two sources have a repository
-of the same name, or the directory of a repository of a source holds a clone of
-another repository, the repository of the source is added under another name
-(name-2), in a directory of that name.
+A project has a name and a directory of its own. A new repository whose name
+or directory is in use is not added, and nothing is renamed to make it fit: it
+is listed as not added, with what is in its way. That is the case when two
+sources have a repository of the same name (the first source in the config
+keeps the name), when a project has the name already, or when the directory
+holds a clone of another repository. Add such a repository by hand under
+another name with 'mani project add', or leave it out with the 'exclude:' block
+of its source. It is listed on every refresh until then.
+
+A source leaves repositories out with 'exclude:', by name (or glob pattern) and
+by tag: the topics of a repository, its visibility, 'archived' and 'fork'. What
+is excluded is never added. A project that is there already is kept.
+
+  sources:
+    - source: github/my-org
+      exclude:
+        repos: [sandbox, legacy-*]
+        tags: [archived, fork, deprecated]
 
 The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI

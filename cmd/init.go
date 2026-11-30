@@ -39,6 +39,14 @@ unless --auto-discovery is given. 'mani refresh' adds them later, as it does
 for every repository that is cloned by hand: set 'auto_discovery: false' in
 mani.yaml to keep them out.
 
+A repository whose name or directory is in use is not added, and is listed with
+what is in its way: nothing is renamed to make it fit. With --auto-discovery
+that is a repository of the source whose directory holds a clone of another
+repository, or a local repository with the name of another project.
+
+--exclude-repos and --exclude-tags leave repositories of the source out, and are
+written to the 'exclude:' block of the source, which 'mani refresh' follows.
+
 The provider's CLI must be installed and authenticated before use.
 The auto-detect form (github/, gitea/, …) probes the org endpoint first
 and falls back to the user endpoint; explicit -org/-user forms skip the
@@ -59,6 +67,9 @@ probe and go directly to the right endpoint.`,
   # Initialize from a Gitea org, including archived repos and forks
   mani init --source gitea/my-org --archived
 
+  # Initialize from a GitHub org, without its sandbox repos and forks
+  mani init --source github/my-org --exclude-repos 'sandbox-*' --exclude-tags fork
+
   # Initialize from a GitHub org with a smaller limit and no topic tags
   mani init --source github/my-org --limit 50 --no-topic-tags
 
@@ -72,7 +83,7 @@ probe and go directly to the right endpoint.`,
 		Run: func(cmd *cobra.Command, args []string) {
 			// The flags that say what is fetched from a source
 			if initFlags.Source == "" {
-				for _, flag := range []string{"source-path", "limit", "archived", "fork", "no-tags", "no-topic-tags"} {
+				for _, flag := range []string{"source-path", "limit", "archived", "fork", "no-tags", "no-topic-tags", "exclude-repos", "exclude-tags"} {
 					if cmd.Flags().Changed(flag) {
 						core.CheckIfError(fmt.Errorf("--%s requires --source", flag))
 					}
@@ -81,7 +92,7 @@ probe and go directly to the right endpoint.`,
 
 			initFlags.AutoDiscoverySet = cmd.Flags().Changed("auto-discovery")
 
-			foundProjects, err := dao.InitMani(args, initFlags)
+			foundProjects, notAdded, err := dao.InitMani(args, initFlags)
 			core.CheckIfError(err)
 
 			// Only print the discovered-from-disk list when we did a
@@ -90,6 +101,8 @@ probe and go directly to the right endpoint.`,
 			if initFlags.AutoDiscovery && initFlags.Source == "" {
 				exec.PrintProjectInit(foundProjects)
 			}
+
+			printNotAdded(notAdded, "")
 		},
 		DisableAutoGenTag: true,
 	}
@@ -104,6 +117,8 @@ probe and go directly to the right endpoint.`,
 	cmd.Flags().BoolVar(&initFlags.Fork, "fork", true, "include forked repositories")
 	cmd.Flags().BoolVar(&initFlags.NoTags, "no-tags", false, "omit synthesized tags from generated projects")
 	cmd.Flags().BoolVar(&initFlags.NoTopicTags, "no-topic-tags", false, "omit the tags that are made from the topics of a repository")
+	cmd.Flags().StringSliceVar(&initFlags.ExcludeRepos, "exclude-repos", nil, "repositories of the source to leave out, by name or glob pattern (comma-separated)")
+	cmd.Flags().StringSliceVar(&initFlags.ExcludeTags, "exclude-tags", nil, "leave out the repositories of the source with one of these tags, such as a topic, archived or fork (comma-separated)")
 
 	return &cmd
 }

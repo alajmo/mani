@@ -1,0 +1,21 @@
+sources:
+  - source: github-org/acme
+    limit: 1000
+    archived: true
+    fork: true
+    exclude:
+      repos: [alp*]
+      tags: [archived, deprecated]
+
+projects:
+  beta:
+    url: git@github.com:acme/beta.git
+    desc: Beta worker
+    tags:
+      - private
+      - go
+  
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

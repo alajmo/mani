@@ -21,6 +21,27 @@ func fixedFetch(projects []Project) fetchFunc {
 	}
 }
 
+// excludingFetch is fixedFetch for a source with an `exclude:` block: what the
+// source excludes is marked as the real listing does, by the tags of a repo.
+func excludingFetch(projects []Project) fetchFunc {
+	return func(_ context.Context, src sources.Source) (sourceRepos, error) {
+		listed := sourceRepos{Projects: projects}
+		for _, p := range projects {
+			listed.exclude(src, p, p.Tags)
+		}
+		return listed, nil
+	}
+}
+
+// notAdded returns the reason that a repo was not added, by its URL.
+func notAdded(res *RefreshResult) map[string]string {
+	out := map[string]string{}
+	for _, c := range res.NotAdded {
+		out[c.Project.URL] = c.Reason
+	}
+	return out
+}
+
 // projectsFetch turns a fake that returns projects into a fetchFunc, for a
 // source that lists every repo that exists.
 func projectsFetch(fetch func(context.Context, sources.Source) ([]Project, error)) fetchFunc {
@@ -334,11 +355,11 @@ projects:
 	}
 }
 
-func TestRefresh_RenamesCollidingAddedProject(t *testing.T) {
-	// A hand-added project `api` (no url, in another directory) collides
-	// with an upstream repo also named `api`. The upstream repo must not
-	// clobber the existing key — it is added under a disambiguated name so
-	// the config stays valid YAML with no duplicate keys.
+func TestRefresh_NameOfAProjectIsTaken(t *testing.T) {
+	// A hand-added project `api` (no url, in another directory) has the name
+	// of an upstream repo. The upstream repo must not clobber the existing
+	// key, and is not given another name either: it is not added, and is
+	// reported with what is in its way.
 	input := `sources:
   - source: github/my-org
 projects:
@@ -355,17 +376,23 @@ projects:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Added) != 1 || res.Added[0].Name != "api-2" {
-		t.Fatalf("expected added project renamed to api-2, got %+v", res.Added)
+	if len(res.Added) != 0 {
+		t.Fatalf("expected nothing to be added, got %+v", res.Added)
+	}
+	if len(res.NotAdded) != 1 {
+		t.Fatalf("not added = %+v, want the repo of the source", res.NotAdded)
+	}
+	c := res.NotAdded[0]
+	if c.Project.URL != "git@github.com:my-org/api.git" || c.Source != "github/my-org" {
+		t.Fatalf("conflict = %+v", c)
+	}
+	// Its directory (api) is free: it can be added under another name there
+	if c.Reason != "the name api is taken by a project without a url" || !c.KeepPath {
+		t.Fatalf("conflict = %+v", c)
 	}
 
-	out := readConfig(t, path)
-	if !strings.Contains(out, "api-2:") {
-		t.Fatalf("expected disambiguated api-2: key:\n%s", out)
-	}
-	var m map[string]any
-	if err := yaml.Unmarshal([]byte(out), &m); err != nil {
-		t.Fatalf("refreshed config is not valid YAML (duplicate keys?): %v\n%s", err, out)
+	if out := readConfig(t, path); out != input {
+		t.Fatalf("the config was changed:\n%s", out)
 	}
 }
 
@@ -552,10 +579,10 @@ func TestRefresh_DiscoveryDisabledSkipsLocalRepos(t *testing.T) {
 	}
 }
 
-func TestRefresh_DiscoveryRenamesNameCollision(t *testing.T) {
-	// A discovered repo whose basename collides with an existing project but
-	// has a different path/URL must be suffixed, not silently dropped or
-	// emitted as a duplicate YAML key.
+func TestRefresh_DiscoveredRepoWithTheNameOfAProject(t *testing.T) {
+	// A discovered repo whose basename is the name of an existing project,
+	// with a different path/URL, is not renamed, silently dropped or emitted
+	// as a duplicate YAML key: it is reported.
 	input := "projects:\n  app:\n    path: services/app\n    url: git@github.com:me/app.git\n"
 	path := writeConfig(t, input)
 
@@ -569,16 +596,18 @@ func TestRefresh_DiscoveryRenamesNameCollision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Added) != 1 || res.Added[0].Name != "app-2" {
-		t.Fatalf("added = %+v; expected app-2", res.Added)
+	if len(res.Added) != 0 || len(res.NotAdded) != 1 {
+		t.Fatalf("added = %+v, not added = %+v; expected the repo to be not added", res.Added, res.NotAdded)
 	}
-	out := readConfig(t, path)
-	if !strings.Contains(out, "app-2:") {
-		t.Fatalf("collision not disambiguated:\n%s", out)
+	c := res.NotAdded[0]
+	if c.Project.Path != "vendor/app" || c.Source != "" || !c.KeepPath {
+		t.Fatalf("conflict = %+v", c)
 	}
-	var probe yaml.Node
-	if err := yaml.Unmarshal([]byte(out), &probe); err != nil {
-		t.Fatalf("output is not valid YAML: %v\n%s", err, out)
+	if c.Reason != "the name app is taken by git@github.com:me/app.git" {
+		t.Fatalf("conflict = %+v", c)
+	}
+	if out := readConfig(t, path); out != input {
+		t.Fatalf("the config was changed:\n%s", out)
 	}
 }
 
@@ -688,7 +717,7 @@ func TestRefresh_DiscoverySkipsProjectsOfImportedConfigs(t *testing.T) {
 	for _, p := range res.Added {
 		got[p.Name] = p.Path
 	}
-	if want := map[string]string{"moved": "moved", "tool-2": "elsewhere/tool"}; !reflect.DeepEqual(got, want) {
+	if want := map[string]string{"moved": "moved"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("added = %v; expected %v", got, want)
 	}
 
@@ -697,8 +726,11 @@ func TestRefresh_DiscoverySkipsProjectsOfImportedConfigs(t *testing.T) {
 		t.Fatalf("projects of an imported config were added:\n%s", out)
 	}
 	// A project with the same name would be combined with the imported one
-	if !strings.Contains(out, "  tool-2:\n") || strings.Contains(out, "  tool:\n") {
-		t.Fatalf("the new repo should get a name that isn't taken by an imported project:\n%s", out)
+	if strings.Contains(out, "  tool:\n") {
+		t.Fatalf("the new repo has the name of an imported project, and should not be added:\n%s", out)
+	}
+	if want := map[string]string{"git@host:other/tool": "the name tool is taken by git@github.com:team/tool.git"}; !reflect.DeepEqual(notAdded(res), want) {
+		t.Fatalf("not added = %v; expected %v", notAdded(res), want)
 	}
 }
 
@@ -1236,8 +1268,9 @@ projects:
 }
 
 func TestRefresh_SameRepoNameInTwoSources(t *testing.T) {
-	// Two repos can't be cloned into one directory. The second repo with a
-	// name gets another name, and a directory of that name.
+	// A config has one project with a name. The first source in the config
+	// keeps it. The repos of the other sources are not renamed: they are not
+	// added, and are reported.
 	input := "sources:\n  - source: github/org-a\n  - source: github/org-b\n  - source: github/org-c\n    path: c\nprojects:\n"
 	path := writeConfig(t, input)
 
@@ -1248,7 +1281,7 @@ func TestRefresh_SameRepoNameInTwoSources(t *testing.T) {
 		}
 		return []Project{p}, nil
 	})
-	// A clone on disk that takes the name the second repo would get
+	// A clone on disk with that name
 	withDiscoverLocal(t, func(string) ([]Project, error) {
 		return []Project{{Name: "docs", Path: "vendor/docs", URL: "git@gitlab.com:x/docs.git"}}, nil
 	})
@@ -1258,18 +1291,46 @@ func TestRefresh_SameRepoNameInTwoSources(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := map[string]string{}
-	for _, p := range res.Added {
-		got[p.URL] = p.Name + " in " + p.Path
+	if len(res.Added) != 1 || res.Added[0].URL != "git@github.com:org-a/docs.git" || res.Added[0].Name != "docs" {
+		t.Fatalf("added = %+v; expected docs of the first source", res.Added)
 	}
+
+	taken := "the name docs is taken by git@github.com:org-a/docs.git"
 	want := map[string]string{
-		"git@github.com:org-a/docs.git": "docs in docs",
-		"git@github.com:org-b/docs.git": "docs-2 in docs-2",
-		"git@github.com:org-c/docs.git": "docs-3 in c/docs", // its own directory already
-		"git@gitlab.com:x/docs.git":     "docs-4 in vendor/docs",
+		"git@github.com:org-b/docs.git": taken,
+		"git@github.com:org-c/docs.git": taken,
+		"git@gitlab.com:x/docs.git":     taken,
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("added = %v\nwant    %v", got, want)
+	if got := notAdded(res); !reflect.DeepEqual(got, want) {
+		t.Fatalf("not added = %v\nwant        %v", got, want)
+	}
+
+	// The directory of org-b's repo is the one that org-a's is cloned into.
+	// The other two have a directory of their own, and can keep it.
+	for _, c := range res.NotAdded {
+		source, keepPath := "", true
+		switch c.Project.URL {
+		case "git@github.com:org-b/docs.git":
+			source, keepPath = "github/org-b", false
+		case "git@github.com:org-c/docs.git":
+			source = "github/org-c"
+		}
+		if c.Source != source || c.KeepPath != keepPath {
+			t.Fatalf("conflict = %+v; expected source %q, keep path %v", c, source, keepPath)
+		}
+	}
+
+	// The next refresh adds nothing, and reports them again
+	before := readConfig(t, path)
+	res, err = refreshMani(path, false, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Added) != 0 || len(res.NotAdded) != 3 {
+		t.Fatalf("second run: added = %+v, not added = %+v", res.Added, res.NotAdded)
+	}
+	if got := readConfig(t, path); got != before {
+		t.Fatalf("the second run changed the config:\n%s", got)
 	}
 }
 
@@ -1400,8 +1461,13 @@ projects:
 	for _, p := range res.Added {
 		got[p.Name] = p.Path
 	}
-	if want := map[string]string{"web": "acme/web", "mine-2": "copy/mine"}; !reflect.DeepEqual(got, want) {
+	if want := map[string]string{"web": "acme/web"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("added = %v; expected %v", got, want)
+	}
+
+	// The second clone is a project of its own, and its name is taken
+	if len(res.NotAdded) != 1 || res.NotAdded[0].Project.Path != "copy/mine" || !res.NotAdded[0].KeepPath {
+		t.Fatalf("not added = %+v; expected the second clone of mine", res.NotAdded)
 	}
 }
 
@@ -1658,92 +1724,47 @@ projects:
 	}
 }
 
-func TestRefresh_RenamedRepoGetsAFreeDirectory(t *testing.T) {
-	// The second repo named docs would be docs-2, in the directory docs-2. That
-	// directory is the one of a project there already is, and docs-3 the one
-	// of a clone that is discovered in this run: two projects can't share a
-	// directory, so it is docs-4.
-	input := `sources:
-  - source: github/org-a
-  - source: github/org-b
-projects:
-  handbook:
-    path: docs-2
-    url: git@gitlab.com:x/handbook.git
-`
-	path := writeConfig(t, input)
-
+func TestRefresh_SameRepoNameInTwoSourcesAndOneIsCloned(t *testing.T) {
+	// Two sources have a repo `api`, and ./api is a clone of one of them. That
+	// one is the project `api`, whichever source comes first: the clone is in
+	// its directory. The other one is not added.
 	fetch := projectsFetch(func(_ context.Context, src sources.Source) ([]Project, error) {
-		return []Project{{Name: "docs", Path: "docs", URL: "git@github.com:" + src.Name() + "/docs.git"}}, nil
-	})
-	withDiscoverLocal(t, func(string) ([]Project, error) {
-		return []Project{
-			{Name: "handbook", Path: "docs-2", URL: "git@gitlab.com:x/handbook.git"},
-			{Name: "notes", Path: "docs-3", URL: "git@gitlab.com:x/notes.git"},
-		}, nil
+		return []Project{{Name: "api", Path: "api", URL: "git@github.com:" + src.Name() + "/api.git"}}, nil
 	})
 
-	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	for _, cloned := range []string{"org-a", "org-b"} {
+		other := map[string]string{"org-a": "org-b", "org-b": "org-a"}[cloned]
+		clonedURL := "git@github.com:" + cloned + "/api.git"
+		otherURL := "git@github.com:" + other + "/api.git"
 
-	got := map[string]string{}
-	for _, p := range res.Added {
-		got[p.URL] = p.Name + " in " + p.Path
-	}
-	want := map[string]string{
-		"git@github.com:org-a/docs.git": "docs in docs",
-		"git@github.com:org-b/docs.git": "docs-4 in docs-4",
-		"git@gitlab.com:x/notes.git":    "notes in docs-3",
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("added = %v\nwant    %v", got, want)
-	}
+		path := writeConfig(t, "sources:\n  - source: github/org-a\n  - source: github/org-b\nprojects:\n")
+		withDiscoverLocal(t, func(string) ([]Project, error) {
+			return []Project{{Name: "api", Path: "api", URL: clonedURL}}, nil
+		})
 
-	// The names that were passed over are free: nothing is called docs-2
-	out := readConfig(t, path)
-	if strings.Contains(out, "  docs-2:") || strings.Contains(out, "  docs-3:") {
-		t.Fatalf("expected no project named docs-2 or docs-3:\n%s", out)
-	}
+		res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Added) != 1 || res.Added[0].Name != "api" || res.Added[0].Path != "api" || res.Added[0].URL != clonedURL {
+			t.Fatalf("clone of %s: added = %+v; expected api to be the repo that is cloned", cloned, res.Added)
+		}
+		if len(res.NotAdded) != 1 || res.NotAdded[0].Project.URL != otherURL || res.NotAdded[0].Source != "github/"+other {
+			t.Fatalf("clone of %s: not added = %+v; expected the repo of %s", cloned, res.NotAdded, other)
+		}
 
-	// With a prune that removes the project in docs-2, its directory is free
-	input = `sources:
-  - source: github/org-a
-    archived: true
-    fork: true
-  - source: github/org-b
-    archived: true
-    fork: true
-projects:
-  old:
-    path: docs-2
-    url: git@github.com:org-a/old.git
-`
-	path = writeConfig(t, input)
-	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
-	res, err = refreshMani(path, true, false, fetch, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got = map[string]string{}
-	for _, p := range res.Added {
-		got[p.URL] = p.Name + " in " + p.Path
-	}
-	want = map[string]string{
-		"git@github.com:org-a/docs.git": "docs in docs",
-		"git@github.com:org-b/docs.git": "docs-2 in docs-2",
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("after a prune: added = %v\nwant    %v", got, want)
+		out := readConfig(t, path)
+		if strings.Contains(out, "api-2") || strings.Count(out, "\n  api:\n") != 1 {
+			t.Fatalf("clone of %s: expected one project api, and none renamed:\n%s", cloned, out)
+		}
 	}
 }
 
 func TestRefresh_SourceRepoWhoseDirectoryHoldsAnotherRepo(t *testing.T) {
 	// The directory that a repo of the source is to be cloned into holds a
-	// clone of something else. That clone is not the repo of the source: the
-	// repo gets a directory of its own, and the clone is a project as any
-	// other clone on disk.
+	// clone of something else. That clone is not the repo of the source, which
+	// would never be cloned: the repo is not added. The clone is a project as
+	// any other clone on disk.
 	input := "sources:\n  - source: github/acme\nprojects:\n"
 	fetch := fixedFetch([]Project{
 		{Name: "alpha", Path: "alpha", URL: "git@github.com:acme/alpha.git"},
@@ -1770,15 +1791,17 @@ func TestRefresh_SourceRepoWhoseDirectoryHoldsAnotherRepo(t *testing.T) {
 		return got
 	}
 	want := map[string]string{
-		"alpha-2": "git@github.com:acme/alpha.git in alpha-2",
-		"alpha":   "git@github.com:me/alpha.git in alpha",
-		"beta-2":  "git@github.com:acme/beta.git in beta-2",
-		"beta":    " in beta",
-		"gamma":   "git@github.com:acme/gamma.git in gamma",
-		"delta":   "git@github.com:acme/delta.git in delta",
-		// The clone in omega is delta, which is a project already. It is
-		// not added again, and omega is not cloned into its directory.
-		"omega-2": "git@github.com:acme/omega.git in omega-2",
+		"alpha": "git@github.com:me/alpha.git in alpha",
+		"beta":  " in beta",
+		"gamma": "git@github.com:acme/gamma.git in gamma",
+		"delta": "git@github.com:acme/delta.git in delta",
+	}
+	// The clone in omega is delta, which is a project already. It is not added
+	// again, and omega is not cloned into its directory.
+	wantNotAdded := map[string]string{
+		"git@github.com:acme/alpha.git": "the directory alpha holds a clone of git@github.com:me/alpha.git",
+		"git@github.com:acme/beta.git":  "the directory beta holds a repository without a remote",
+		"git@github.com:acme/omega.git": "the directory omega holds a clone of git@github.com:acme/delta.git",
 	}
 
 	// A dry run reports what the run does
@@ -1790,6 +1813,9 @@ func TestRefresh_SourceRepoWhoseDirectoryHoldsAnotherRepo(t *testing.T) {
 	if got := added(res); !reflect.DeepEqual(got, want) {
 		t.Fatalf("dry run: added = %v\nwant           %v", got, want)
 	}
+	if got := notAdded(res); !reflect.DeepEqual(got, wantNotAdded) {
+		t.Fatalf("dry run: not added = %v\nwant               %v", got, wantNotAdded)
+	}
 
 	res, err = refreshMani(path, false, false, fetch, nil, nil, nil)
 	if err != nil {
@@ -1798,8 +1824,20 @@ func TestRefresh_SourceRepoWhoseDirectoryHoldsAnotherRepo(t *testing.T) {
 	if got := added(res); !reflect.DeepEqual(got, want) {
 		t.Fatalf("added = %v\nwant    %v", got, want)
 	}
+	if got := notAdded(res); !reflect.DeepEqual(got, wantNotAdded) {
+		t.Fatalf("not added = %v\nwant        %v", got, wantNotAdded)
+	}
+	if out := readConfig(t, path); strings.Contains(out, "-2:") {
+		t.Fatalf("a repo was renamed:\n%s", out)
+	}
 
-	// The next refresh has nothing to do, with or without prune
+	// The next refresh has nothing to do, with or without prune. The clones
+	// are projects now: alpha has the name of the repo of the source, and a
+	// project without a URL in the directory of a repo is that repo.
+	wantNotAdded = map[string]string{
+		"git@github.com:acme/alpha.git": "the name alpha is taken by git@github.com:me/alpha.git",
+		"git@github.com:acme/omega.git": "the directory omega holds a clone of git@github.com:acme/delta.git",
+	}
 	before := readConfig(t, path)
 	for _, prune := range []bool{false, true} {
 		res, err = refreshMani(path, prune, false, fetch, nil, nil, func([]Project) bool {
@@ -1811,6 +1849,9 @@ func TestRefresh_SourceRepoWhoseDirectoryHoldsAnotherRepo(t *testing.T) {
 		}
 		if len(res.Added) != 0 || len(res.Removed) != 0 || len(res.Stale) != 0 || len(res.Unconfirmed) != 0 {
 			t.Fatalf("second run (prune %v): %+v; expected nothing to do", prune, res)
+		}
+		if got := notAdded(res); !reflect.DeepEqual(got, wantNotAdded) {
+			t.Fatalf("second run (prune %v): not added = %v\nwant %v", prune, got, wantNotAdded)
 		}
 	}
 	if got := readConfig(t, path); got != before {
@@ -1837,5 +1878,199 @@ func TestSameRepository(t *testing.T) {
 		if got := sameRepository(c.a, c.b); got != c.want {
 			t.Errorf("sameRepository(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
 		}
+	}
+}
+
+func TestRefresh_Exclude(t *testing.T) {
+	// What a source excludes is never added: by name, by glob pattern, or by a
+	// tag of the repo. A project that is there already is kept.
+	input := `sources:
+  - source: github/acme
+    archived: true
+    fork: true
+    exclude:
+      repos: [Sandbox, "legacy-*"]
+      tags: [archived, fork, deprecated]
+projects:
+  legacy-app:
+    url: git@github.com:acme/legacy-app.git
+`
+	path := writeConfig(t, input)
+
+	repo := func(name string, tags ...string) Project {
+		return Project{Name: name, Path: name, URL: "git@github.com:acme/" + name + ".git", Tags: tags}
+	}
+	fetch := excludingFetch([]Project{
+		repo("api", "public"),
+		repo("sandbox", "public"),           // by name, whatever its case
+		repo("legacy-app", "public"),        // a project already
+		repo("legacy-web", "public"),        // by pattern
+		repo("old", "archived", "public"),   // by tag
+		repo("theirs", "fork", "public"),    // by tag
+		repo("v1", "public", "deprecated"),  // by a topic
+		repo("sandbox-tools", "deprecates"), // neither
+	})
+	// Clones of repos that are excluded: one that is listed, and one that the
+	// listing leaves out. And a repo of someone else with an excluded name.
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "old", Path: "old", URL: "git@github.com:acme/old.git"},
+			{Name: "legacy-cli", Path: "legacy-cli", URL: "https://github.com/acme/legacy-cli"},
+			{Name: "sandbox", Path: "mine/sandbox", URL: "git@github.com:me/sandbox.git"},
+		}, nil
+	})
+
+	for _, prune := range []bool{false, true} {
+		res, err := refreshMani(path, prune, true, fetch, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got := map[string]string{}
+		for _, p := range res.Added {
+			got[p.Name] = p.Path
+		}
+		want := map[string]string{"api": "api", "sandbox-tools": "sandbox-tools", "sandbox": "mine/sandbox"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("prune %v: added = %v\nwant    %v", prune, got, want)
+		}
+
+		// The project that is excluded exists upstream: it is not stale
+		if len(res.Removed) != 0 || len(res.Stale) != 0 || len(res.Unconfirmed) != 0 || len(res.NotAdded) != 0 {
+			t.Fatalf("prune %v: %+v; expected only additions", prune, res)
+		}
+	}
+}
+
+func TestRefresh_ExcludeEndsAConflict(t *testing.T) {
+	// A repo that is not added because its name is in use is reported on every
+	// refresh, until it is excluded.
+	projects := "projects:\n  api:\n    url: git@gitlab.com:me/api.git\n"
+	fetch := excludingFetch([]Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}})
+
+	path := writeConfig(t, "sources:\n  - source: github/acme\n"+projects)
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.NotAdded) != 1 || len(res.Added) != 0 {
+		t.Fatalf("added = %+v, not added = %+v; expected a conflict", res.Added, res.NotAdded)
+	}
+
+	path = writeConfig(t, "sources:\n  - source: github/acme\n    exclude:\n      repos: [api]\n"+projects)
+	res, err = refreshMani(path, false, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.NotAdded) != 0 || len(res.Added) != 0 {
+		t.Fatalf("added = %+v, not added = %+v; expected nothing", res.Added, res.NotAdded)
+	}
+}
+
+func TestRefresh_ExcludeThatCantBeUsed(t *testing.T) {
+	for body, want := range map[string]string{
+		"exclude:\n      repos: [\"[a\"]":     `exclude.repos has "[a", which is not a valid pattern`,
+		"exclude:\n      repos: [\"\"]":       "an entry of exclude.repos is empty",
+		"exclude:\n      tags: [\" \"]":       "an entry of exclude.tags is empty",
+		"exclude: [api]":                      "line 3: exclude is not a mapping: it takes `repos` and `tags`, each a list",
+		"exclude: api":                        "line 3: exclude is not a mapping",
+		"exclude:\n      repos: api":          "line 4: exclude.repos is not a list of strings",
+		"exclude:\n      tags:\n        a: b": "line 5: exclude.tags is not a list of strings",
+		"exclude:\n      tag: [fork]":         "line 4: exclude has no `tag`: it takes `repos` and `tags`, each a list",
+	} {
+		path := writeConfig(t, "sources:\n  - source: github/acme\n    "+body+"\nprojects:\n")
+		before := readConfig(t, path)
+
+		_, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil, nil)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%q: err = %v; expected %q", body, err, want)
+		}
+		if readConfig(t, path) != before {
+			t.Fatalf("%q: the config was changed", body)
+		}
+	}
+}
+
+func TestRefresh_PruneRemovesEveryProjectOfARepoThatIsGone(t *testing.T) {
+	// Two projects with the URL of one repo, in two forms. When the repo is
+	// gone, both are.
+	input := `sources:
+  - source: github/acme
+    archived: true
+    fork: true
+projects:
+  api:
+    url: git@github.com:acme/api.git
+  old-a:
+    url: git@github.com:acme/old.git
+  old-b:
+    path: copy/old
+    url: https://github.com/acme/old
+`
+	fetch := fixedFetch([]Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}})
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+
+	names := func(projects []Project) []string {
+		var out []string
+		for _, p := range projects {
+			out = append(out, p.Name)
+		}
+		return out
+	}
+
+	path := writeConfig(t, input)
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Stale); !reflect.DeepEqual(got, []string{"old-a", "old-b"}) {
+		t.Fatalf("stale = %v; expected both projects of the repo", got)
+	}
+
+	var asked []string
+	res, err = refreshMani(path, true, false, fetch, nil, nil, func(gone []Project) bool {
+		asked = names(gone)
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(asked, []string{"old-a", "old-b"}) || !reflect.DeepEqual(names(res.Removed), asked) {
+		t.Fatalf("asked about %v, removed %v; expected both projects of the repo", asked, names(res.Removed))
+	}
+	if out := readConfig(t, path); strings.Contains(out, "old") || !strings.Contains(out, "  api:\n") {
+		t.Fatalf("expected both projects to be removed, and nothing else:\n%s", out)
+	}
+}
+
+func TestRefresh_CompleteListingThatIsPartial(t *testing.T) {
+	// The listing leaves out archived repos, so a project that is missing from
+	// it is looked up in the complete listing. When that one can't show every
+	// repo (the first one could), the project is not known to be gone.
+	input := "sources:\n  - source: github/me\nprojects:\n  api:\n    url: git@github.com:me/api.git\n  secret:\n    url: git@github.com:me/secret.git\n"
+	path := writeConfig(t, input)
+
+	listed := []Project{{Name: "api", Path: "api", URL: "git@github.com:me/api.git"}}
+	fetch := func(_ context.Context, src sources.Source) (sourceRepos, error) {
+		// The complete listing is the one that includes archived repos
+		return sourceRepos{Projects: listed, Partial: src.Archived}, nil
+	}
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+
+	res, err := refreshMani(path, true, false, fetch, nil, nil, func([]Project) bool {
+		t.Fatal("nothing is known to be gone")
+		return false
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Removed) != 0 || len(res.Stale) != 0 {
+		t.Fatalf("removed = %+v, stale = %+v; expected neither", res.Removed, res.Stale)
+	}
+	if len(res.Unconfirmed) != 1 || res.Unconfirmed[0].Name != "secret" {
+		t.Fatalf("unconfirmed = %+v; expected secret", res.Unconfirmed)
+	}
+	if readConfig(t, path) != input {
+		t.Fatal("the config was changed")
 	}
 }

@@ -149,3 +149,63 @@ func TestSource_MapOptions(t *testing.T) {
 		t.Fatalf("gitea map opts mismatch: %+v", gt)
 	}
 }
+
+func TestSource_Excludes(t *testing.T) {
+	s := Source{Source: "github/x", Exclude: Exclude{
+		Repos: []string{"Sandbox", "legacy-*", "v[0-9]"},
+		Tags:  []string{"archived", "deprecated"},
+	}}
+
+	for _, tt := range []struct {
+		repo string
+		tags []string
+		want bool
+	}{
+		{"sandbox", nil, true},
+		{"SANDBOX", nil, true}, // names are compared without regard to case
+		{"sandbox-2", nil, false},
+		{"legacy-", nil, true},
+		{"legacy-api", nil, true},
+		{"my-legacy-api", nil, false}, // a pattern matches the whole name
+		{"v1", nil, true},
+		{"v10", nil, false},
+		{"api", nil, false},
+		{"api", []string{"public", "archived"}, true},
+		{"api", []string{"deprecated"}, true},
+		{"api", []string{"Archived", "deprecated-soon"}, false}, // a tag is matched as it is
+		{"archived", []string{"public"}, false},                 // a tag is not a name
+	} {
+		if got := s.Excludes(tt.repo, tt.tags); got != tt.want {
+			t.Errorf("Excludes(%q, %v) = %v, want %v", tt.repo, tt.tags, got, tt.want)
+		}
+	}
+
+	if (Source{Source: "github/x"}).Excludes("api", []string{"archived"}) {
+		t.Error("a source without exclude should exclude nothing")
+	}
+	if !s.ExcludesRepo("legacy-api") || s.ExcludesRepo("archived") {
+		t.Error("ExcludesRepo should only match by name")
+	}
+}
+
+func TestSource_Validate(t *testing.T) {
+	for _, s := range []Source{
+		{Source: "github/x"},
+		{Source: "github/x", Exclude: Exclude{Repos: []string{"a", "b-*", "[a-c]?"}, Tags: []string{"fork"}}},
+	} {
+		if err := s.Validate(); err != nil {
+			t.Errorf("Validate(%+v) = %v, want no error", s.Exclude, err)
+		}
+	}
+
+	for _, e := range []Exclude{
+		{Repos: []string{""}},
+		{Repos: []string{"a", " "}},
+		{Repos: []string{"[a"}},
+		{Tags: []string{""}},
+	} {
+		if err := (Source{Source: "github/x", Exclude: e}).Validate(); err == nil {
+			t.Errorf("Validate(%+v) = nil, want an error", e)
+		}
+	}
+}

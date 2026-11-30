@@ -120,6 +120,15 @@ func (c *ProjectAlreadyExists) Error() string {
 	return fmt.Sprintf("project `%s` already exists", c.Name)
 }
 
+type ProjectPathInUse struct {
+	Path    string
+	Project string
+}
+
+func (c *ProjectPathInUse) Error() string {
+	return fmt.Sprintf("the path `%s` is the directory of project `%s`: pass another --path", c.Path, c.Project)
+}
+
 type TaskNotFound struct {
 	Name []string
 }

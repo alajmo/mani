@@ -120,9 +120,9 @@ func TestRefresh(t *testing.T) {
 		{
 			// The source has a repo beta, which belongs in the directory
 			// beta. That directory holds a clone of another repo: it is a
-			// project of its own, and the repo of the source gets a directory
-			// that is free.
-			TestName:   "A repo of a source whose directory holds a clone of another repo gets its own directory",
+			// project of its own, and the repo of the source is not added,
+			// under no other name either. It is reported.
+			TestName:   "A repo of a source whose directory holds a clone of another repo is not added",
 			InputFiles: []string{"mani-refresh-add/mani.yaml"},
 			TestCmd: `
 			(mkdir -p beta && cd beta && git init -b main && git remote add origin https://github.com/me/beta && touch empty);
@@ -136,6 +136,22 @@ func TestRefresh(t *testing.T) {
 			InputFiles: []string{"mani-refresh-add/mani.yaml"},
 			TestCmd:    "mani refresh --force --color=false",
 			WantErr:    true,
+		},
+
+		{
+			// alpha is excluded by a pattern and is a project already, gamma
+			// is excluded by a tag that the source doesn't write
+			TestName:   "A source leaves out the repos that it excludes by name and by tag",
+			InputFiles: []string{"mani-refresh-exclude/mani.yaml"},
+			TestCmd:    "mani refresh --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "The first source keeps a name that two sources have, the other repo is not added",
+			InputFiles: []string{"mani-refresh-two-sources/mani.yaml"},
+			TestCmd:    "mani refresh --color=false",
+			WantErr:    false,
 		},
 	}
 
