@@ -21,7 +21,11 @@ import (
 // configPath is empty it is resolved via the standard config-file search in
 // the current directory. It errors if a project with the same key already
 // exists, and never writes a file that yaml.v3 cannot parse.
-func AddProject(configPath string, p Project) error {
+//
+// configured holds the projects of the loaded config, with absolute paths: a
+// project can't have the directory of one of them, also not of one that is in
+// an imported config. When nil, only the projects in configPath are known.
+func AddProject(configPath string, p Project, configured []Project) error {
 	if strings.TrimSpace(p.Name) == "" {
 		return errors.New("a project name is required")
 	}
@@ -47,13 +51,18 @@ func AddProject(configPath string, p Project) error {
 		return fmt.Errorf("%s: %w", configPath, err)
 	}
 
+	if projects != nil && projects.Entry(p.Name) != nil {
+		return &core.ProjectAlreadyExists{Name: p.Name}
+	}
+	if owner, ok := projectAtPath(configPath, raw, p, configured); ok {
+		inUse := &core.ProjectPathInUse{Path: displayPath(p), Project: owner.Name}
+		if owner.context != "" && filepath.Clean(owner.context) != filepath.Clean(configPath) {
+			inUse.Config = owner.context
+		}
+		return inUse
+	}
+
 	if projects != nil {
-		if projects.Entry(p.Name) != nil {
-			return &core.ProjectAlreadyExists{Name: p.Name}
-		}
-		if owner, ok := projectAtPath(configPath, raw, p); ok {
-			return &core.ProjectPathInUse{Path: displayPath(p), Project: owner}
-		}
 		projects.InsertEntrySpaced(yamlQuote(p.Name), renderProjectLines(p))
 	} else {
 		// No `projects:` block at all — create one at the root.
@@ -63,30 +72,25 @@ func AddProject(configPath string, p Project) error {
 	return writeValidatedConfig(configPath, raw, ydoc.Bytes(), []string{p.Name}, nil)
 }
 
-// projectAtPath returns the name of the project in the config whose directory
-// is the one that p would get. Two projects can't share a directory: they
-// would be one clone.
-func projectAtPath(configPath string, raw []byte, p Project) (string, bool) {
+// projectAtPath returns the project whose directory is the one that p would
+// get: a project of the config, or of a config that it imports. Two projects
+// can't share a directory: they would be one clone.
+//
+// configured holds the projects of the loaded config, with absolute paths,
+// those of the configs that it imports among them.
+func projectAtPath(configPath string, raw []byte, p Project, configured []Project) (Project, bool) {
 	// What can't be read here is reported when the edit is verified
 	var root yaml.Node
 	if err := yaml.Unmarshal(raw, &root); err != nil {
-		return "", false
+		return Project{}, false
 	}
 	doc := documentNode(&root)
 	if doc == nil || doc.Kind != yaml.MappingNode {
-		return "", false
-	}
-	projectsNode := findChild(doc, "projects")
-	if projectsNode == nil {
-		return "", false
-	}
-	existing, err := projectsFromNode(projectsNode)
-	if err != nil {
-		return "", false
+		return Project{}, false
 	}
 	projectDir, err := projectDirOf(doc, filepath.Dir(configPath))
 	if err != nil {
-		return "", false
+		return Project{}, false
 	}
 
 	dirOf := func(p Project) string {
@@ -97,12 +101,26 @@ func projectAtPath(configPath string, raw []byte, p Project) (string, bool) {
 		return filepath.Clean(abs)
 	}
 	dir := dirOf(p)
-	for _, e := range existing {
-		if dir != "" && dirOf(e) == dir {
-			return e.Name, true
+	if dir == "" {
+		return Project{}, false
+	}
+
+	// The projects in the file, which may be newer than the loaded config
+	if projectsNode := findChild(doc, "projects"); projectsNode != nil {
+		if existing, err := projectsFromNode(projectsNode); err == nil {
+			for _, e := range existing {
+				if dirOf(e) == dir {
+					return e, true
+				}
+			}
 		}
 	}
-	return "", false
+	for _, c := range configured {
+		if c.Path != "" && filepath.Clean(c.Path) == dir {
+			return c, true
+		}
+	}
+	return Project{}, false
 }
 
 // validateTag checks that a tag can be written to the list of tags of a

@@ -118,8 +118,8 @@ func TestRoundTrip_CRLF(t *testing.T) {
 
 func TestParse_RejectsMultiDoc(t *testing.T) {
 	_, err := Parse([]byte("projects:\n  a: x\n---\nfoo: bar\n"))
-	if err == nil || !strings.Contains(err.Error(), "multi-document") {
-		t.Fatalf("expected multi-document error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "the document marker `---` is not supported (line 3)") {
+		t.Fatalf("expected a document marker error, got %v", err)
 	}
 }
 
@@ -230,34 +230,28 @@ func TestParse_IndentlessSequenceKeepsSiblings(t *testing.T) {
 }
 
 func TestParse_DocumentMarkers(t *testing.T) {
-	// A single document may start with `---` and end with `...`
-	for _, src := range []string{
-		"---\nprojects:\n  a:\n    url: x\n",
-		"# comment\n---\nprojects:\n  a:\n    url: x\n",
-		"--- # config\nprojects:\n  a:\n    url: x\n",
-		"---\nprojects:\n  a:\n    url: x\n...\n",
+	// A mani config is one document, without markers: none is supported, also
+	// not one that only starts or ends the document
+	for src, want := range map[string]string{
+		"---\nprojects:\n  a:\n    url: x\n":                 "the document marker `---` is not supported (line 1)",
+		"# comment\n---\nprojects:\n  a:\n    url: x\n":      "the document marker `---` is not supported (line 2)",
+		"--- # config\nprojects:\n  a:\n    url: x\n":        "the document marker `---` is not supported (line 1)",
+		"projects:\n  a:\n    url: x\n...\n":                 "the document marker `...` is not supported (line 4)",
+		"projects:\n  a: x\n---\nfoo: bar\n":                 "the document marker `---` is not supported (line 3)",
+		"projects:\n  a: x\n...\nfoo: bar\n":                 "the document marker `...` is not supported (line 3)",
+		"--- foo: bar\n":                                     "the document marker `---` is not supported (line 1)",
+		"---\n# only a comment\n":                            "the document marker `---` is not supported (line 1)",
+		"projects:\n  a:\n    desc: |\n      ---\n      x\n": "",
 	} {
-		doc, err := Parse([]byte(src))
-		if err != nil {
-			t.Fatalf("%q: unexpected error: %v", src, err)
+		_, err := Parse([]byte(src))
+		if want == "" {
+			if err != nil {
+				t.Fatalf("%q: unexpected error: %v", src, err)
+			}
+			continue
 		}
-		if got := string(doc.Bytes()); got != src {
-			t.Fatalf("round-trip mismatch\n--- want ---\n%q\n--- got ---\n%q", src, got)
-		}
-		if doc.Root().Entry("projects") == nil {
-			t.Fatalf("%q: projects not found", src)
-		}
-	}
-
-	// More than one document, or content on the marker line, is not supported
-	for _, src := range []string{
-		"projects:\n  a: x\n---\nfoo: bar\n",
-		"---\nprojects:\n  a: x\n---\nfoo: bar\n",
-		"---\nprojects:\n  a: x\n...\nfoo: bar\n",
-		"--- foo: bar\n",
-	} {
-		if _, err := Parse([]byte(src)); err == nil || !strings.Contains(err.Error(), "multi-document") {
-			t.Fatalf("%q: expected multi-document error, got %v", src, err)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%q: err = %v; want %q", src, err, want)
 		}
 	}
 }
@@ -302,7 +296,11 @@ func TestRoundTrip_RepositoryConfigs(t *testing.T) {
 		}
 		doc, err := Parse(src)
 		if err != nil {
-			t.Errorf("%s: %v", file, err)
+			// A config with a document marker is refused, also by mani when
+			// it is loaded: the test of the refusal leaves one
+			if !strings.Contains(err.Error(), "the document marker") {
+				t.Errorf("%s: %v", file, err)
+			}
 			continue
 		}
 		if !bytes.Equal(doc.Bytes(), src) {

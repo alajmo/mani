@@ -11,6 +11,10 @@
 - Added `mani project add` and `mani project rm` to edit the projects of a config
 - Added `json`, `jsonl` and `yaml` output formats for `mani run` and `mani exec`, and `json` and `yaml` for `mani list` [#99](https://github.com/alajmo/mani/issues/99)
 
+### Breaking
+
+- A config with a YAML document marker (`---` or `...`) is an error: a mani config is one YAML document. Remove the marker line.
+
 ### Fixes
 
 - Keep the `env` of a task when it's referenced by another task with `task:`, or run together with other tasks [#98](https://github.com/alajmo/mani/issues/98)

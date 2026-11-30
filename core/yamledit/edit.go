@@ -117,7 +117,7 @@ func (m *Mapping) RemoveEntry(key string) bool {
 }
 
 // hasContent reports whether the trivia above an entry holds anything but
-// blank lines: a comment, or a document marker.
+// blank lines: a comment.
 func hasContent(head []byte) bool {
 	return strings.TrimSpace(string(head)) != ""
 }

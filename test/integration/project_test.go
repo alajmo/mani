@@ -110,6 +110,18 @@ second line" --color=false
 			TestCmd:    "mani project add git@github.com:org/new-repo.git --path ./alpha --color=false",
 			WantErr:    true,
 		},
+
+		{
+			// A mani config is one YAML document, without document markers.
+			// Nothing is written.
+			TestName:   "Error when the config has a YAML document marker",
+			InputFiles: []string{},
+			TestCmd: `
+			printf -- '---\n# workspace\n' > mani.yaml;
+			mani project add git@github.com:org/new-repo.git --color=false
+			`,
+			WantErr: true,
+		},
 	}
 
 	for i, tt := range cases {

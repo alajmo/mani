@@ -348,8 +348,7 @@ func TestInsertEntry_QuotedKey(t *testing.T) {
 // out, not a heading for the entries that follow, and not the comment that is
 // about the entry itself.
 func TestRemoveEntry_NeverRemovesCommentsAbove(t *testing.T) {
-	src := `---
-projects:
+	src := `projects:
   alpha:
     url: a
 
@@ -398,10 +397,10 @@ tasks:
 		t.Fatalf("--- want ---\n%s\n--- got ---\n%s", want, got)
 	}
 
-	// A root entry: the document marker and the comment above it stay
-	root := mustParse(t, "---\n# the projects\nprojects:\n  a: x\ntasks:\n  t: echo\n")
+	// A root entry: the comment above it stays
+	root := mustParse(t, "# the projects\nprojects:\n  a: x\ntasks:\n  t: echo\n")
 	root.Root().RemoveEntry("projects")
-	if got, want := string(root.Bytes()), "---\n# the projects\ntasks:\n  t: echo\n"; got != want {
+	if got, want := string(root.Bytes()), "# the projects\ntasks:\n  t: echo\n"; got != want {
 		t.Fatalf("got %q; want %q", got, want)
 	}
 }

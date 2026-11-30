@@ -8,8 +8,8 @@ import (
 )
 
 // Parse reads src into a Document. The top level is expected to be a block
-// mapping (every mani.yaml is). Multi-document streams are rejected with a
-// clear error rather than silently mangled.
+// mapping (every mani.yaml is). Document markers (`---`, `...`) are rejected
+// with a clear error: a mani config is one document, written without them.
 //
 // A Document that doesn't reproduce src byte for byte is rejected as well, so
 // that a layout the parser doesn't understand results in an error and never in
@@ -19,7 +19,7 @@ func Parse(src []byte) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := markDocumentMarkers(sc); err != nil {
+	if err := rejectDocumentMarkers(sc); err != nil {
 		return nil, err
 	}
 
@@ -31,42 +31,19 @@ func Parse(src []byte) (*Document, error) {
 	return doc, nil
 }
 
-// markDocumentMarkers turns the markers of a single document into trivia: a
-// `---` before the first content line, and a `...` after the last. They are
-// kept verbatim, as any other line the parser doesn't look into. Any other
-// marker means more than one document, which is not supported.
-func markDocumentMarkers(sc *scanned) error {
-	multiDoc := func(i int) error {
-		return fmt.Errorf("yamledit: multi-document streams are not supported (line %d)", i+1)
-	}
-
-	seenContent, seenStart, seenEnd := false, false, false
+// rejectDocumentMarkers returns an error for a document marker (`---`, `...`).
+// Content after a marker is a second document, and an edit of a document that
+// has only a marker and comments would put the new content before it.
+func rejectDocumentMarkers(sc *scanned) error {
 	for i := range sc.lines {
 		l := &sc.lines[i]
-		if l.kind == kindOpaque || l.kind == kindTrivia {
+		if l.kind == kindOpaque || l.kind == kindTrivia || l.indent != 0 {
 			continue
 		}
 
-		marker, rest, _ := strings.Cut(strings.TrimRight(l.text, " "), " ")
-		bare := rest == "" || strings.HasPrefix(strings.TrimLeft(rest, " "), "#")
-		switch {
-		case seenEnd:
-			// Nothing but trivia may follow the end of the document
-			return multiDoc(i)
-		case marker == "---" && l.indent == 0:
-			if seenContent || seenStart || !bare {
-				return multiDoc(i)
-			}
-			seenStart = true
-			l.kind = kindTrivia
-		case marker == "..." && l.indent == 0:
-			if !bare {
-				return multiDoc(i)
-			}
-			seenEnd = true
-			l.kind = kindTrivia
-		default:
-			seenContent = true
+		fields := strings.Fields(l.text)
+		if len(fields) > 0 && (fields[0] == "---" || fields[0] == "...") {
+			return fmt.Errorf("yamledit: the document marker `%s` is not supported (line %d)", fields[0], i+1)
 		}
 	}
 
@@ -206,7 +183,7 @@ func onlyTrivia(sc *scanned, lo, hi int) bool {
 }
 
 // isComment reports whether a line is a comment line, as opposed to a blank
-// line or a document marker.
+// line.
 func isComment(l srcLine) bool {
 	return l.kind == kindTrivia && strings.HasPrefix(strings.TrimLeft(l.text, " "), "#")
 }

@@ -553,6 +553,8 @@ each provider's CLI.
 
 When running a command, `mani` will check the current directory and all parent directories for the following files: `mani.yaml`, `mani.yml`, `.mani.yaml`, `.mani.yml` .
 
+A config is one YAML document, written without document markers: a line with `---` or `...` is an error, in the config and in the configs that it imports.
+
 Additionally, it will import (if found) a config file from:
 
 - Linux: `$XDG_CONFIG_HOME/mani/config.yaml` or `$HOME/.config/mani/config.yaml` if `$XDG_CONFIG_HOME` is not set.

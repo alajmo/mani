@@ -1991,6 +1991,9 @@ func TestRefresh_ExcludeThatCantBeUsed(t *testing.T) {
 		"exclude:\n      tags: [deprecated]":    "line 4: exclude has no `tags`: it takes `archived` and `forks`",
 		"exclude:\n      archived: [a]":         "line 4: exclude.archived is not true or false",
 		"exclude:\n      forks: maybe":          "line 4: exclude.forks is not true or false",
+		"exclude:\n      archived:":             "line 4: exclude.archived has no value: it takes true or false",
+		"exclude:\n      archived: ~":           "line 4: exclude.archived has no value",
+		"exclude:\n      forks: null":           "line 4: exclude.forks has no value",
 		"exclude:\n      fork: true":            "line 4: exclude has no `fork`",
 
 		// What a source doesn't have, also what goes under exclude
@@ -2014,6 +2017,31 @@ func TestRefresh_ExcludeThatCantBeUsed(t *testing.T) {
 		if readConfig(t, path) != before {
 			t.Fatalf("%q: the config was changed", body)
 		}
+	}
+}
+
+func TestRefresh_PruneLeavesTheCloneOfAProjectInItsDirectory(t *testing.T) {
+	// old-api is gone upstream and pruned, and its clone stays in api/. The
+	// repo api of the source is not added into it: it would never be cloned.
+	input := "sources:\n  - source: github/me\n    exclude:\n      archived: false\nprojects:\n  old-api:\n    path: api\n    url: git@github.com:me/old-api.git\n"
+	path := writeConfig(t, input)
+	fetch := fixedFetch([]Project{{Name: "api", Path: "api", URL: "git@github.com:me/api.git"}})
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{{Name: "api", Path: "api", URL: "git@github.com:me/old-api.git"}}, nil
+	})
+
+	res, err := refreshMani(path, true, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Removed) != 1 || res.Removed[0].Name != "old-api" || len(res.Added) != 0 {
+		t.Fatalf("removed = %+v, added = %+v; expected old-api to be removed, and nothing added", res.Removed, res.Added)
+	}
+	if got := notAdded(res)["git@github.com:me/api.git"]; got != "the directory api holds a clone of git@github.com:me/old-api.git" {
+		t.Fatalf("not added = %+v; expected api, for the clone in its directory", res.NotAdded)
+	}
+	if out := readConfig(t, path); strings.Contains(out, "api:") {
+		t.Fatalf("expected no project in api/:\n%s", out)
 	}
 }
 

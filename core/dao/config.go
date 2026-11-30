@@ -139,6 +139,26 @@ func getUserConfigFile(userConfigPath string) *string {
 	return nil
 }
 
+// checkDocumentMarkers returns an error for a YAML document marker (`---` or
+// `...`) in a config. A mani config is one YAML document, written without them:
+// what follows a second marker is ignored when the config is read, and is not
+// where an edit of the config expects it.
+//
+// A marker is a line that starts with one, followed by nothing, a space or a
+// tab. It can't be part of a value: YAML takes such a line for a marker wherever
+// it is.
+func checkDocumentMarkers(dat []byte) error {
+	for i, line := range strings.Split(string(dat), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		for _, marker := range []string{"---", "..."} {
+			if rest, ok := strings.CutPrefix(line, marker); ok && (rest == "" || rest[0] == ' ' || rest[0] == '\t') {
+				return fmt.Errorf("line %d: a mani config can't have the YAML document marker `%s`: remove the line", i+1, marker)
+			}
+		}
+	}
+	return nil
+}
+
 // Function to read Mani configs.
 func ReadConfig(configFilepath string, userConfigPath string, colorFlag bool) (Config, error) {
 	color := CheckUserColor(colorFlag)
@@ -199,7 +219,10 @@ func ReadConfig(configFilepath string, userConfigPath string, colorFlag bool) (C
 	config.UserConfigFile = userConfigFile
 	config.Color = color
 
-	err = yaml.Unmarshal(dat, &config)
+	err = checkDocumentMarkers(dat)
+	if err == nil {
+		err = yaml.Unmarshal(dat, &config)
+	}
 	if err != nil {
 		re := ResourceErrors[Config]{Resource: &config, Errors: []error{err}}
 		return config, FormatErrors(re.Resource, re.Errors)

@@ -347,8 +347,10 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		if err != nil {
 			return nil, fmt.Errorf("discovering local repositories in %s: %w", configDir, err)
 		}
+		// The directory of a project that is removed still holds its clone
 		for _, p := range found {
-			if dir := filepath.Clean(filepath.Join(configDir, p.Path)); !knownDir[dir] {
+			dir := filepath.Clean(filepath.Join(configDir, p.Path))
+			if _, kept := pl.dirs[dir]; !kept {
 				pl.disk[dir] = p
 			}
 		}

@@ -161,6 +161,10 @@ func (e *Exclude) UnmarshalYAML(n *yaml.Node) error {
 		var list *[]string
 		switch key.Value {
 		case "archived", "forks":
+			// An empty value would be false, and reads as the default
+			if value.ShortTag() == "!!null" {
+				return fmt.Errorf("line %d: exclude.%s has no value: it takes true or false", value.Line, key.Value)
+			}
 			var on bool
 			if err := value.Decode(&on); err != nil {
 				return fmt.Errorf("line %d: exclude.%s is not true or false", value.Line, key.Value)

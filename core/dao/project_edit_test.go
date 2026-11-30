@@ -34,7 +34,7 @@ tasks:
 		Path: "repo-b",
 		URL:  "git@github.com:org/repo-b.git",
 		Tags: []string{"backend"},
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ tasks:
 
 func TestAddProject_PathOmittedWhenEqualToName(t *testing.T) {
 	path := writeConfig(t, "projects:\n  a:\n    url: x\n")
-	if err := AddProject(path, Project{Name: "b", Path: "b"}); err != nil {
+	if err := AddProject(path, Project{Name: "b", Path: "b"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// path == name, no url/tags/desc -> bare key, nothing else emitted.
@@ -74,7 +74,7 @@ func TestAddProject_PathOmittedWhenEqualToName(t *testing.T) {
 
 func TestAddProject_CustomPathIsWritten(t *testing.T) {
 	path := writeConfig(t, "projects:\n  a:\n    url: x\n")
-	if err := AddProject(path, Project{Name: "b", Path: "libs/b", Desc: "lib"}); err != nil {
+	if err := AddProject(path, Project{Name: "b", Path: "libs/b", Desc: "lib"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	want := "projects:\n  a:\n    url: x\n\n  b:\n    path: libs/b\n    desc: lib\n"
@@ -85,7 +85,7 @@ func TestAddProject_CustomPathIsWritten(t *testing.T) {
 
 func TestAddProject_PopulatesEmptyProjectsBlock(t *testing.T) {
 	path := writeConfig(t, "sources:\n  - source: github/org\nprojects:\ntasks:\n  t:\n    cmd: x\n")
-	if err := AddProject(path, Project{Name: "a", Path: "a", URL: "u"}); err != nil {
+	if err := AddProject(path, Project{Name: "a", Path: "a", URL: "u"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	want := "sources:\n  - source: github/org\nprojects:\n  a:\n    url: u\ntasks:\n  t:\n    cmd: x\n"
@@ -96,7 +96,7 @@ func TestAddProject_PopulatesEmptyProjectsBlock(t *testing.T) {
 
 func TestAddProject_DuplicateErrors(t *testing.T) {
 	path := writeConfig(t, "projects:\n  a:\n    url: x\n")
-	err := AddProject(path, Project{Name: "a", Path: "a", URL: "y"})
+	err := AddProject(path, Project{Name: "a", Path: "a", URL: "y"}, nil)
 	var dup *core.ProjectAlreadyExists
 	if !errors.As(err, &dup) {
 		t.Fatalf("expected ProjectAlreadyExists, got %v", err)
@@ -232,7 +232,7 @@ tasks:
 func TestAddProject_IndentlessSequences(t *testing.T) {
 	path := writeConfig(t, indentlessConfig)
 
-	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}); err != nil {
+	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -255,15 +255,20 @@ func TestRemoveProject_IndentlessSequences(t *testing.T) {
 	}
 }
 
-func TestAddProject_DocumentStartMarker(t *testing.T) {
-	input := "---\nprojects:\n  foo:\n    url: x\n"
-	path := writeConfig(t, input)
+func TestAddProject_DocumentMarker(t *testing.T) {
+	// A config with a document marker is not edited: with only a marker and
+	// comments, the project would be added before the marker, as a document
+	// of its own
+	for _, input := range []string{"---\nprojects:\n  foo:\n    url: x\n", "---\n# workspace\n"} {
+		path := writeConfig(t, input)
 
-	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := readConfig(t, path), input+"\n  new:\n    url: u\n"; got != want {
-		t.Fatalf("unexpected config\n--- want ---\n%s\n--- got ---\n%s", want, got)
+		err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}, nil)
+		if err == nil || !strings.Contains(err.Error(), "the document marker `---` is not supported (line 1)") {
+			t.Fatalf("%q: err = %v; expected the marker to be refused", input, err)
+		}
+		if got := readConfig(t, path); got != input {
+			t.Fatalf("%q: the config was modified: %q", input, got)
+		}
 	}
 }
 
@@ -271,7 +276,7 @@ func TestAddProject_MultiLineDescription(t *testing.T) {
 	path := writeConfig(t, "projects:\n  foo:\n    url: x\n")
 
 	desc := "line one\nline two: with \"quotes\" and a # hash\n"
-	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u", Desc: desc}); err != nil {
+	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u", Desc: desc}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -322,7 +327,7 @@ func TestAddProject_SymlinkedConfig(t *testing.T) {
 		t.Skipf("symlinks are not available: %v", err)
 	}
 
-	if err := AddProject(link, Project{Name: "new", Path: "new", URL: "u"}); err != nil {
+	if err := AddProject(link, Project{Name: "new", Path: "new", URL: "u"}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -342,7 +347,7 @@ func TestAddProject_UnsupportedProjectsLayout(t *testing.T) {
 	} {
 		path := writeConfig(t, input)
 
-		err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"})
+		err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}, nil)
 		if err == nil || !strings.Contains(err.Error(), "not supported") {
 			t.Errorf("%q: expected an unsupported layout error, got %v", input, err)
 		}
@@ -404,10 +409,10 @@ func TestAddRemoveProject_NameThatNeedsQuoting(t *testing.T) {
 	path := writeConfig(t, input)
 
 	for _, name := range []string{"null", "we: ird"} {
-		if err := AddProject(path, Project{Name: name, Path: name, URL: "u", Tags: []string{"a]b", "c"}}); err != nil {
+		if err := AddProject(path, Project{Name: name, Path: name, URL: "u", Tags: []string{"a]b", "c"}}, nil); err != nil {
 			t.Fatalf("add %q: %v", name, err)
 		}
-		if err := AddProject(path, Project{Name: name, Path: name, URL: "u"}); !errors.As(err, new(*core.ProjectAlreadyExists)) {
+		if err := AddProject(path, Project{Name: name, Path: name, URL: "u"}, nil); !errors.As(err, new(*core.ProjectAlreadyExists)) {
 			t.Fatalf("add %q again: got %v, want ProjectAlreadyExists", name, err)
 		}
 	}
@@ -461,7 +466,7 @@ func TestAddRemoveProject_NonStringProjectKeys(t *testing.T) {
 	input := "projects:\n  2048:\n    url: git@github.com:me/2048.git\n  true:\n    url: x\n  2024-01-02:\n    url: y\n  other:\n    url: z\n    env:\n      1: one\n"
 	path := writeConfig(t, input)
 
-	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}); err != nil {
+	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}, nil); err != nil {
 		t.Fatalf("add: %v", err)
 	}
 	if err := RemoveProject(path, "other"); err != nil {
@@ -481,13 +486,13 @@ func TestAddProject_ExplicitNullProjects(t *testing.T) {
 	// `projects:` without a value can be filled in. An explicit null can't: the
 	// projects would be written after the `~`.
 	path := writeConfig(t, "projects:\ntasks:\n  t: echo\n")
-	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}); err != nil {
+	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}, nil); err != nil {
 		t.Fatalf("empty projects: %v", err)
 	}
 
 	for _, input := range []string{"projects: ~\ntasks:\n  t: echo\n", "projects: null\n"} {
 		path := writeConfig(t, input)
-		err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"})
+		err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}, nil)
 		if err == nil || !strings.Contains(err.Error(), "not supported") {
 			t.Errorf("%q: expected an unsupported layout error, got %v", input, err)
 		}
@@ -503,7 +508,7 @@ func TestAddProject_TagCantStartWithQuestionMark(t *testing.T) {
 	path := writeConfig(t, input)
 
 	for _, tag := range []string{"?wip", "?", "? wip"} {
-		err := AddProject(path, Project{Name: "b", Path: "b", URL: "y", Tags: []string{"ok", tag}})
+		err := AddProject(path, Project{Name: "b", Path: "b", URL: "y", Tags: []string{"ok", tag}}, nil)
 		var invalid *core.TagInvalid
 		if !errors.As(err, &invalid) || invalid.Name != tag {
 			t.Fatalf("tag %q: expected TagInvalid, got %v", tag, err)
@@ -515,7 +520,7 @@ func TestAddProject_TagCantStartWithQuestionMark(t *testing.T) {
 
 	// Other tags that YAML doesn't read back as they are written
 	for _, tag := range []string{":x"} {
-		err := AddProject(path, Project{Name: "b", Path: "b", URL: "y", Tags: []string{tag}})
+		err := AddProject(path, Project{Name: "b", Path: "b", URL: "y", Tags: []string{tag}}, nil)
 		var invalid *core.TagInvalid
 		if !errors.As(err, &invalid) || invalid.Name != tag {
 			t.Fatalf("tag %q: expected TagInvalid, got %v", tag, err)
@@ -526,7 +531,7 @@ func TestAddProject_TagCantStartWithQuestionMark(t *testing.T) {
 	}
 
 	want := []string{"a b", "#x", "x: y", "-x", "a,b", "[x]", "null", "123", "it's", "c++", "a?", "what ?"}
-	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y", Tags: want}); err != nil {
+	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y", Tags: want}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var config struct {
@@ -549,7 +554,7 @@ func TestEdit_BlockScalarWithoutFinalNewline(t *testing.T) {
 
 	input := "projects:\n  a:\n    url: x\n    desc: |\n      first\n      last"
 	path := writeConfig(t, input)
-	err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"})
+	err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}, nil)
 	if err == nil || !strings.Contains(err.Error(), wantErr) {
 		t.Fatalf("err = %v; expected it to say how to fix the config", err)
 	}
@@ -560,7 +565,7 @@ func TestEdit_BlockScalarWithoutFinalNewline(t *testing.T) {
 	// A config without a projects block, which is created at the end
 	input = "tasks:\n  hello:\n    cmd: |\n      echo hi"
 	path = writeConfig(t, input)
-	err = AddProject(path, Project{Name: "b", Path: "b", URL: "y"})
+	err = AddProject(path, Project{Name: "b", Path: "b", URL: "y"}, nil)
 	if err == nil || !strings.Contains(err.Error(), wantErr) {
 		t.Fatalf("err = %v; expected it to say how to fix the config", err)
 	}
@@ -582,14 +587,14 @@ func TestEdit_BlockScalarWithoutFinalNewline(t *testing.T) {
 
 	// With the newline that the error asks for, the edit is made
 	path = writeConfig(t, "projects:\n  a:\n    url: x\n    desc: |\n      first\n      last\n")
-	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}); err != nil {
+	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	// Not every edit of such a config appends to it: those are made as before
 	input = "projects:\n  a:\n    url: x\n  c:\n    url: z\ntasks:\n  hello:\n    cmd: |\n      echo hi"
 	path = writeConfig(t, input)
-	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}); err != nil {
+	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := RemoveProject(path, "a"); err != nil {
@@ -601,7 +606,7 @@ func TestEdit_BlockScalarWithoutFinalNewline(t *testing.T) {
 
 	// A config without a final newline that ends in anything else is edited
 	path = writeConfig(t, "projects:\n  a:\n    url: x")
-	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}); err != nil {
+	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -625,7 +630,7 @@ func TestEdit_DuplicateKeyOutsideProjects(t *testing.T) {
 			t.Fatalf("%s: the config was modified: %q", what, got)
 		}
 	}
-	check("add", AddProject(path, Project{Name: "b", Path: "b", URL: "y"}))
+	check("add", AddProject(path, Project{Name: "b", Path: "b", URL: "y"}, nil))
 	check("remove", RemoveProject(path, "a"))
 }
 
@@ -633,7 +638,7 @@ func TestAddProject_NameIsRequired(t *testing.T) {
 	input := "projects:\n  a:\n    url: x\n"
 	path := writeConfig(t, input)
 	for _, name := range []string{"", " ", "\t"} {
-		if err := AddProject(path, Project{Name: name, Path: name, URL: "y"}); err == nil || !strings.Contains(err.Error(), "name is required") {
+		if err := AddProject(path, Project{Name: name, Path: name, URL: "y"}, nil); err == nil || !strings.Contains(err.Error(), "name is required") {
 			t.Fatalf("name %q: err = %v; expected the name to be required", name, err)
 		}
 		if got := readConfig(t, path); got != input {
@@ -669,7 +674,7 @@ func TestEdit_ProjectAfterAValueThatKeepsItsLineBreaks(t *testing.T) {
 	if err := RemoveProject(path, "zzz"); err != nil {
 		t.Fatal(err)
 	}
-	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "new.git"}); err != nil {
+	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "new.git"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := readConfig(t, path); !strings.Contains(got, "  new:\n    url: new.git\n") || value(path) != "hi\n\n" {
@@ -703,7 +708,7 @@ func TestAddProject_PathOfAnotherProject(t *testing.T) {
 		{Name: "c", Path: "./libs/../libs/b", URL: "z"}, // the path of b, written differently
 		{Name: "c", Path: filepath.Join(filepath.Dir(path), "work", "a"), URL: "z"},
 	} {
-		err := AddProject(path, p)
+		err := AddProject(path, p, nil)
 		var inUse *core.ProjectPathInUse
 		if !errors.As(err, &inUse) {
 			t.Fatalf("path %q: err = %v; expected the path to be in use", p.Path, err)
@@ -714,7 +719,34 @@ func TestAddProject_PathOfAnotherProject(t *testing.T) {
 	}
 
 	// A path that is free, also one that only looks like the one of a project
-	if err := AddProject(path, Project{Name: "c", Path: "libs/a", URL: "z"}); err != nil {
+	if err := AddProject(path, Project{Name: "c", Path: "libs/a", URL: "z"}, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAddProject_PathOfAProjectInAnImportedConfig(t *testing.T) {
+	// The directory of a project of an imported config is in use too, also
+	// when the config has no projects yet
+	for _, input := range []string{"import: [shared.yaml]\nprojects:\n  a:\n    url: x\n", "import: [shared.yaml]\n"} {
+		path := writeConfig(t, input)
+		dir := filepath.Dir(path)
+		shared := filepath.Join(dir, "shared.yaml")
+		configured := []Project{{Name: "lib", Path: filepath.Join(dir, "libs", "lib"), URL: "y", context: shared}}
+
+		err := AddProject(path, Project{Name: "other", Path: "libs/lib", URL: "z"}, configured)
+		var inUse *core.ProjectPathInUse
+		if !errors.As(err, &inUse) || inUse.Project != "lib" || inUse.Config != shared {
+			t.Fatalf("%q: err = %v; expected the path to be the one of lib in %s", input, err, shared)
+		}
+		if want := "the path `libs/lib` is the directory of project `lib` in " + shared + ": pass another --path"; err.Error() != want {
+			t.Fatalf("err = %q\nwant  %q", err, want)
+		}
+		if got := readConfig(t, path); got != input {
+			t.Fatalf("%q: the config was modified: %q", input, got)
+		}
+
+		if err := AddProject(path, Project{Name: "other", Path: "libs/other", URL: "z"}, configured); err != nil {
+			t.Fatalf("%q: %v", input, err)
+		}
 	}
 }

@@ -85,7 +85,7 @@ The project is appended to the 'projects:' mapping and cloned on the next
 				core.CheckIfError(&core.ProjectAlreadyExists{Name: p.Name})
 			}
 
-			core.CheckIfError(dao.AddProject(config.Path, p))
+			core.CheckIfError(dao.AddProject(config.Path, p, config.ProjectList))
 
 			fmt.Printf("Added project `%s` to %s\n", p.Name, config.Path)
 		},

@@ -242,6 +242,32 @@ func TestReconcileDiscovered_SourcePathHoldsAnotherRepo(t *testing.T) {
 	}
 }
 
+func TestCheckDocumentMarkers(t *testing.T) {
+	for dat, want := range map[string]string{
+		"projects:\n  a:\n    url: x\n":             "",
+		"# --- projects ---\nprojects: {}\n":        "",
+		"projects:\n  a:\n    desc: |\n      ---\n": "", // in a value, it is indented
+		"projects:\n  a:\n    desc: ---x\n":         "",
+		"---\nprojects: {}\n":                       "line 1: a mani config can't have the YAML document marker `---`: remove the line",
+		"---\r\nprojects: {}\r\n":                   "line 1: a mani config can't have the YAML document marker `---`",
+		"# comment\n--- # start\nprojects: {}\n":    "line 2: a mani config can't have the YAML document marker `---`",
+		"projects: {}\n...\n":                       "line 2: a mani config can't have the YAML document marker `...`",
+		"projects: {}\n---\ntasks: {}\n":            "line 2: a mani config can't have the YAML document marker `---`",
+		"projects: {}\n---\t\n":                     "line 2: a mani config can't have the YAML document marker `---`",
+	} {
+		err := checkDocumentMarkers([]byte(dat))
+		if want == "" {
+			if err != nil {
+				t.Errorf("%q: unexpected error: %v", dat, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v; want %q", dat, err, want)
+		}
+	}
+}
+
 func TestYamlQuoteFlow(t *testing.T) {
 	// The exclude patterns and tags that `mani init` writes as `[a, b]` must
 	// be read back as they are

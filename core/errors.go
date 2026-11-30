@@ -123,10 +123,15 @@ func (c *ProjectAlreadyExists) Error() string {
 type ProjectPathInUse struct {
 	Path    string
 	Project string
+	Config  string // the config that the project is in, when it is another one
 }
 
 func (c *ProjectPathInUse) Error() string {
-	return fmt.Sprintf("the path `%s` is the directory of project `%s`: pass another --path", c.Path, c.Project)
+	project := fmt.Sprintf("project `%s`", c.Project)
+	if c.Config != "" {
+		project += fmt.Sprintf(" in %s", c.Config)
+	}
+	return fmt.Sprintf("the path `%s` is the directory of %s: pass another --path", c.Path, project)
 }
 
 type TaskNotFound struct {
