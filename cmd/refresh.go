@@ -86,6 +86,9 @@ already is kept.
         repos: [sandbox, legacy-*]
         topics: [deprecated]
 
+New projects of a source get the URL of its 'protocol:', ssh or https, and
+without one the URL that the provider's CLI clones with (its git_protocol).
+
 The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI
 to be installed and authenticated:
@@ -288,20 +291,22 @@ func addCommand(c dao.Conflict) string {
 	// The path defaults to the name. A repository whose directory is free
 	// stays in it, any other goes to a directory of the new name, next to
 	// where it would have been.
+	// The placeholder <name> is added after the path is quoted: in a path, a
+	// < or > is quoted, so that it is not a redirection
 	dir := ""
 	projectPath := p.Path
 	if projectPath == "" {
 		projectPath = p.Name
 	}
 	if c.KeepPath {
-		dir = projectPath
+		dir = shellQuote(projectPath)
 	} else if parent := path.Dir(filepath.ToSlash(projectPath)); parent != "." {
-		dir = parent + "/<name>"
+		dir = shellQuote(parent) + "/<name>"
 	}
 
 	cmd := "mani project add " + shellQuote(p.URL) + " --name <name>"
 	if dir != "" {
-		cmd += " --path " + shellQuote(dir)
+		cmd += " --path " + dir
 	}
 	return cmd
 }
@@ -309,7 +314,7 @@ func addCommand(c dao.Conflict) string {
 // shellQuote quotes s for a shell, when it has to be.
 func shellQuote(s string) string {
 	plain := func(r rune) bool {
-		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("@%+=:,./-_<>", r)
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("@%+=:,./-_", r)
 	}
 	for _, r := range s {
 		if !plain(r) {

@@ -820,6 +820,7 @@ func TestUrlKey(t *testing.T) {
 			"git://github.com/acme/api.git",
 			"https://user:token@github.com/acme/api.git",
 			"github.com:acme/api",
+			"https://github.com/Acme/API.GIT",
 		},
 		{"git@gitlab.com:group/sub/repo.git", "https://gitlab.com/group/sub/repo"},
 	}
@@ -2000,13 +2001,19 @@ func TestRefresh_ExcludeThatCantBeUsed(t *testing.T) {
 		// What a source doesn't have, also what goes under exclude
 		"archived: true": "line 3: a source has no `archived`: archived repos are left out with `exclude: archived:`, which is true unless it is set to false",
 		"fork: false":    "line 3: a source has no `fork`: forks are left out with `exclude: forks: true`",
-		"no_tag: true":   "line 3: a source has no `no_tag`: it takes `source`, `path`, `limit`, `tags_from` and `exclude`",
+		"no_tag: true":   "line 3: a source has no `no_tag`: it takes `source`, `path`, `limit`, `protocol`, `tags_from` and `exclude`",
 		"no_tags: true":  "line 3: a source has no `no_tags`: the tags that its projects get are listed in `tags_from`",
 
 		// Which tags the projects get
 		"tags_from: [visibility, topic]": `source github/acme: tags_from has "topic", which is not a kind of tag: it takes archived, fork, visibility and topics`,
 		"tags_from: topics":              "line 3: tags_from is not a list: it takes archived, fork, visibility and topics, or [] for no tags",
 		"tags_from:":                     "line 3: tags_from is not a list",
+
+		// Which URL the projects get
+		"protocol: git": `source github/acme: protocol is "git": it takes ssh or https`,
+		"protocol: SSH": `source github/acme: protocol is "SSH": it takes ssh or https`,
+		"protocol:":     "line 3: protocol has no value: it takes ssh or https",
+		`protocol: ""`:  "line 3: protocol has no value: it takes ssh or https",
 	} {
 		path := writeConfig(t, "sources:\n  - source: github/acme\n    "+body+"\nprojects:\n")
 		before := readConfig(t, path)
@@ -2333,5 +2340,49 @@ func TestRefresh_AutoDiscovery(t *testing.T) {
 		if got := names(res.Added); !reflect.DeepEqual(got, tt.added) {
 			t.Errorf("%q: added = %v, want %v", tt.value, got, tt.added)
 		}
+	}
+}
+
+func TestRefresh_ProjectsOfAnotherProtocol(t *testing.T) {
+	// A source that lists https URLs, for projects that have ssh URLs: they
+	// are the same repos. Nothing is added, and nothing is stale.
+	input := "sources:\n  - source: github/acme\n    protocol: https\nprojects:\n  api:\n    url: git@github.com:acme/api.git\n  web:\n    url: ssh://git@github.com/acme/web.git\n"
+	path := writeConfig(t, input)
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}}, nil
+	})
+	fetch := fixedFetch([]Project{
+		{Name: "api", Path: "api", URL: "https://github.com/acme/api.git"},
+		{Name: "web", Path: "web", URL: "https://github.com/acme/web.git"},
+		{Name: "new", Path: "new", URL: "https://github.com/acme/new.git"},
+	})
+
+	res, err := refreshMani(path, true, true, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"new"}) || len(res.Removed) != 0 || len(res.Stale) != 0 || len(res.NotAdded) != 0 {
+		t.Fatalf("added = %v, removed = %v, stale = %v, not added = %+v", got, res.Removed, res.Stale, res.NotAdded)
+	}
+	if res.Added[0].URL != "https://github.com/acme/new.git" {
+		t.Fatalf("url = %q", res.Added[0].URL)
+	}
+}
+
+func TestRefresh_SSHHostThatIsNotTheWebHost(t *testing.T) {
+	// An instance can have another host for ssh (gt's ssh_host) than for
+	// https: the projects with ssh URLs are still the repos of the source, by
+	// their owner and name, and are neither added again nor stale
+	input := "sources:\n  - source: gitea/acme\n    protocol: https\nprojects:\n  api:\n    url: git@ssh.gitea.example.com:acme/api.git\n"
+	path := writeConfig(t, input)
+	off := false
+	fetch := fixedFetch([]Project{{Name: "api", Path: "api", URL: "https://gitea.example.com/acme/api.git"}})
+
+	res, err := refreshMani(path, true, true, fetch, &off, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Added) != 0 || len(res.Removed) != 0 || len(res.Stale) != 0 || len(res.Unconfirmed) != 0 || len(res.NotAdded) != 0 {
+		t.Fatalf("added = %v, removed = %v, stale = %v, unconfirmed = %v, not added = %+v", res.Added, res.Removed, res.Stale, res.Unconfirmed, res.NotAdded)
 	}
 }

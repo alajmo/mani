@@ -42,9 +42,10 @@ https://codeberg.org'). gitea/ and forgejo/ list those of gt's default
 instance.
 
 With --source, the repositories that are cloned locally already are not added,
-unless --auto-discovery is given. 'mani refresh' adds them later, as it does
-for every repository that is cloned by hand: set 'auto_discovery: false' in
-mani.yaml to keep them out.
+unless --auto-discovery is given. Without discovery (with --source, or with
+--auto-discovery=false), 'auto_discovery: false' is written to mani.yaml, so
+that 'mani refresh' doesn't add them either. Set it to true to add them, and
+every repository that is cloned by hand.
 
 A repository whose name or directory is in use is not added, and is listed with
 what is in its way: nothing is renamed to make it fit. With --auto-discovery
@@ -58,6 +59,11 @@ and forks are added unless --exclude-forks is given. --exclude-repos leaves
 repositories out by name, and --exclude-topics by topic. They are all written
 to the 'exclude:' block of the source, which 'mani refresh' follows, and a
 clone of a repository that is left out is not added either.
+
+The projects get the URL that the provider's CLI clones with: its git_protocol
+('gh config get git_protocol -h github.com', 'gt config get git_protocol'),
+ssh or https. --protocol sets it for the source, and is written to its
+'protocol:'.
 
 The projects get tags from their repository: archived, fork, its visibility
 (public, private, internal) and its topics. --tags-from says which of them, and
@@ -92,6 +98,9 @@ probe and go directly to the right endpoint.`,
   # Initialize from a GitHub org, without tags
   mani init --source github/my-org --tags-from=
 
+  # Initialize from a Codeberg user, with https URLs
+  mani init --source codeberg/some-user --protocol https
+
   # Initialize without auto-discovering projects
   mani init --auto-discovery=false
 
@@ -102,11 +111,16 @@ probe and go directly to the right endpoint.`,
 		Run: func(cmd *cobra.Command, args []string) {
 			// The flags that say what is fetched from a source
 			if initFlags.Source == "" {
-				for _, flag := range []string{"source-path", "limit", "tags-from", "exclude-archived", "exclude-forks", "exclude-repos", "exclude-topics"} {
+				for _, flag := range []string{"source-path", "limit", "protocol", "tags-from", "exclude-archived", "exclude-forks", "exclude-repos", "exclude-topics"} {
 					if cmd.Flags().Changed(flag) {
 						core.CheckIfError(fmt.Errorf("--%s requires --source", flag))
 					}
 				}
+			}
+
+			// Empty would be the protocol of the provider's CLI
+			if cmd.Flags().Changed("protocol") && initFlags.Protocol == "" {
+				core.CheckIfError(fmt.Errorf("--protocol has no value: it takes ssh or https"))
 			}
 
 			initFlags.AutoDiscoverySet = cmd.Flags().Changed("auto-discovery")
@@ -132,6 +146,7 @@ probe and go directly to the right endpoint.`,
 	cmd.Flags().StringVar(&initFlags.Source, "source", "", "remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)")
 	cmd.Flags().StringVar(&initFlags.SourcePath, "source-path", "", "common path prefix under which the source's projects are placed")
 	cmd.Flags().IntVar(&initFlags.Limit, "limit", 1000, "maximum number of repositories to fetch from the remote source")
+	cmd.Flags().StringVar(&initFlags.Protocol, "protocol", "", "the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)")
 	cmd.Flags().StringSliceVar(&initFlags.TagsFrom, "tags-from", slices.Clone(sources.AllTagKinds), "the tags that the projects get: archived, fork, visibility and topics (comma-separated, empty for none)")
 	cmd.Flags().BoolVar(&initFlags.ExcludeArchived, "exclude-archived", true, "leave out the archived repositories of the source (--exclude-archived=false to add them)")
 	cmd.Flags().BoolVar(&initFlags.ExcludeForks, "exclude-forks", false, "leave out the forks of the source")

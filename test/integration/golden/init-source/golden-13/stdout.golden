@@ -1,0 +1,8 @@
+Index: 13
+Name: Error when the protocol is not ssh or https
+WantErr: true
+Cmd:
+mani init --source github-org/acme --protocol git --sync-gitignore=false --color=false
+
+---
+error: source github-org/acme: protocol is "git": it takes ssh or https

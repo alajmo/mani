@@ -199,6 +199,26 @@ func TestRefresh(t *testing.T) {
 			`,
 			WantErr: true,
 		},
+
+		{
+			// gh clones with https: the new repos get https URLs, and alpha,
+			// with an ssh URL, is the same repo as the one that is listed
+			TestName:   "New repos get the URLs of the protocol that gh is set to",
+			InputFiles: []string{"mani-refresh-add/mani.yaml"},
+			TestCmd:    "GH_MOCK_GIT_PROTOCOL=https mani refresh --color=false",
+			WantErr:    false,
+		},
+
+		{
+			// The protocol of the source wins over gt's
+			TestName:   "New repos get the URLs of the protocol of their source",
+			InputFiles: []string{"mani-refresh-gitea/mani.yaml"},
+			TestCmd: `
+			sed -i 's|^  - source: gitea-org/acme$|  - source: gitea-org/acme\n    protocol: https|' mani.yaml;
+			mani refresh --color=false
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

@@ -159,9 +159,10 @@ https://codeberg.org'). gitea/ and forgejo/ list those of gt's default
 instance.
 
 With --source, the repositories that are cloned locally already are not added,
-unless --auto-discovery is given. 'mani refresh' adds them later, as it does
-for every repository that is cloned by hand: set 'auto_discovery: false' in
-mani.yaml to keep them out.
+unless --auto-discovery is given. Without discovery (with --source, or with
+--auto-discovery=false), 'auto_discovery: false' is written to mani.yaml, so
+that 'mani refresh' doesn't add them either. Set it to true to add them, and
+every repository that is cloned by hand.
 
 A repository whose name or directory is in use is not added, and is listed with
 what is in its way: nothing is renamed to make it fit. With --auto-discovery
@@ -175,6 +176,11 @@ and forks are added unless --exclude-forks is given. --exclude-repos leaves
 repositories out by name, and --exclude-topics by topic. They are all written
 to the 'exclude:' block of the source, which 'mani refresh' follows, and a
 clone of a repository that is left out is not added either.
+
+The projects get the URL that the provider's CLI clones with: its git_protocol
+('gh config get git_protocol -h github.com', 'gt config get git_protocol'),
+ssh or https. --protocol sets it for the source, and is written to its
+'protocol:'.
 
 The projects get tags from their repository: archived, fork, its visibility
 (public, private, internal) and its topics. --tags-from says which of them, and
@@ -216,6 +222,9 @@ init [flags]
   # Initialize from a GitHub org, without tags
   mani init --source github/my-org --tags-from=
 
+  # Initialize from a Codeberg user, with https URLs
+  mani init --source codeberg/some-user --protocol https
+
   # Initialize without auto-discovering projects
   mani init --auto-discovery=false
 
@@ -233,6 +242,7 @@ init [flags]
       --exclude-topics strings   leave out the repositories of the source with one of these topics (comma-separated)
   -h, --help                     help for init
       --limit int                maximum number of repositories to fetch from the remote source (default 1000)
+      --protocol string          the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)
       --source string            remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)
       --source-path string       common path prefix under which the source's projects are placed
   -g, --sync-gitignore           synchronize .gitignore file (default true)
@@ -310,6 +320,9 @@ already is kept.
         forks: true
         repos: [sandbox, legacy-*]
         topics: [deprecated]
+
+New projects of a source get the URL of its 'protocol:', ssh or https, and
+without one the URL that the provider's CLI clones with (its git_protocol).
 
 The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI
@@ -522,9 +535,11 @@ Add a project to mani.yaml.
 
 A repository URL is required — either as the argument or via --url:
 
-  - A git URL (https://…, ssh://…, git@host:org/repo.git) is recorded as the
-    project's url and the project name is derived from the repo (the final path
-    segment, minus ".git"). Override the derived name with --name.
+  - A git URL (https://…, ssh://…, git@host:org/repo.git, host.tld:org/repo.git)
+    is recorded as the project's url and the project name is derived from the
+    repo (the final path segment, minus ".git"). Override the derived name with
+    --name. An ssh host alias without a dot (work:org/repo) is taken for a
+    name: write it as git@work:org/repo, or pass it with --url.
   - A plain name needs --url to supply the repository.
 
 A project name can't have a quote or a bracket (' " [ ] { }).

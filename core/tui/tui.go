@@ -45,6 +45,9 @@ func NewApp(config *dao.Config, themeName string) *App {
 	if config.UserConfigFile != nil {
 		app.UserConfig = *config.UserConfigFile
 	}
+	// Set once: a run that ends reads it from its own goroutine, also while
+	// the config is reloaded
+	misc.ReloadConfig = app.Reload
 	app.setupApp(config, themeName)
 
 	return app
@@ -97,7 +100,6 @@ func (app *App) Reload() {
 
 func (app *App) setupApp(config *dao.Config, themeName string) {
 	misc.Config = config
-	misc.ReloadConfig = app.Reload
 	misc.ThemeName = &themeName
 	theme, err := misc.Config.GetTheme(themeName)
 	core.CheckIfError(err)

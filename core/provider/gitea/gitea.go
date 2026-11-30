@@ -48,6 +48,37 @@ func (r Repo) Visibility() string {
 	}
 }
 
+// URL returns the URL of the repo for a protocol: the clone URL for "https",
+// and the ssh URL otherwise.
+func (r Repo) URL(protocol string) string {
+	if protocol == "https" {
+		return r.CloneURL
+	}
+	return r.SSHURL
+}
+
+// GitProtocol returns the protocol that gt clones with from the instance of
+// host, or from its default instance when host is empty: the git_protocol of
+// the instance, else the one of gt, else its default.
+func GitProtocol(ctx context.Context, host string, run Runner) (string, error) {
+	if run == nil {
+		run = DefaultRunner
+	}
+	args := []string{"config", "get", "git_protocol"}
+	if host != "" {
+		args = append(args, "--host", "https://"+host)
+	}
+	out, err := run(ctx, args...)
+	if err != nil {
+		return "", err
+	}
+	protocol := strings.TrimSpace(string(out))
+	if protocol != "ssh" && protocol != "https" {
+		return "", fmt.Errorf("gt %s: %q is not ssh or https", strings.Join(args, " "), protocol)
+	}
+	return protocol, nil
+}
+
 type Hint string
 
 const (
@@ -71,6 +102,10 @@ type ListOptions struct {
 }
 
 type MapOptions struct {
+	// Protocol is the URL that a project gets: "https" for the clone URL,
+	// anything else for the ssh URL.
+	Protocol string
+
 	// Each leaves out a kind of tag. The zero value writes all of them.
 	NoArchivedTag   bool
 	NoForkTag       bool

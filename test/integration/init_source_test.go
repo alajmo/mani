@@ -106,6 +106,31 @@ func TestInitSource(t *testing.T) {
 			TestCmd:    "GT_MOCK_NO_CODEBERG=1 mani init --source codeberg-org/acme --sync-gitignore=false --color=false",
 			WantErr:    true,
 		},
+
+		{
+			// gh clones the repos of github.com with https: the projects get
+			// those URLs, and the source has no protocol, so that a refresh
+			// follows gh on the machine that it runs on
+			TestName:   "Initialize from a GitHub organization, with the protocol that gh is set to",
+			InputFiles: []string{},
+			TestCmd:    "GH_MOCK_GIT_PROTOCOL=https mani init --source github-org/acme --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			// --protocol is written to the source, and wins over gt's
+			TestName:   "Initialize from a Codeberg organization, with https URLs",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source codeberg-org/acme --protocol https --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "Error when the protocol is not ssh or https",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source github-org/acme --protocol git --sync-gitignore=false --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

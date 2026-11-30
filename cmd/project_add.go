@@ -20,9 +20,11 @@ func projectAddCmd(config *dao.Config, configErr *error) *cobra.Command {
 
 A repository URL is required — either as the argument or via --url:
 
-  - A git URL (https://…, ssh://…, git@host:org/repo.git) is recorded as the
-    project's url and the project name is derived from the repo (the final path
-    segment, minus ".git"). Override the derived name with --name.
+  - A git URL (https://…, ssh://…, git@host:org/repo.git, host.tld:org/repo.git)
+    is recorded as the project's url and the project name is derived from the
+    repo (the final path segment, minus ".git"). Override the derived name with
+    --name. An ssh host alias without a dot (work:org/repo) is taken for a
+    name: write it as git@work:org/repo, or pass it with --url.
   - A plain name needs --url to supply the repository.
 
 A project name can't have a quote or a bracket (' " [ ] { }).

@@ -268,7 +268,11 @@ func IsRemoteURL(s string) bool {
 	if at := strings.IndexByte(s, '@'); at > 0 {
 		return strings.Contains(s[at+1:], ":")
 	}
-	return false
+	// scp-style without a user: host:owner/repo, with a dot in the host so
+	// that it isn't taken for a name. An ssh host alias without one
+	// (work:owner/repo) is a name.
+	host, repo, found := strings.Cut(s, ":")
+	return found && strings.Contains(host, ".") && !strings.ContainsAny(host, `/\ `) && strings.Contains(repo, "/")
 }
 
 // ProjectNameFromURL derives a project name from a git URL: the final path

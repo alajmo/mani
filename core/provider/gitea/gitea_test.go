@@ -439,3 +439,46 @@ func TestList_HostIsListedFromItsInstance(t *testing.T) {
 		}
 	}
 }
+
+func TestGitProtocol(t *testing.T) {
+	// The protocol of the instance that is listed: codeberg.org for a
+	// codeberg source, the default instance of gt otherwise
+	for _, tt := range []struct {
+		host string
+		out  string
+		args []string
+		want string
+		fail string
+	}{
+		{"", "https\n", []string{"config", "get", "git_protocol"}, "https", ""},
+		{"codeberg.org", "ssh\n", []string{"config", "get", "git_protocol", "--host", "https://codeberg.org"}, "ssh", ""},
+		{"", "nope\n", []string{"config", "get", "git_protocol"}, "", `gt config get git_protocol: "nope" is not ssh or https`},
+	} {
+		var args []string
+		run := func(_ context.Context, a ...string) ([]byte, error) {
+			args = a
+			return []byte(tt.out), nil
+		}
+		got, err := GitProtocol(context.Background(), tt.host, run)
+		if !reflect.DeepEqual(args, tt.args) {
+			t.Errorf("args = %q, want %q", args, tt.args)
+		}
+		if tt.fail != "" {
+			if err == nil || err.Error() != tt.fail {
+				t.Errorf("err = %v, want %q", err, tt.fail)
+			}
+			continue
+		}
+		if err != nil || got != tt.want {
+			t.Errorf("got %q, %v; want %q", got, err, tt.want)
+		}
+	}
+
+	// An instance that gt has no account for
+	run := func(_ context.Context, a ...string) ([]byte, error) {
+		return nil, errors.New("gt config get git_protocol --host https://codeberg.org: instance is not configured")
+	}
+	if _, err := GitProtocol(context.Background(), "codeberg.org", run); err == nil {
+		t.Error("no error")
+	}
+}

@@ -1,0 +1,15 @@
+Index: 5
+Name: Initialize mani without auto-discovery
+WantErr: true
+Cmd:
+(mkdir -p tap-report && touch tap-report/empty && cd tap-report && git init -b main && git remote add origin https://github.com/alajmo/tap-report);
+mani init --auto-discovery=false --color=false;
+mani refresh --color=false
+
+
+---
+Initialized empty Git repository in /home/test/test/tmp/golden/init/golden-5/tap-report/.git/
+
+Initialized mani repository in /home/test/test/tmp/golden/init/golden-5
+- Created mani.yaml
+error: /home/test/test/tmp/golden/init/golden-5/mani.yaml: nothing to refresh — no `sources:` block, and auto-discovery is off (`auto_discovery: false`)

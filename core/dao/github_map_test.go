@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alajmo/mani/core/provider/gitea"
 	"github.com/alajmo/mani/core/provider/github"
 )
 
@@ -125,6 +126,24 @@ func TestProjectFromGitHubRepo_DefaultBranchNotEmittedAsTag(t *testing.T) {
 	for _, tag := range p.Tags {
 		if strings.HasPrefix(tag, "defaultBranch") {
 			t.Fatalf("unexpected defaultBranch tag: %s", tag)
+		}
+	}
+}
+
+func TestProjectFromRepo_Protocol(t *testing.T) {
+	// The ssh URL, unless the protocol is https: then the clone URL
+	gh := github.Repo{Name: "a", SSHURL: "git@github.com:acme/a.git", CloneURL: "https://github.com/acme/a.git"}
+	gt := gitea.Repo{Name: "a", SSHURL: "git@gitea.example.com:acme/a.git", CloneURL: "https://gitea.example.com/acme/a.git"}
+	for protocol, want := range map[string][2]string{
+		"":      {gh.SSHURL, gt.SSHURL},
+		"ssh":   {gh.SSHURL, gt.SSHURL},
+		"https": {gh.CloneURL, gt.CloneURL},
+	} {
+		if got := ProjectFromGitHubRepo(gh, github.MapOptions{Protocol: protocol}).URL; got != want[0] {
+			t.Errorf("github %q: url = %q, want %q", protocol, got, want[0])
+		}
+		if got := ProjectFromGiteaRepo(gt, gitea.MapOptions{Protocol: protocol}).URL; got != want[1] {
+			t.Errorf("gitea %q: url = %q, want %q", protocol, got, want[1])
 		}
 	}
 }

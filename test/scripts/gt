@@ -2,7 +2,8 @@
 # Mock `gt` (the Gitea CLI, https://gitea.com/gitea/cli) for mani integration
 # tests.
 #
-# mani's gitea provider only runs `gt api ...`, with GITEA_CLI_ERROR_FORMAT=json.
+# mani's gitea provider runs `gt api ...`, with GITEA_CLI_ERROR_FORMAT=json, and
+# `gt config get git_protocol`.
 # This mock answers the auth-user probe (`gt api user`) and the paginated org
 # listing (`gt api /orgs/<name>/repos?page=N&limit=50`) with canned JSON for the
 # org `acme` on a fictional Gitea host, its default instance. The org `acme` on
@@ -19,6 +20,10 @@ fail() {
 }
 
 case "$args" in
+  "config get git_protocol" | "config get git_protocol --host https://codeberg.org")
+    # The protocol that gt clones with, GT_MOCK_GIT_PROTOCOL in a test
+    echo "${GT_MOCK_GIT_PROTOCOL:-ssh}"
+    ;;
   *"api --host https://codeberg.org /orgs/acme/repos"*)
     if [ -n "$GT_MOCK_NO_CODEBERG" ]; then
       fail 4 authentication "no account for https://codeberg.org; run gt auth login --host https://codeberg.org" 401

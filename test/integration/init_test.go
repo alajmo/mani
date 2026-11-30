@@ -59,6 +59,20 @@ func TestInit(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			// Without discovery, auto_discovery: false is written, so that a
+			// refresh doesn't add the clone either: with no sources, it has
+			// nothing to do
+			TestName:   "Initialize mani without auto-discovery",
+			InputFiles: []string{},
+			TestCmd: `
+			(mkdir -p tap-report && touch tap-report/empty && cd tap-report && git init -b main && git remote add origin https://github.com/alajmo/tap-report);
+			mani init --auto-discovery=false --color=false;
+			mani refresh --color=false
+			`,
+			WantErr: true,
+		},
 	}
 
 	for i, tt := range cases {

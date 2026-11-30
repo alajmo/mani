@@ -1,0 +1,10 @@
+Index: 12
+Name: Initialize from a Codeberg organization, with https URLs
+WantErr: false
+Cmd:
+mani init --source codeberg-org/acme --protocol https --sync-gitignore=false --color=false
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-12
+- Created mani.yaml

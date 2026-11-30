@@ -130,6 +130,14 @@ second line" --color=false
 			TestCmd:    "mani project add \"bob's\" --url git@github.com:org/new-repo.git --color=false",
 			WantErr:    true,
 		},
+
+		{
+			// An scp-style URL without a user is a URL
+			TestName:   "Add a project from a URL without a user",
+			InputFiles: []string{"mani-project-add/mani.yaml"},
+			TestCmd:    "mani project add github.com:org/new-repo.git --color=false",
+			WantErr:    false,
+		},
 	}
 
 	for i, tt := range cases {

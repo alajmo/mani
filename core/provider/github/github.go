@@ -25,6 +25,32 @@ type Repo struct {
 	Topics        []string `json:"topics"`
 }
 
+// URL returns the URL of the repo for a protocol: the clone URL for "https",
+// and the ssh URL otherwise.
+func (r Repo) URL(protocol string) string {
+	if protocol == "https" {
+		return r.CloneURL
+	}
+	return r.SSHURL
+}
+
+// GitProtocol returns the protocol that gh clones the repos of host with: the
+// git_protocol of the host (which `gh auth login` sets), else its default.
+func GitProtocol(ctx context.Context, host string, run Runner) (string, error) {
+	if run == nil {
+		run = DefaultRunner
+	}
+	out, err := run(ctx, "config", "get", "git_protocol", "-h", host)
+	if err != nil {
+		return "", err
+	}
+	protocol := strings.TrimSpace(string(out))
+	if protocol != "ssh" && protocol != "https" {
+		return "", fmt.Errorf("gh config get git_protocol -h %s: %q is not ssh or https", host, protocol)
+	}
+	return protocol, nil
+}
+
 // Hint tells List whether the name refers to an org, a user, or
 // (default) something to auto-detect.
 type Hint string
@@ -47,6 +73,10 @@ type ListOptions struct {
 // The mapping itself lives in the dao package (it produces dao.Project,
 // which we can't import from here without a cycle).
 type MapOptions struct {
+	// Protocol is the URL that a project gets: "https" for the clone URL,
+	// anything else for the ssh URL.
+	Protocol string
+
 	// Each leaves out a kind of tag. The zero value writes all of them.
 	NoArchivedTag   bool
 	NoForkTag       bool

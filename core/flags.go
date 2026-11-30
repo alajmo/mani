@@ -128,6 +128,7 @@ type InitFlags struct {
 	Source     string // raw flag value, e.g. "github/my-org"
 	SourcePath string // common path prefix for the source's projects
 	Limit      int
+	Protocol   string   // the URLs that the projects get: ssh or https (empty: the CLI's)
 	TagsFrom   []string // the kinds of tags that the projects get (nil: all)
 
 	// What the source leaves out (its `exclude:` block)

@@ -322,3 +322,52 @@ func TestGhEnv(t *testing.T) {
 		t.Fatalf("ghEnv = %q\nwant    %q", got, want)
 	}
 }
+
+func TestGitProtocol(t *testing.T) {
+	// The protocol of the host: `gh auth login` sets it per host, and the
+	// one without -h can be another
+	for _, tt := range []struct {
+		out  string
+		err  error
+		want string
+		fail string
+	}{
+		{out: "ssh\n", want: "ssh"},
+		{out: "https\n", want: "https"},
+		{out: "git\n", fail: `gh config get git_protocol -h github.com: "git" is not ssh or https`},
+		{out: "\n", fail: `"" is not ssh or https`},
+		{err: errors.New("gh: unknown command"), fail: "gh: unknown command"},
+	} {
+		var args []string
+		run := func(_ context.Context, a ...string) ([]byte, error) {
+			args = a
+			return []byte(tt.out), tt.err
+		}
+		got, err := GitProtocol(context.Background(), "github.com", run)
+		if want := []string{"config", "get", "git_protocol", "-h", "github.com"}; !reflect.DeepEqual(args, want) {
+			t.Errorf("args = %q, want %q", args, want)
+		}
+		if tt.fail != "" {
+			if err == nil || !strings.Contains(err.Error(), tt.fail) {
+				t.Errorf("%q: err = %v, want %q", tt.out, err, tt.fail)
+			}
+			continue
+		}
+		if err != nil || got != tt.want {
+			t.Errorf("%q: got %q, %v; want %q", tt.out, got, err, tt.want)
+		}
+	}
+}
+
+func TestRepo_URL(t *testing.T) {
+	r := Repo{SSHURL: "git@github.com:acme/api.git", CloneURL: "https://github.com/acme/api.git"}
+	if got := r.URL("https"); got != r.CloneURL {
+		t.Errorf("https: %q", got)
+	}
+	if got := r.URL("ssh"); got != r.SSHURL {
+		t.Errorf("ssh: %q", got)
+	}
+	if got := r.URL(""); got != r.SSHURL {
+		t.Errorf("none: %q", got)
+	}
+}

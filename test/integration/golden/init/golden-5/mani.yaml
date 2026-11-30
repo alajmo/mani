@@ -1,0 +1,9 @@
+# Set to true for 'mani refresh' to add the git repositories that are cloned
+# here, as 'mani init --auto-discovery' does.
+auto_discovery: false
+
+projects:
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

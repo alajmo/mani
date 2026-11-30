@@ -1,0 +1,8 @@
+Index: 15
+Name: Add a project from a URL without a user
+WantErr: false
+Cmd:
+mani project add github.com:org/new-repo.git --color=false
+
+---
+Added project `new-repo` to /home/test/test/tmp/golden/project/golden-15/mani.yaml

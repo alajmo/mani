@@ -46,7 +46,9 @@ sync_gitignore: true
 # discovery 'mani init' performs). Set to false to make refresh only re-query
 # the remote sources block. It is read from the config that is refreshed, not
 # from the configs that it imports. It takes true or false: anything else is
-# an error.
+# an error. 'mani init' writes false when it didn't discover (with --source, or
+# with --auto-discovery=false). Submodules, and worktrees of another repository,
+# are not discovered.
 auto_discovery: true
 
 # When running the TUI, specifies whether it should reload when the mani config is changed
@@ -469,6 +471,7 @@ sources:
   - source: github/my-org       # where the repos come from: the --source flag value
     limit: 1000                 # how many repos to list
     path: my-org                # where their projects go
+    protocol: ssh               # which URL they get: ssh or https
     tags_from: [archived, fork, visibility, topics]   # which tags their projects get
     exclude:                    # which repos are not added
       archived: true            # archived repos (default true: left out)
@@ -482,6 +485,14 @@ sources:
 `mani init` writes `tags_from` and `exclude:` with their defaults, so that a
 new config says which tags the projects get and which repositories are left
 out.
+
+The optional `protocol` says which URL the projects of the source get: `ssh` or
+`https`. Without it they get the one that the provider's CLI clones with, its
+`git_protocol` (`gh config get git_protocol -h github.com`, `gt config get
+git_protocol`), on the machine that runs `mani init` or `mani refresh`. Set it
+on init with `--protocol`. Projects are matched on their repository whichever
+URL they have, so a project with an ssh URL is the same as a repository that is
+listed with https.
 
 The optional `tags_from` lists the tags that the projects of the source get
 from their repository:

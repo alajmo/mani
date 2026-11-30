@@ -1,8 +1,8 @@
 #!/bin/bash
 # Mock `gh` CLI for mani integration tests.
 #
-# mani's github provider only ever runs `gh api ...`. This mock answers the
-# call shapes it issues — `gh api user -q .login` (auth'd user),
+# mani's github provider runs `gh api ...`, and `gh config get git_protocol
+# -h <host>`. This mock answers the call shapes it issues — `gh api user -q .login` (auth'd user),
 # `gh api --paginate /orgs/<name>/repos...` with canned JSON for the org
 # `acme`, and `gh api --paginate /user/repos...` with the repos of the auth'd
 # user. Any other organization or user is a 404. The upstream repo set is fixed here; tests vary the input
@@ -11,6 +11,10 @@
 args="$*"
 
 case "$args" in
+  "config get git_protocol -h github.com")
+    # The protocol that gh clones with, GH_MOCK_GIT_PROTOCOL in a test
+    echo "${GH_MOCK_GIT_PROTOCOL:-ssh}"
+    ;;
   *"api user"*)
     echo "mani-bot"
     ;;

@@ -13,7 +13,7 @@ func ProjectFromGitHubRepo(r github.Repo, opts github.MapOptions) Project {
 		Name: r.Name,
 		Path: r.Name,
 		Desc: r.Description,
-		URL:  r.SSHURL,
+		URL:  r.URL(opts.Protocol),
 	}
 
 	p.Tags = synthesizeGitHubTags(r, opts)

@@ -11,7 +11,7 @@ func ProjectFromGiteaRepo(r gitea.Repo, opts gitea.MapOptions) Project {
 		Name: r.Name,
 		Path: r.Name,
 		Desc: r.Description,
-		URL:  r.SSHURL,
+		URL:  r.URL(opts.Protocol),
 	}
 	p.Tags = synthesizeGiteaTags(r, opts)
 	return p

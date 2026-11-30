@@ -31,6 +31,10 @@ type Source struct {
 
 	Limit int `yaml:"limit,omitempty"`
 
+	// Protocol is the URL that the projects of the source get: "ssh" or
+	// "https". Empty is the git_protocol of the provider's CLI (gh, gt).
+	Protocol string `yaml:"protocol,omitempty"`
+
 	// TagsFrom lists the kinds of tags that the projects of the source get,
 	// from AllTagKinds. Nil (not written) is all of them, and an empty list is
 	// none: use WritesTags.
@@ -67,7 +71,10 @@ type Exclude struct {
 var AllTagKinds = []string{"archived", "fork", "visibility", "topics"}
 
 // sourceKeys are the keys of a source, as they are listed in an error.
-const sourceKeys = "it takes `source`, `path`, `limit`, `tags_from` and `exclude`"
+const sourceKeys = "it takes `source`, `path`, `limit`, `protocol`, `tags_from` and `exclude`"
+
+// Protocols are the values of the `protocol` of a source.
+var Protocols = []string{"ssh", "https"}
 
 // tagKindsList is AllTagKinds, as it is listed in an error.
 const tagKindsList = "archived, fork, visibility and topics"
@@ -80,6 +87,11 @@ func (s *Source) UnmarshalYAML(n *yaml.Node) error {
 			key, value := n.Content[i], n.Content[i+1]
 			switch key.Value {
 			case "source", "path", "limit", "exclude":
+			case "protocol":
+				// An empty value would be the protocol of the CLI
+				if value.ShortTag() == "!!null" || value.Kind == yaml.ScalarNode && value.Value == "" {
+					return fmt.Errorf("line %d: protocol has no value: it takes ssh or https", value.Line)
+				}
 			case "tags_from":
 				// An empty value would be all tags, and reads as none
 				if value.Kind != yaml.SequenceNode {
@@ -225,6 +237,9 @@ func (s Source) Validate() error {
 	if _, err := parseProviderName(s.Source); err != nil {
 		return err
 	}
+	if s.Protocol != "" && !slices.Contains(Protocols, s.Protocol) {
+		return fmt.Errorf("source %s: protocol is %q: it takes ssh or https", s.Source, s.Protocol)
+	}
 	for _, pattern := range s.Exclude.Repos {
 		if strings.TrimSpace(pattern) == "" {
 			return fmt.Errorf("source %s: an entry of exclude.repos is empty", s.Source)
@@ -334,6 +349,7 @@ func (s Source) ToGitHubListOptions() github.ListOptions {
 
 func (s Source) ToGitHubMapOptions() github.MapOptions {
 	return github.MapOptions{
+		Protocol:        s.Protocol,
 		NoArchivedTag:   !s.WritesTags("archived"),
 		NoForkTag:       !s.WritesTags("fork"),
 		NoVisibilityTag: !s.WritesTags("visibility"),
@@ -354,6 +370,7 @@ func (s Source) ToGiteaListOptions() gitea.ListOptions {
 
 func (s Source) ToGiteaMapOptions() gitea.MapOptions {
 	return gitea.MapOptions{
+		Protocol:        s.Protocol,
 		NoArchivedTag:   !s.WritesTags("archived"),
 		NoForkTag:       !s.WritesTags("fork"),
 		NoVisibilityTag: !s.WritesTags("visibility"),

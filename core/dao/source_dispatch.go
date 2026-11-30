@@ -98,6 +98,16 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 			return sourceRepos{}, err
 		}
 		mapOpts := s.ToGitHubMapOptions()
+		// The protocol that gh is set to for the host of the repos
+		if mapOpts.Protocol == "" && len(repos) > 0 {
+			host, _, ok := parseGitURL(repos[0].CloneURL)
+			if !ok {
+				host, _, _ = parseGitURL(repos[0].SSHURL)
+			}
+			if mapOpts.Protocol, err = github.GitProtocol(ctx, host, nil); err != nil {
+				return sourceRepos{}, protocolError(err)
+			}
+		}
 		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial}
 		for _, r := range repos {
 			p := applySourcePath(s, ProjectFromGitHubRepo(r, mapOpts))
@@ -111,6 +121,12 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 			return sourceRepos{}, err
 		}
 		mapOpts := s.ToGiteaMapOptions()
+		// The protocol that gt is set to for the instance that is listed
+		if mapOpts.Protocol == "" && len(repos) > 0 {
+			if mapOpts.Protocol, err = gitea.GitProtocol(ctx, s.Host(), nil); err != nil {
+				return sourceRepos{}, protocolError(err)
+			}
+		}
 		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial}
 		for _, r := range repos {
 			p := applySourcePath(s, ProjectFromGiteaRepo(r, mapOpts))
@@ -119,6 +135,12 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 		return listed, nil
 	}
 	return sourceRepos{}, fmt.Errorf("source %q has no recognized provider", s.Source)
+}
+
+// protocolError says how to do without the protocol of the provider's CLI,
+// when it can't be read.
+func protocolError(err error) error {
+	return fmt.Errorf("reading the protocol that the CLI clones with: %w: set `protocol:` on the source (ssh or https), or pass --protocol to mani init", err)
 }
 
 // applySourcePath prepends the source's Path to the project's path, when set,

@@ -133,7 +133,11 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		}
 	}
 	if len(srcs) == 0 && !autoDisc {
-		return nil, fmt.Errorf("%s: nothing to refresh — no `sources:` block and auto-discovery is disabled (--auto-discovery)", configPath)
+		off := "`auto_discovery: false`"
+		if autoDiscovery != nil {
+			off = "--auto-discovery=false"
+		}
+		return nil, fmt.Errorf("%s: nothing to refresh — no `sources:` block, and auto-discovery is off (%s)", configPath, off)
 	}
 
 	var existing []Project
@@ -805,12 +809,13 @@ func parseGitURL(rawURL string) (host, repo string, ok bool) {
 		}
 	}
 
-	repo = strings.TrimSuffix(strings.Trim(repo, "/"), ".git")
+	// Lower-cased first, so that a suffix .GIT is taken off as well
+	repo = strings.TrimSuffix(strings.Trim(strings.ToLower(repo), "/"), ".git")
 	if host == "" || repo == "" {
 		return "", "", false
 	}
 
-	return strings.ToLower(host), strings.ToLower(repo), true
+	return strings.ToLower(host), repo, true
 }
 
 // sameRepository reports whether two git URLs are of one repository: the same

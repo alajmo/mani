@@ -23,6 +23,7 @@
 - Show the stream output option in the TUI when the default spec has an output that the TUI doesn't support
 - Evaluate project env after merging and validation, preserving the source of errors and skipping overridden commands.
 - Resolve displayed project paths relative to the root config.
+- Don't add git submodules, or the worktrees of a bare repository, as projects in `mani init`
 
 ## 0.32.1
 

@@ -3,6 +3,7 @@ package dao
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -163,13 +164,17 @@ func TestIsRemoteURL(t *testing.T) {
 		"ssh://git@host:2222/org/repo.git",
 		"git://example.com/repo.git",
 		"git@github.com:alajmo/mani.git",
+		"github.com:alajmo/mani.git",
+		"git.example.com:team/tool",
 	}
 	for _, u := range urls {
 		if !IsRemoteURL(u) {
 			t.Errorf("IsRemoteURL(%q) = false, want true", u)
 		}
 	}
-	names := []string{"kaka", "my-repo", "my_lib", "mani", "libs-foo"}
+	// An ssh host alias without a dot is a name, as is anything without an
+	// owner and a repo
+	names := []string{"kaka", "my-repo", "my_lib", "mani", "libs-foo", "work:acme/api", "v1.2:x", "a.b/c:d/e", `C:\repos\x`}
 	for _, n := range names {
 		if IsRemoteURL(n) {
 			t.Errorf("IsRemoteURL(%q) = true, want false (plain name)", n)
@@ -456,6 +461,72 @@ func TestFindVCSystems_SkipsUnreadableDirectories(t *testing.T) {
 	sort.Strings(paths)
 	if want := []string{"data/other", "repo"}; !reflect.DeepEqual(paths, want) {
 		t.Fatalf("found %v; want %v", paths, want)
+	}
+}
+
+func TestFindVCSystems_SubmodulesAndWorktrees(t *testing.T) {
+	// A submodule belongs to the repo that it's a submodule of, and a
+	// worktree to its repo: neither is a project of its own. A worktree of a
+	// bare repo is not one either. A repo whose git dir is elsewhere is.
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	for _, kv := range [][2]string{{"GIT_AUTHOR_NAME", "t"}, {"GIT_AUTHOR_EMAIL", "t@example.com"}, {"GIT_COMMITTER_NAME", "t"}, {"GIT_COMMITTER_EMAIL", "t@example.com"}, {"GIT_CONFIG_NOSYSTEM", "1"}, {"GIT_CONFIG_GLOBAL", os.DevNull}} {
+		t.Setenv(kv[0], kv[1])
+	}
+	git := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "protocol.file.allow=always", "-c", "init.defaultBranch=main"}, args...)...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+
+	tmp := t.TempDir()
+	upstream := filepath.Join(tmp, "upstream")
+	ws := filepath.Join(tmp, "ws")
+	for _, dir := range []string{upstream, ws} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(upstream, "init", "-q")
+	git(upstream, "commit", "-q", "--allow-empty", "-m", "x")
+
+	// The workspace is a repo with submodules, one with a slash in its name
+	git(ws, "init", "-q")
+	git(ws, "submodule", "-q", "add", upstream, "vendor/lib")
+	git(ws, "submodule", "-q", "add", "--name", "libs/b", upstream, "libs/b")
+
+	// A repo, with a worktree next to it
+	git(ws, "clone", "-q", upstream, "app")
+	git(filepath.Join(ws, "app"), "worktree", "add", "-q", "-b", "feat", "../app-feat")
+
+	// A bare repo, with worktrees next to it
+	git(ws, "clone", "-q", "--bare", upstream, "tool.git")
+	git(filepath.Join(ws, "tool.git"), "worktree", "add", "-q", "../tool-main", "main")
+	git(filepath.Join(ws, "tool.git"), "worktree", "add", "-q", "-b", "feat", "../tool-feat")
+
+	// A repo whose git dir is outside of it
+	git(ws, "init", "-q", "--separate-git-dir", filepath.Join(tmp, "elsewhere.git"), "separate")
+
+	projects, err := FindVCSystems(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, p := range projects {
+		paths = append(paths, filepath.ToSlash(p.Path))
+	}
+	sort.Strings(paths)
+	if want := []string{"app", "separate"}; !reflect.DeepEqual(paths, want) {
+		t.Fatalf("found %v; want %v", paths, want)
+	}
+	for _, p := range projects {
+		if p.Path == "app" && (len(p.WorktreeList) != 1 || p.WorktreeList[0].Path != "../app-feat") {
+			t.Fatalf("worktrees of app = %+v", p.WorktreeList)
+		}
 	}
 }
 

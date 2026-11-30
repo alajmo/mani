@@ -43,18 +43,23 @@ func (w *ThreadSafeWriter) Write(p []byte) (n int, err error) {
 
 // scheduleDraw coalesces repaints: the first write in an interval arms a timer,
 // writes within the interval are dropped, and the timer repaints the whole
-// accumulated buffer. drawScheduled is cleared before App.Draw() so writes that
-// arrive during the draw schedule the next one (no lost trailing output).
-// App.Draw() routes through the event loop, so it is safe from the run goroutine.
+// accumulated buffer, on the event loop. drawScheduled is cleared there, just
+// before the draw, so writes that arrive after it schedule the next one (no
+// lost trailing output). Until the event loop draws, no other draw is
+// scheduled: while it is busy, or suspended for an editor, the timers don't
+// pile up, each waiting for it.
 func (w *ThreadSafeWriter) scheduleDraw() {
 	if !w.drawScheduled.CompareAndSwap(false, true) {
 		return
 	}
 
 	time.AfterFunc(writerDrawInterval, func() {
-		w.drawScheduled.Store(false)
-		if App != nil {
-			App.Draw()
+		if App == nil {
+			w.drawScheduled.Store(false)
+			return
 		}
+		App.QueueUpdateDraw(func() {
+			w.drawScheduled.Store(false)
+		})
 	})
 }

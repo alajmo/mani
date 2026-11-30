@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -573,14 +574,27 @@ func IsGitWorktree(path string) (bool, error) {
 		gitDir = filepath.Clean(gitDir)
 	}
 
-	// Check if it matches the worktree pattern: <parent-repo>/.git/worktrees/<name>
-	sep := string(filepath.Separator)
-	pattern := sep + ".git" + sep + "worktrees" + sep
-	if strings.Contains(gitDir, pattern) {
+	// The git dir of a linked worktree is <git dir>/worktrees/<name>, of a repo
+	// (.git) or of a bare repo (repo.git), and has a commondir file that
+	// points to the git dir of that repo
+	if filepath.Base(filepath.Dir(gitDir)) == "worktrees" {
+		return true, nil
+	}
+	if _, err := os.Stat(filepath.Join(gitDir, "commondir")); err == nil {
 		return true, nil
 	}
 
 	return false, nil
+}
+
+// IsGitSubmodule reports whether the repository at path is a submodule of
+// another repository, which manages it. The .git of a submodule is a file.
+func IsGitSubmodule(path string) bool {
+	if info, err := os.Stat(filepath.Join(path, ".git")); err != nil || info.IsDir() {
+		return false
+	}
+	out, err := exec.Command("git", "-C", path, "rev-parse", "--show-superproject-working-tree").Output()
+	return err == nil && strings.TrimSpace(string(out)) != ""
 }
 
 func FindVCSystems(rootPath string) ([]Project, error) {
@@ -615,9 +629,15 @@ func FindVCSystems(rootPath string) ([]Project, error) {
 			name := filepath.Base(path)
 			relPath, _ := filepath.Rel(rootPath, path)
 
-			// Check if this is a worktree (skip worktrees, they belong to parent)
+			// Check if this is a worktree (skip worktrees, they belong to parent).
+			// A worktree of a bare repo is skipped as well: a bare repo is not
+			// a project.
 			isWorktree, _ := IsGitWorktree(path)
 			if isWorktree {
+				return filepath.SkipDir
+			}
+			// A submodule belongs to the repo that it is a submodule of
+			if IsGitSubmodule(path) {
 				return filepath.SkipDir
 			}
 

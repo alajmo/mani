@@ -314,6 +314,16 @@ func TestInitItems_AreReadBackAsTheyAre(t *testing.T) {
 	if err := yaml.Unmarshal([]byte("  "+initSourceItem(s)+"\n"), &srcs); err != nil || len(srcs) != 1 || srcs[0]["source"] != "github/acme" {
 		t.Fatalf("source = %v, %v\n%s", srcs, err, initSourceItem(s))
 	}
+	if _, ok := srcs[0]["protocol"]; ok {
+		t.Fatalf("a protocol is written without one:\n%s", initSourceItem(s))
+	}
+
+	// With --protocol, it's written, and read back
+	s.Protocol = "https"
+	var read []sources.Source
+	if err := yaml.Unmarshal([]byte("  "+initSourceItem(s)+"\n"), &read); err != nil || len(read) != 1 || read[0].Protocol != "https" {
+		t.Fatalf("source = %+v, %v\n%s", read, err, initSourceItem(s))
+	}
 }
 
 func TestCheckDocumentMarkers(t *testing.T) {
