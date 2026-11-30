@@ -138,6 +138,15 @@ second line" --color=false
 			TestCmd:    "mani project add github.com:org/new-repo.git --color=false",
 			WantErr:    false,
 		},
+
+		{
+			// There is no one to confirm, also not with an answer from a pipe:
+			// nothing is removed, and it is an error
+			TestName:   "Error when removing a project without a terminal to confirm on",
+			InputFiles: []string{"mani-project-remove/mani.yaml"},
+			TestCmd:    "printf 'y\\n' | mani project rm legacy --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

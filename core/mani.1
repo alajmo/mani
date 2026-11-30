@@ -468,7 +468,8 @@ Remove a project from mani.yaml.
 
 Only the project entry is removed. Comments above it are kept, as is all other
 formatting. The project's files on disk are NOT deleted. You are prompted for confirmation unless --force is
-given.
+given. Without a terminal to confirm on (in a script, or with input from a
+pipe), it is an error unless --force is given.
 
 
 .B Available Options:

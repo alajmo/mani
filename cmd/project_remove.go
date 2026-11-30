@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/alajmo/mani/core"
 	"github.com/alajmo/mani/core/dao"
@@ -23,7 +24,8 @@ func projectRemoveCmd(config *dao.Config, configErr *error) *cobra.Command {
 
 Only the project entry is removed. Comments above it are kept, as is all other
 formatting. The project's files on disk are NOT deleted. You are prompted for confirmation unless --force is
-given.`,
+given. Without a terminal to confirm on (in a script, or with input from a
+pipe), it is an error unless --force is given.`,
 
 		Example: `  # Remove a project (prompts for confirmation)
   mani project rm my-repo
@@ -49,9 +51,16 @@ given.`,
 				core.CheckIfError(&core.ProjectInImportedConfig{Name: name, Config: config.Path, DefinedIn: project.GetContext()})
 			}
 
-			if !force && !confirm(fmt.Sprintf("Remove project `%s` from %s?", name, config.Path)) {
-				fmt.Println("Aborted.")
-				return
+			if !force {
+				// The prompt is written to stdout, and answered on stdin. Without
+				// a terminal there is no one to answer it: a script passes --force
+				if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+					core.CheckIfError(fmt.Errorf("there is no terminal to confirm on: pass --force to remove project `%s` without confirmation", name))
+				}
+				if !confirm(fmt.Sprintf("Remove project `%s` from %s?", name, config.Path)) {
+					fmt.Println("Aborted.")
+					return
+				}
 			}
 
 			core.CheckIfError(dao.RemoveProject(config.Path, name))
