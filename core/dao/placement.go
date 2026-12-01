@@ -32,9 +32,10 @@ type placer struct {
 	// when they are not absolute
 	root string
 
-	// hosts are the hosts that the sources list from: two repos of one owner
-	// and name on two of them are two repos (see sameRepository)
-	hosts map[string]bool
+	// knownHost reports whether a host is one that the sources list from: two
+	// repos of one owner and name on two of them are two repos (see
+	// sameRepository)
+	knownHost func(host string) bool
 
 	names map[string]Project // what has a name
 	dirs  map[string]Project // what has a directory
@@ -45,14 +46,14 @@ type placer struct {
 	conflicts []Conflict
 }
 
-func newPlacer(dirOf func(p Project) string, root string, hosts map[string]bool) *placer {
+func newPlacer(dirOf func(p Project) string, root string, knownHost func(host string) bool) *placer {
 	return &placer{
-		dirOf: dirOf,
-		root:  root,
-		hosts: hosts,
-		names: map[string]Project{},
-		dirs:  map[string]Project{},
-		disk:  map[string]Project{},
+		dirOf:     dirOf,
+		root:      root,
+		knownHost: knownHost,
+		names:     map[string]Project{},
+		dirs:      map[string]Project{},
+		disk:      map[string]Project{},
 	}
 }
 
@@ -73,7 +74,7 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 	// is there would be taken for it. A clone of the repository itself is
 	// the repository, cloned already.
 	if !dirTaken {
-		if what, ok := pl.onDisk(dir); ok && (!what.repo || !sameRepository(what.url, p.URL, pl.hosts)) {
+		if what, ok := pl.onDisk(dir); ok && (!what.repo || !sameRepository(what.url, p.URL, pl.knownHost)) {
 			held := "something that is not a git repository"
 			switch {
 			case what.repo && what.url != "":

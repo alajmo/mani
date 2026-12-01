@@ -66,6 +66,10 @@ pipe), it is an error unless --force is given.`,
 			core.CheckIfError(dao.RemoveProject(config.Path, name))
 
 			fmt.Printf("Removed project `%s` from %s\n", name, config.Path)
+			// Removing it from a config leaves the definitions in the others
+			if others := project.DefinedElsewhere(config.Path); len(others) > 0 {
+				fmt.Printf("`%s` is still a project: it is defined in %s as well\n", name, strings.Join(others, ", "))
+			}
 		},
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			if *configErr != nil || len(args) == 1 {

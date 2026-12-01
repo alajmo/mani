@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -302,7 +303,13 @@ func addCommand(c dao.Conflict) string {
 	if c.KeepPath {
 		dir = shellQuote(projectPath)
 	} else if parent := path.Dir(filepath.ToSlash(projectPath)); parent != "." {
-		dir = shellQuote(parent) + "/<name>"
+		// PowerShell doesn't join a quoted and a plain part into one
+		// argument: the placeholder is quoted with the path
+		if windows {
+			dir = shellQuote(parent + "/<name>")
+		} else {
+			dir = shellQuote(parent) + "/<name>"
+		}
 	}
 
 	cmd := "mani project add " + shellQuote(p.URL) + " --name <name>"
@@ -312,14 +319,39 @@ func addCommand(c dao.Conflict) string {
 	return cmd
 }
 
-// shellQuote quotes s for a shell, when it has to be.
+// windows is set when the commands that are suggested are run in PowerShell,
+// the shell of Windows, and not in a POSIX shell.
+var windows = runtime.GOOS == "windows"
+
+// shellQuote quotes s for the shell, when it has to be: PowerShell on Windows,
+// a POSIX shell (bash) elsewhere.
 func shellQuote(s string) string {
+	if windows {
+		return powershellQuote(s)
+	}
 	plain := func(r rune) bool {
 		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("@%+=:,./-_", r)
 	}
 	for _, r := range s {
 		if !plain(r) {
 			return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+		}
+	}
+	if s == "" {
+		return "''"
+	}
+	return s
+}
+
+// powershellQuote quotes s for PowerShell, when it has to be. In single quotes,
+// a ' is written twice.
+func powershellQuote(s string) string {
+	plain := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune(`./-_:\`, r)
+	}
+	for _, r := range s {
+		if !plain(r) {
+			return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 		}
 	}
 	if s == "" {

@@ -724,11 +724,11 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 	// what is on disk, so the generated mani.yaml never carries a duplicate
 	// project key. Nothing is renamed: of two clones of one name, the first
 	// one found keeps it.
-	var hosts map[string]bool
+	var knownHost func(host string) bool
 	if listing != nil {
-		hosts = listing.hosts
+		knownHost = func(host string) bool { return listing.hosts[host] }
 	}
-	projects, placed := reconcileDiscovered(projects, prs, useSource, initFlags.Source, configDir, hosts)
+	projects, placed := reconcileDiscovered(projects, prs, useSource, initFlags.Source, configDir, knownHost)
 	conflicts = append(conflicts, placed...)
 
 	funcMap := template.FuncMap{
@@ -869,12 +869,12 @@ func keepValidNames(projects []Project, source string) ([]Project, []Conflict) {
 // clones of one remote are two distinct projects, as for plain `mani init`.
 // So are duplicate URLs *within* the discovered set, in both cases.
 //
-// The directories are relative to root, the directory of the config. hosts are
-// the hosts that the source lists from.
-func reconcileDiscovered(collected, discovered []Project, fromSource bool, source, root string, hosts map[string]bool) ([]Project, []Conflict) {
+// The directories are relative to root, the directory of the config. knownHost
+// reports whether a host is one that the source lists from.
+func reconcileDiscovered(collected, discovered []Project, fromSource bool, source, root string, knownHost func(host string) bool) ([]Project, []Conflict) {
 	pl := newPlacer(func(p Project) string {
 		return filepath.Clean(displayPath(p))
-	}, root, hosts)
+	}, root, knownHost)
 	for _, p := range discovered {
 		pl.disk[pl.dirOf(p)] = p
 	}

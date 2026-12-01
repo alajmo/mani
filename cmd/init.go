@@ -147,7 +147,7 @@ probe and go directly to the right endpoint.`,
 
 	cmd.Flags().StringVar(&initFlags.Source, "source", "", "remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)")
 	cmd.Flags().StringVar(&initFlags.SourcePath, "source-path", "", "common path prefix under which the source's projects are placed")
-	cmd.Flags().IntVar(&initFlags.Limit, "limit", 1000, "maximum number of repositories to fetch from the remote source")
+	cmd.Flags().IntVar(&initFlags.Limit, "limit", 1000, "maximum number of repositories to add from the remote source (excluded ones don't count)")
 	cmd.Flags().StringVar(&initFlags.Protocol, "protocol", "", "the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)")
 	cmd.Flags().StringSliceVar(&initFlags.TagsFrom, "tags-from", slices.Clone(sources.AllTagKinds), "the tags that the projects get: archived, fork, visibility and topics (comma-separated, empty for none)")
 	cmd.Flags().BoolVar(&initFlags.ExcludeArchived, "exclude-archived", true, "leave out the archived repositories of the source (--exclude-archived=false to add them)")

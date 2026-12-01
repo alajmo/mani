@@ -41,15 +41,19 @@ type sourceRepos struct {
 	// empty when nothing is listed and the source has no `protocol`.
 	Protocol string
 
-	// Excluded holds the keys of the listed repos that the `exclude:` block of
-	// the source leaves out. They exist upstream, and are never added.
-	Excluded map[string]bool
+	// Excluded holds the listed repos that the `exclude:` block of the source
+	// leaves out. They exist upstream, and are never added.
+	//
+	// The keys of these repos are made when they are looked up (leftOut): the
+	// path that an instance is served under, which a key leaves out, may only
+	// be known after the listing (Paths).
+	Excluded []Project
 
-	// Archived and Forks hold the keys of the listed repos that are archived,
-	// and that are forks. Whether the source leaves them out depends on its
-	// `archived` and `fork` switches, which a complete listing doesn't have.
-	Archived map[string]bool
-	Forks    map[string]bool
+	// Archived and Forks hold the listed repos that are archived, and that are
+	// forks. Whether the source leaves them out depends on its `archived` and
+	// `fork` switches, which a complete listing doesn't have.
+	Archived []Project
+	Forks    []Project
 }
 
 // add appends a repo to the listing, with what is known of it: whether it is
@@ -58,20 +62,14 @@ type sourceRepos struct {
 func (l *sourceRepos) add(s sources.Source, p Project, archived, fork bool, topics []string) {
 	l.Projects = append(l.Projects, p)
 
-	mark := func(set *map[string]bool) {
-		if *set == nil {
-			*set = map[string]bool{}
-		}
-		(*set)[projectKey(p)] = true
-	}
 	if s.Excludes(p.Name, topics) {
-		mark(&l.Excluded)
+		l.Excluded = append(l.Excluded, p)
 	}
 	if archived {
-		mark(&l.Archived)
+		l.Archived = append(l.Archived, p)
 	}
 	if fork {
-		mark(&l.Forks)
+		l.Forks = append(l.Forks, p)
 	}
 }
 
@@ -80,17 +78,17 @@ func (l *sourceRepos) add(s sources.Source, p Project, archived, fork bool, topi
 // forks if it doesn't include them. They exist upstream, and are never added.
 func (l sourceRepos) leftOut(s sources.Source) map[string]bool {
 	out := map[string]bool{}
-	for key := range l.Excluded {
-		out[key] = true
+	for _, p := range l.Excluded {
+		out[projectKey(p)] = true
 	}
 	if !s.IncludesArchived() {
-		for key := range l.Archived {
-			out[key] = true
+		for _, p := range l.Archived {
+			out[projectKey(p)] = true
 		}
 	}
 	if !s.IncludesForks() {
-		for key := range l.Forks {
-			out[key] = true
+		for _, p := range l.Forks {
+			out[projectKey(p)] = true
 		}
 	}
 	return out

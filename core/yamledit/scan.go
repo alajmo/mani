@@ -342,9 +342,14 @@ func isBlockIndicator(val string) bool {
 }
 
 // scanInline walks an inline region (or a flow continuation line),
-// updating bracket depth and quote state. A "#" comment outside any
-// bracket or quote terminates the scan.
+// updating bracket depth and quote state. A quote only starts a quoted scalar
+// where a scalar starts: at the start of the region, or after one of [ { , : ?
+// and blanks. One inside a plain scalar (it's) is a character of it. A "#"
+// after a blank, outside a quoted scalar, starts a comment, which ends the
+// scan, also inside a flow collection.
 func scanInline(s string, depth int, inQuote bool, q byte) (int, bool, byte) {
+	// The last character outside a quoted scalar that is not a blank
+	var prev byte
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if inQuote {
@@ -357,6 +362,7 @@ func scanInline(s string, depth int, inQuote bool, q byte) (int, bool, byte) {
 					continue
 				}
 				inQuote = false
+				prev = c
 				continue
 			}
 			bs := 0
@@ -365,13 +371,18 @@ func scanInline(s string, depth int, inQuote bool, q byte) (int, bool, byte) {
 			}
 			if bs%2 == 0 {
 				inQuote = false
+				prev = c
 			}
 			continue
 		}
 		switch c {
+		case ' ', '\t':
+			continue
 		case '\'', '"':
-			inQuote = true
-			q = c
+			if prev == 0 || strings.IndexByte("[{,:?", prev) >= 0 {
+				inQuote = true
+				q = c
+			}
 		case '[', '{':
 			depth++
 		case ']', '}':
@@ -379,10 +390,11 @@ func scanInline(s string, depth int, inQuote bool, q byte) (int, bool, byte) {
 				depth--
 			}
 		case '#':
-			if depth == 0 && i > 0 && s[i-1] == ' ' {
+			if i == 0 || s[i-1] == ' ' || s[i-1] == '\t' {
 				return depth, inQuote, q
 			}
 		}
+		prev = c
 	}
 	return depth, inQuote, q
 }

@@ -243,7 +243,7 @@ init [flags]
       --exclude-repos strings    repositories of the source to leave out, by name or glob pattern (comma-separated)
       --exclude-topics strings   leave out the repositories of the source with one of these topics (comma-separated)
   -h, --help                     help for init
-      --limit int                maximum number of repositories to fetch from the remote source (default 1000)
+      --limit int                maximum number of repositories to add from the remote source (excluded ones don't count) (default 1000)
       --protocol string          the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)
       --source string            remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)
       --source-path string       common path prefix under which the source's projects are placed
@@ -545,7 +545,8 @@ A repository URL is required — either as the argument or via --url:
     name: write it as git@work:org/repo, or pass it with --url.
   - A plain name needs --url to supply the repository.
 
-A project name can't have a quote or a bracket (' " [ ] { }).
+A project name can't have a quote or a bracket (' " [ ] { }), and a tag can't
+have a '.
 
 The project is appended to the 'projects:' mapping and cloned on the next
 'mani sync'. Comments and formatting elsewhere in mani.yaml are preserved.

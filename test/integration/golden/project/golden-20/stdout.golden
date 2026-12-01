@@ -1,0 +1,18 @@
+Index: 20
+Name: Remove a project that an imported config defines as well
+WantErr: false
+Cmd:
+printf 'projects:\n  api:\n    url: git@github.com:org/api.git\n' > shared.yaml;
+printf 'import:\n  - shared.yaml\nprojects:\n  api:\n    tags: [local]\n' > mani.yaml;
+mani project rm api --force --color=false;
+mani list projects --color=false
+
+
+---
+Removed project `api` from /home/test/test/tmp/golden/project/golden-20/mani.yaml
+`api` is still a project: it is defined in /home/test/test/tmp/golden/project/golden-20/shared.yaml as well
+
+ Project 
+---------
+ api     
+

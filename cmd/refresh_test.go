@@ -40,3 +40,33 @@ func TestAddCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestAddCommand_PowerShell(t *testing.T) {
+	// On Windows, the command is pasted into PowerShell: in single quotes, a
+	// ' is written twice, and a quoted part is not joined to a plain one
+	prev := windows
+	windows = true
+	t.Cleanup(func() { windows = prev })
+
+	for _, tt := range []struct {
+		conflict dao.Conflict
+		want     string
+	}{
+		{
+			dao.Conflict{Project: dao.Project{Name: "joe's-tools", Path: "joe's-tools", URL: "https://github.com/joe/tools"}, KeepPath: true},
+			"mani project add https://github.com/joe/tools --name <name> --path 'joe''s-tools'",
+		},
+		{
+			dao.Conflict{Project: dao.Project{Name: "api", Path: "acme/api", URL: "git@github.com:acme/api.git"}},
+			"mani project add 'git@github.com:acme/api.git' --name <name> --path 'acme/<name>'",
+		},
+		{
+			dao.Conflict{Project: dao.Project{Name: "x", Path: "libs\\x", URL: "https://h.example.com/o/x"}, KeepPath: true},
+			`mani project add https://h.example.com/o/x --name <name> --path libs\x`,
+		},
+	} {
+		if got := addCommand(tt.conflict); got != tt.want {
+			t.Errorf("addCommand(%+v)\n got: %s\nwant: %s", tt.conflict.Project, got, tt.want)
+		}
+	}
+}

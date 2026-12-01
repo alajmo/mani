@@ -403,3 +403,29 @@ func TestDecodePages(t *testing.T) {
 		}
 	}
 }
+
+func TestTruncate_ExcludedReposDontCount(t *testing.T) {
+	// The repos that the source excludes don't count towards its limit, and
+	// are kept up to the last repo that counts, for the source to know them
+	repos := []Repo{{Name: "sandbox-1"}, {Name: "api"}, {Name: "sandbox-2"}, {Name: "web"}, {Name: "cli"}, {Name: "sandbox-3"}}
+	sandbox := func(name string, _ []string) bool { return strings.HasPrefix(name, "sandbox-") }
+	for _, tt := range []struct {
+		limit    int
+		excludes func(string, []string) bool
+		want     []string
+	}{
+		{2, sandbox, []string{"sandbox-1", "api", "sandbox-2", "web"}},
+		{3, sandbox, []string{"sandbox-1", "api", "sandbox-2", "web", "cli"}},
+		{9, sandbox, []string{"sandbox-1", "api", "sandbox-2", "web", "cli", "sandbox-3"}},
+		{0, sandbox, []string{"sandbox-1", "api", "sandbox-2", "web", "cli", "sandbox-3"}},
+		{2, nil, []string{"sandbox-1", "api"}},
+	} {
+		var got []string
+		for _, r := range truncate(repos, tt.limit, tt.excludes) {
+			got = append(got, r.Name)
+		}
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("limit %d: got %v, want %v", tt.limit, got, tt.want)
+		}
+	}
+}

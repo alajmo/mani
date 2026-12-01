@@ -261,14 +261,17 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		}
 		return filepath.Clean(abs)
 	}
-	// The hosts that the sources list from
-	hosts := map[string]bool{}
-	for _, listing := range listings {
-		for host := range listing.hosts {
-			hosts[host] = true
+	// The hosts that the sources list from, as they are when they are asked:
+	// a complete listing that is fetched later may add one
+	knownHost := func(host string) bool {
+		for _, listing := range listings {
+			if listing.hosts[host] {
+				return true
+			}
 		}
+		return false
 	}
-	pl := newPlacer(dirOf, "", hosts)
+	pl := newPlacer(dirOf, "", knownHost)
 
 	// The keys of the projects of the loaded config, made now that the paths
 	// of the instances of the sources are known
@@ -286,7 +289,9 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	for _, p := range configured {
 		// The paths of the loaded config are absolute
 		knownDir[filepath.Clean(p.Path)] = true
-		if !removed[p.Name] {
+		// A project that another config defines as well is a project still
+		// when it is removed from this one: it keeps its name and directory
+		if !removed[p.Name] || len(p.DefinedElsewhere(configPath)) > 0 {
 			pl.take(p)
 		}
 	}
@@ -312,10 +317,10 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			// of the source: a project without a URL in the directory of the
 			// repo, or one with the URL of the repo on another host (an ssh
 			// host alias), in its directory or under its name.
-			if owner, ok := pl.dirs[dirOf(p)]; ok && (owner.URL == "" || sameRepository(owner.URL, p.URL, pl.hosts)) {
+			if owner, ok := pl.dirs[dirOf(p)]; ok && (owner.URL == "" || sameRepository(owner.URL, p.URL, pl.knownHost)) {
 				continue
 			}
-			if holder, ok := pl.names[p.Name]; ok && sameRepository(holder.URL, p.URL, pl.hosts) {
+			if holder, ok := pl.names[p.Name]; ok && sameRepository(holder.URL, p.URL, pl.knownHost) {
 				continue
 			}
 
@@ -892,22 +897,35 @@ func instancePathOf(cloneURL, fullName string) (host, path string) {
 	return strings.ToLower(u.Hostname()), prefix
 }
 
+// publicHosts are hosts of git that no ssh host alias is named after.
+var publicHosts = map[string]bool{
+	"github.com":    true,
+	"gitlab.com":    true,
+	"bitbucket.org": true,
+	"codeberg.org":  true,
+	"gitea.com":     true,
+}
+
 // sameRepository reports whether two git URLs are of one repository: the same
 // owner and name, on one host. Two hosts are only taken for two instances when
-// sources list from both of them (hosts): any other host may be an ssh host
-// alias of the other one. A clone that is made through an alias
-// (git@work:acme/api.git) is a clone of the repository that a source lists as
-// git@github.com:acme/api.git, and acme/api of github.com is not acme/api of
-// codeberg.org. A repo without a remote is no clone of anything.
-func sameRepository(a, b string, hosts map[string]bool) bool {
+// both are known: public hosts, or hosts that sources list from (known). Any
+// other host may be an ssh host alias of the other one. A clone that is made
+// through an alias (git@work:acme/api.git) is a clone of the repository that a
+// source lists as git@github.com:acme/api.git, and acme/api of github.com is
+// not acme/api of codeberg.org, nor of gitlab.com. A repo without a remote is
+// no clone of anything.
+func sameRepository(a, b string, known func(host string) bool) bool {
 	if a == "" || b == "" {
 		return false
 	}
 
+	isHost := func(host string) bool {
+		return publicHosts[host] || known != nil && known(host)
+	}
 	hostA, repoA, okA := parseGitURL(a)
 	hostB, repoB, okB := parseGitURL(b)
 	if okA && okB {
-		return repoA == repoB && (hostA == hostB || !hosts[hostA] || !hosts[hostB])
+		return repoA == repoB && (hostA == hostB || !isHost(hostA) || !isHost(hostB))
 	}
 
 	return strings.TrimSpace(a) == strings.TrimSpace(b)

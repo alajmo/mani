@@ -99,6 +99,10 @@ type ListOptions struct {
 	Limit    int
 	Archived *bool
 	Fork     *bool
+
+	// Excludes reports whether the source leaves a repo out: those don't
+	// count towards Limit
+	Excludes func(name string, topics []string) bool
 }
 
 type MapOptions struct {
@@ -187,10 +191,27 @@ func ListAll(ctx context.Context, opts ListOptions, run Runner) ([]Repo, bool, e
 
 	repos = ownedBy(repos, opts.Name)
 	repos = filter(repos, opts)
-	if opts.Limit > 0 && len(repos) > opts.Limit {
-		repos = repos[:opts.Limit]
+	return truncate(repos, opts.Limit, opts.Excludes), partial, nil
+}
+
+// truncate keeps the repos up to the limit. The repos that excludes leaves out
+// don't count towards it: they are kept, before the last repo that counts, so
+// that what they are is known.
+func truncate(repos []Repo, limit int, excludes func(name string, topics []string) bool) []Repo {
+	if limit <= 0 {
+		return repos
 	}
-	return repos, partial, nil
+	counted := 0
+	for i, r := range repos {
+		if excludes != nil && excludes(r.Name, r.Topics) {
+			continue
+		}
+		counted++
+		if counted == limit {
+			return repos[:i+1]
+		}
+	}
+	return repos
 }
 
 // withHost returns run, with the `gt api` requests made to the instance of a

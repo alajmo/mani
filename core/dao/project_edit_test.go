@@ -601,7 +601,7 @@ func TestAddProject_TagCantStartWithQuestionMark(t *testing.T) {
 		}
 	}
 
-	want := []string{"a b", "#x", "x: y", "-x", "a,b", "[x]", "null", "123", "it's", "c++", "a?", "what ?"}
+	want := []string{"a b", "#x", "x: y", "-x", "a,b", "[x]", "null", "123", "c++", "a?", "what ?"}
 	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y", Tags: want}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -887,5 +887,53 @@ func TestEdit_EmptyFlowMappingOfProjects(t *testing.T) {
 	path = writeConfig(t, "projects: {a: {url: x}}\n")
 	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "u"}, nil); err == nil || !strings.Contains(err.Error(), "not supported for editing") {
 		t.Fatalf("add: err = %v", err)
+	}
+}
+
+func TestEdit_QuotesAndCommentsInFlowCollections(t *testing.T) {
+	// A quote starts a quoted scalar only where a scalar starts: one in a
+	// plain scalar is a character of it. A comment can be in a flow
+	// collection. Neither keeps the projects after it from being edited.
+	for _, value := range []string{
+		"tags: [frontend, it's-fine]",
+		`tags: [say "hi", x]`,
+		"tags: ['a, b', c]",
+		"tags: ['it''s']",
+		`tags: ["a\"b", c]`,
+		"env: {K: 'v', L: it's}",
+		"tags: [\n      a, # don't\n      b\n    ]",
+		"tags: [\n      a, # see: 'x\n      b\n    ]",
+		"tags: [a, 'b # c']",
+	} {
+		input := "projects:\n  web:\n    url: x\n    " + value + "\n  api:\n    url: y\n"
+		path := writeConfig(t, input)
+		if err := AddProject(path, Project{Name: "z", Path: "z", URL: "u"}, nil); err != nil {
+			t.Errorf("%q: add: %v", value, err)
+			continue
+		}
+		if err := RemoveProject(path, "api"); err != nil {
+			t.Errorf("%q: remove: %v", value, err)
+			continue
+		}
+		if err := RemoveProject(path, "z"); err != nil {
+			t.Errorf("%q: remove: %v", value, err)
+			continue
+		}
+		if got, want := readConfig(t, path), "projects:\n  web:\n    url: x\n    "+value+"\n"; got != want {
+			t.Errorf("%q:\n got %q\nwant %q", value, got, want)
+		}
+	}
+}
+
+func TestAddProject_TagWithAnApostrophe(t *testing.T) {
+	input := "projects:\n  a:\n    url: x\n"
+	path := writeConfig(t, input)
+	err := AddProject(path, Project{Name: "b", Path: "b", URL: "u", Tags: []string{"ok", "it's"}}, nil)
+	var invalid *core.TagInvalid
+	if !errors.As(err, &invalid) || invalid.Name != "it's" {
+		t.Fatalf("err = %v, want TagInvalid for it's", err)
+	}
+	if got := readConfig(t, path); got != input {
+		t.Fatalf("the config was modified: %q", got)
 	}
 }

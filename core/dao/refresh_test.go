@@ -1896,11 +1896,14 @@ func TestSameRepository(t *testing.T) {
 		{"https://github.com/acme/api", "https://codeberg.org/acme/api.git", false},
 		{"git@github.com-work:acme/api.git", "git@github.com:acme/api.git", true},
 		{"git@ssh.gitea.example.com:acme/api.git", "https://gitea.example.com/acme/api", true},
-		{"git@gitlab.com:acme/api.git", "git@github.com:acme/api.git", true},
+
+		// A public host is no alias, also when no source lists from it
+		{"git@gitlab.com:acme/api.git", "git@github.com:acme/api.git", false},
+		{"git@work:acme/api.git", "https://git.example.com/acme/api", true},
 	}
 	hosts := map[string]bool{"github.com": true, "codeberg.org": true, "gitea.example.com": true}
 	for _, c := range cases {
-		if got := sameRepository(c.a, c.b, hosts); got != c.want {
+		if got := sameRepository(c.a, c.b, func(host string) bool { return hosts[host] }); got != c.want {
 			t.Errorf("sameRepository(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
 		}
 	}
@@ -2531,5 +2534,88 @@ func TestInstancePathOf(t *testing.T) {
 		if host != tt.host || path != tt.path {
 			t.Errorf("instancePathOf(%q, %q) = %q, %q; want %q, %q", tt.url, tt.full, host, path, tt.host, tt.path)
 		}
+	}
+}
+
+func TestRefresh_InstanceUnderAPathLeavesOutWhatItExcludes(t *testing.T) {
+	// The repos of an instance under a path that the source excludes, by name
+	// or by topic, are left out: the path is known when they are looked up
+	t.Cleanup(resetInstancePaths)
+	path := writeConfig(t, "sources:\n  - source: gitea/acme\n    exclude:\n      repos: [sandbox]\n      topics: [deprecated]\nprojects:\n")
+	fetch := func(_ context.Context, src sources.Source) (sourceRepos, error) {
+		var listed sourceRepos
+		listRepo(&listed, src, Project{Name: "api", Path: "api", URL: "https://host.example.com/gitea/acme/api.git"})
+		listRepo(&listed, src, Project{Name: "sandbox", Path: "sandbox", URL: "https://host.example.com/gitea/acme/sandbox.git"})
+		listRepo(&listed, src, Project{Name: "old", Path: "old", URL: "https://host.example.com/gitea/acme/old.git", Tags: []string{"deprecated"}})
+		listed.Paths = map[string]string{"host.example.com": "gitea"}
+		return listed, nil
+	}
+	off := false
+	res, err := refreshMani(path, false, true, fetch, &off, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"api"}) {
+		t.Fatalf("added = %v, want [api]", got)
+	}
+}
+
+func TestRefresh_TheNameOfARepoIsHeldOnAnotherPublicHost(t *testing.T) {
+	// A project with the repo of one owner and name on gitlab.com holds the
+	// name: the repo of github.com is another repo, and is reported
+	path := writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  alpha:\n    path: gl/alpha\n    url: git@gitlab.com:acme/alpha.git\n")
+	fetch := fixedFetch([]Project{
+		{Name: "alpha", Path: "alpha", URL: "git@github.com:acme/alpha.git"},
+		{Name: "beta", Path: "beta", URL: "git@github.com:acme/beta.git"},
+	})
+	off := false
+	res, err := refreshMani(path, false, true, fetch, &off, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"git@github.com:acme/alpha.git": "the name alpha is taken by git@gitlab.com:acme/alpha.git"}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"beta"}) || !reflect.DeepEqual(notAdded(res), want) {
+		t.Fatalf("added = %v, not added = %v", got, notAdded(res))
+	}
+}
+
+func TestRefresh_PruneOfAProjectThatAnImportDefines(t *testing.T) {
+	// api is in the config and in a config that it imports. Pruned from the
+	// config, it is a project still: its name and directory stay taken.
+	path := writeConfig(t, "sources:\n  - source: github/acme\n  - source: github/beta\nprojects:\n  api:\n    url: git@github.com:acme/api.git\n")
+	dir := filepath.Dir(path)
+	configured := []Project{{
+		Name: "api", Path: filepath.Join(dir, "api"), URL: "git@github.com:acme/api.git",
+		definedIn: []string{path, filepath.Join(dir, "shared.yaml")},
+	}}
+	fetch := func(_ context.Context, s sources.Source) (sourceRepos, error) {
+		if s.Name() == "beta" {
+			return sourceRepos{Projects: []Project{{Name: "api", Path: "api", URL: "git@github.com:beta/api.git"}}}, nil
+		}
+		return sourceRepos{Projects: []Project{{Name: "web", Path: "web", URL: "git@github.com:acme/web.git"}}}, nil
+	}
+	off := false
+	res, err := refreshMani(path, true, true, fetch, &off, configured, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Removed); !reflect.DeepEqual(got, []string{"api"}) {
+		t.Fatalf("removed = %v, want [api]", got)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"web"}) {
+		t.Fatalf("added = %v, want [web]", got)
+	}
+	if got := notAdded(res)["git@github.com:beta/api.git"]; !strings.HasPrefix(got, "the name api is taken by") {
+		t.Fatalf("not added = %v", notAdded(res))
+	}
+
+	// Defined in the config only, the name is free
+	configured[0].definedIn = []string{path}
+	res, err = refreshMani(path, true, true, fetch, &off, configured, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"web", "api"}) {
+		t.Fatalf("added = %v, want [web api]", got)
 	}
 }

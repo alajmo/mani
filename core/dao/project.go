@@ -33,6 +33,10 @@ type Project struct {
 	context      string
 	contextLine  int
 	RelPath      string
+
+	// definedIn holds the config files that define the project: one, or
+	// several whose definitions are combined
+	definedIn []string
 }
 
 type Remote struct {
@@ -47,6 +51,30 @@ type Worktree struct {
 
 func (p *Project) GetContext() string {
 	return p.context
+}
+
+// DefinedIn returns the config files that define the project.
+func (p *Project) DefinedIn() []string {
+	return p.definedIn
+}
+
+// DefinedElsewhere returns the config files other than configPath that define
+// the project: removing it from configPath leaves it a project.
+func (p *Project) DefinedElsewhere(configPath string) []string {
+	var others []string
+	for _, file := range p.definedIn {
+		if !samePath(file, configPath) {
+			others = append(others, file)
+		}
+	}
+	return others
+}
+
+// samePath reports whether two paths are of one file.
+func samePath(a, b string) bool {
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	return errA == nil && errB == nil && absA == absB
 }
 
 func (p *Project) GetContextLine() int {

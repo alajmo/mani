@@ -469,7 +469,7 @@ repositories.
 ```yaml
 sources:
   - source: github/my-org       # where the repos come from: the --source flag value
-    limit: 1000                 # how many repos to list
+    limit: 1000                 # how many repos to add (those it excludes don't count)
     path: my-org                # where their projects go
     protocol: ssh               # which URL they get: ssh or https
     tags_from: [archived, fork, visibility, topics]   # which tags their projects get
@@ -546,7 +546,13 @@ be cloned.
 A project name can't have a quote or a bracket (`'`, `"`, `[`, `]`, `{`, `}`):
 mani can't edit the projects of a config with such a project in it. A clone in
 a directory with one in its name is listed as not added as well, to be added
-under another name, in its directory.
+under another name, in its directory. `mani project add` doesn't write a tag
+with a `'` either.
+
+A project that a config and a config that it imports both define is combined
+into one. `mani project rm` removes it from the config only, and says when
+another config still defines it. `mani refresh --prune` keeps its name and
+directory taken for as long as another config defines it.
 
 Each entry has a single `source:` field whose value mirrors what was
 passed to `--source`. The optional `path:` field places every project from

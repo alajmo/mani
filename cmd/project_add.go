@@ -27,7 +27,8 @@ A repository URL is required — either as the argument or via --url:
     name: write it as git@work:org/repo, or pass it with --url.
   - A plain name needs --url to supply the repository.
 
-A project name can't have a quote or a bracket (' " [ ] { }).
+A project name can't have a quote or a bracket (' " [ ] { }), and a tag can't
+have a '.
 
 The project is appended to the 'projects:' mapping and cloned on the next
 'mani sync'. Comments and formatting elsewhere in mani.yaml are preserved.`,

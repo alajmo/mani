@@ -154,6 +154,14 @@ func TestInitSource(t *testing.T) {
 			`,
 			WantErr: true,
 		},
+
+		{
+			// alpha is excluded, and doesn't count towards the limit
+			TestName:   "The repositories that a source excludes don't count towards its limit",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source github-org/acme --limit 1 --exclude-repos alpha --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
 	}
 
 	for i, tt := range cases {

@@ -342,6 +342,7 @@ func (s Source) ToGitHubListOptions() github.ListOptions {
 		Name:     s.Name(),
 		Hint:     github.Hint(s.Hint()),
 		Limit:    s.Limit,
+		Excludes: s.Excludes,
 		Archived: includeFilter(s.IncludesArchived()),
 		Fork:     includeFilter(s.IncludesForks()),
 	}
@@ -363,6 +364,7 @@ func (s Source) ToGiteaListOptions() gitea.ListOptions {
 		Hint:     gitea.Hint(s.Hint()),
 		Host:     s.Host(),
 		Limit:    s.Limit,
+		Excludes: s.Excludes,
 		Archived: includeFilter(s.IncludesArchived()),
 		Fork:     includeFilter(s.IncludesForks()),
 	}

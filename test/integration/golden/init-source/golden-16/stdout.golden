@@ -1,0 +1,10 @@
+Index: 16
+Name: The repositories that a source excludes don't count towards its limit
+WantErr: false
+Cmd:
+mani init --source github-org/acme --limit 1 --exclude-repos alpha --sync-gitignore=false --color=false
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-16
+- Created mani.yaml

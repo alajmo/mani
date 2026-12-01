@@ -151,6 +151,10 @@ func validateTag(tag string) error {
 	if strings.HasPrefix(tag, "?") {
 		return &core.TagInvalid{Name: tag, Reason: "a tag can't start with `?`"}
 	}
+	// As a project name can't have one
+	if strings.ContainsRune(tag, '\'') {
+		return &core.TagInvalid{Name: tag, Reason: "it has a `'`, which a tag can't have"}
+	}
 
 	var tags []any
 	written := "[" + yamlQuoteFlow(tag) + "]"

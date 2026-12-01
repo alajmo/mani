@@ -157,6 +157,39 @@ second line" --color=false
 			`,
 			WantErr: false,
 		},
+
+		{
+			// A quote in a plain scalar of a flow collection is a character
+			// of it: the projects after it can be edited
+			TestName:   "Add and remove projects after a tag with an apostrophe in a list",
+			InputFiles: []string{},
+			TestCmd: `
+			printf "projects:\n  web:\n    url: git@github.com:org/web.git\n    tags: [frontend, it's-fine]\n  api:\n    url: git@github.com:org/api.git\n" > mani.yaml;
+			mani project add git@github.com:org/new-repo.git --color=false;
+			mani project rm api --force --color=false
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "Error when a tag has an apostrophe",
+			InputFiles: []string{"mani-project-add/mani.yaml"},
+			TestCmd:    `mani project add git@github.com:org/new-repo.git --tags "backend,it's" --color=false`,
+			WantErr:    true,
+		},
+
+		{
+			// The project is still defined in the config that is imported
+			TestName:   "Remove a project that an imported config defines as well",
+			InputFiles: []string{},
+			TestCmd: `
+			printf 'projects:\n  api:\n    url: git@github.com:org/api.git\n' > shared.yaml;
+			printf 'import:\n  - shared.yaml\nprojects:\n  api:\n    tags: [local]\n' > mani.yaml;
+			mani project rm api --force --color=false;
+			mani list projects --color=false
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

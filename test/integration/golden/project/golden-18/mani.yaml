@@ -1,0 +1,7 @@
+projects:
+  web:
+    url: git@github.com:org/web.git
+    tags: [frontend, it's-fine]
+
+  new-repo:
+    url: git@github.com:org/new-repo.git
