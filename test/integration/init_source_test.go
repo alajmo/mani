@@ -109,8 +109,8 @@ func TestInitSource(t *testing.T) {
 
 		{
 			// gh clones the repos of github.com with https: the projects get
-			// those URLs, and the source has no protocol, so that a refresh
-			// follows gh on the machine that it runs on
+			// those URLs, and the protocol is written to the source, so that a
+			// refresh gives new projects the same URLs on every machine
 			TestName:   "Initialize from a GitHub organization, with the protocol that gh is set to",
 			InputFiles: []string{},
 			TestCmd:    "GH_MOCK_GIT_PROTOCOL=https mani init --source github-org/acme --sync-gitignore=false --color=false",

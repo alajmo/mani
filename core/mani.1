@@ -214,8 +214,9 @@ clone of a repository that is left out is not added either.
 
 The projects get the URL that the provider's CLI clones with: its git_protocol
 ('gh config get git_protocol -h github.com', 'gt config get git_protocol'),
-ssh or https. --protocol sets it for the source, and is written to its
-'protocol:'.
+ssh or https, unless --protocol is given. It is written to the 'protocol:' of
+the source, so that 'mani refresh' gives new projects the same URLs on every
+machine.
 
 The projects get tags from their repository: archived, fork, its visibility
 (public, private, internal) and its topics. --tags-from says which of them, and

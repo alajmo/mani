@@ -487,10 +487,11 @@ new config says which tags the projects get and which repositories are left
 out.
 
 The optional `protocol` says which URL the projects of the source get: `ssh` or
-`https`. Without it they get the one that the provider's CLI clones with, its
-`git_protocol` (`gh config get git_protocol -h github.com`, `gt config get
-git_protocol`), on the machine that runs `mani init` or `mani refresh`. Set it
-on init with `--protocol`. Projects are matched on their repository whichever
+`https`. `mani init` writes the one that its projects got: `--protocol`, or the
+one that the provider's CLI clones with, its `git_protocol` (`gh config get
+git_protocol -h github.com`, `gt config get git_protocol`). So every machine
+that refreshes the config gives new projects the same URLs. Without it, a
+refresh uses the `git_protocol` of the CLI on the machine that it runs on. Projects are matched on their repository whichever
 URL they have, so a project with an ssh URL is the same as a repository that is
 listed with https.
 

@@ -5,6 +5,7 @@ auto_discovery: false
 sources:
   - source: github-org/acme
     limit: 1000
+    protocol: https
     tags_from: [archived, fork, visibility, topics]
     exclude:
       archived: true

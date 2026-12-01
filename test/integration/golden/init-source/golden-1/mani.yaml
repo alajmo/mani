@@ -5,6 +5,7 @@ auto_discovery: false
 sources:
   - source: gitea-org/acme
     limit: 1000
+    protocol: ssh
     tags_from: [archived, fork, visibility, topics]
     exclude:
       archived: true

@@ -5,6 +5,7 @@ auto_discovery: false
 sources:
   - source: github-org/acme
     limit: 1000
+    protocol: ssh
     tags_from: [topics]
     exclude:
       archived: true

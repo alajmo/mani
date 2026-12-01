@@ -521,8 +521,8 @@ func initSourceItem(s sources.Source) string {
 	if s.Path != "" {
 		txt += "\n    path: " + yamlQuote(s.Path)
 	}
-	// Without it, the projects get the protocol that the provider's CLI is set
-	// to, on the machine that it is refreshed on
+	// The protocol that the projects got. It is only unknown when the source
+	// listed nothing: then a refresh uses the one of the provider's CLI.
 	if s.Protocol != "" {
 		txt += "\n    protocol: " + yamlQuote(s.Protocol)
 	}
@@ -637,6 +637,11 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		listed, err := fetchListing(context.Background(), src)
 		if err != nil {
 			return []Project{}, nil, fmt.Errorf("fetching repos for %s: %w", src.Label(), err)
+		}
+		// The protocol that the projects got is written to the source, so
+		// that a refresh gives new projects the same URLs on every machine
+		if src.Protocol == "" {
+			src.Protocol = listed.Protocol
 		}
 		// What the source leaves out is not a project, also not when a clone
 		// of it is found on disk

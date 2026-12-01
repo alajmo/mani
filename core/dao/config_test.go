@@ -318,7 +318,7 @@ func TestInitItems_AreReadBackAsTheyAre(t *testing.T) {
 		t.Fatalf("a protocol is written without one:\n%s", initSourceItem(s))
 	}
 
-	// With --protocol, it's written, and read back
+	// With the protocol that the projects got, it's written, and read back
 	s.Protocol = "https"
 	var read []sources.Source
 	if err := yaml.Unmarshal([]byte("  "+initSourceItem(s)+"\n"), &read); err != nil || len(read) != 1 || read[0].Protocol != "https" {

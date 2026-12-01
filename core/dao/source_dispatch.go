@@ -32,6 +32,11 @@ type sourceRepos struct {
 	// CLI. A repo that is missing from it can't be taken for gone.
 	Partial bool
 
+	// Protocol is the one of the URLs of the projects, ssh or https: the
+	// `protocol` of the source, else the one of the provider's CLI. It is
+	// empty when nothing is listed and the source has no `protocol`.
+	Protocol string
+
 	// Excluded holds the keys of the listed repos that the `exclude:` block of
 	// the source leaves out. They exist upstream, and are never added.
 	Excluded map[string]bool
@@ -108,7 +113,7 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 				return sourceRepos{}, protocolError(err)
 			}
 		}
-		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial}
+		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial, Protocol: mapOpts.Protocol}
 		for _, r := range repos {
 			p := applySourcePath(s, ProjectFromGitHubRepo(r, mapOpts))
 			listed.add(s, p, r.Archived, r.Fork, r.Topics)
@@ -127,7 +132,7 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 				return sourceRepos{}, protocolError(err)
 			}
 		}
-		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial}
+		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial, Protocol: mapOpts.Protocol}
 		for _, r := range repos {
 			p := applySourcePath(s, ProjectFromGiteaRepo(r, mapOpts))
 			listed.add(s, p, r.Archived, r.Fork, r.Topics)
