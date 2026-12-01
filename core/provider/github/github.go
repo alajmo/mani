@@ -4,10 +4,12 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -206,14 +208,27 @@ func fetch(ctx context.Context, path string, run Runner) ([]Repo, error) {
 	if err != nil {
 		return nil, err
 	}
-	// `gh api --paginate` concatenates JSON arrays from each page by
-	// stripping the closing/opening brackets between pages, producing a
-	// single valid JSON array. Decode it directly.
+	return decodePages(out)
+}
+
+// decodePages decodes the output of `gh api --paginate`: the arrays of repos of
+// its pages. gh merges them into one array, but not when it writes in colour,
+// nor before it learned to: then the arrays follow each other ([...][...]).
+func decodePages(out []byte) ([]Repo, error) {
 	var repos []Repo
-	if err := json.Unmarshal(out, &repos); err != nil {
-		return nil, fmt.Errorf("github: decode response: %w", err)
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for pages := 0; ; pages++ {
+		var page []Repo
+		err := dec.Decode(&page)
+		// gh writes [] when there are no repos
+		if errors.Is(err, io.EOF) && pages > 0 {
+			return repos, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("github: decode response: %w", err)
+		}
+		repos = append(repos, page...)
 	}
-	return repos, nil
 }
 
 func filter(repos []Repo, opts ListOptions) []Repo {

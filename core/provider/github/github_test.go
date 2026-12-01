@@ -371,3 +371,35 @@ func TestRepo_URL(t *testing.T) {
 		t.Errorf("none: %q", got)
 	}
 }
+
+func TestDecodePages(t *testing.T) {
+	// One array, as gh merges the pages, or one array per page
+	for _, tt := range []struct {
+		out  string
+		want []string
+		fail bool
+	}{
+		{out: `[{"name":"a"},{"name":"b"}]`, want: []string{"a", "b"}},
+		{out: `[{"name":"a"}][{"name":"b"}]`, want: []string{"a", "b"}},
+		{out: "[{\"name\":\"a\"}]\n[{\"name\":\"b\"}]\n", want: []string{"a", "b"}},
+		{out: `[]`, want: nil},
+		{out: ``, fail: true},
+		{out: `{"message":"Not Found"}`, fail: true},
+		{out: `[{"name":"a"}`, fail: true},
+	} {
+		repos, err := decodePages([]byte(tt.out))
+		if tt.fail {
+			if err == nil {
+				t.Errorf("%s: no error", tt.out)
+			}
+			continue
+		}
+		var names []string
+		for _, r := range repos {
+			names = append(names, r.Name)
+		}
+		if err != nil || !reflect.DeepEqual(names, tt.want) {
+			t.Errorf("%s: got %v, %v; want %v", tt.out, names, err, tt.want)
+		}
+	}
+}

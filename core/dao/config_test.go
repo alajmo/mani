@@ -1,6 +1,8 @@
 package dao
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,28 +11,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestConfig_DuplicateProjectName(t *testing.T) {
-	originalProjects := []Project{
-		{Name: "project-a", Path: "sub-1/project-a"},
-		{Name: "project-a", Path: "sub-2/project-a"},
-		{Name: "project-b", Path: "sub-3/project-b"},
-	}
-
-	var projects []Project
-	projects = append(projects, originalProjects...)
-	RenameDuplicates(projects)
-
-	if projects[0].Name != originalProjects[0].Path {
-		t.Fatalf(`Wanted: %q, Found: %q`, projects[0].Path, originalProjects[0].Name)
-	}
-
-	if projects[1].Name != originalProjects[1].Path {
-		t.Fatalf(`Wanted: %q, Found: %q`, projects[1].Path, originalProjects[1].Name)
-	}
-
-	if originalProjects[2].Name != projects[2].Name {
-		t.Fatalf(`Wanted: %q, Found: %q`, projects[2].Name, originalProjects[2].Name)
-	}
+// noDisk is a directory of a config that doesn't exist: nothing is on disk but
+// the repositories that are discovered.
+func noDisk(t *testing.T) string {
+	return filepath.Join(t.TempDir(), "workspace")
 }
 
 func names(ps []Project) []string {
@@ -50,7 +34,7 @@ func TestReconcileDiscovered_NameWithAQuoteOrABracket(t *testing.T) {
 		{Name: "a[b", Path: "a[b"},
 	}
 
-	got, conflicts := reconcileDiscovered(nil, discovered, false, "")
+	got, conflicts := reconcileDiscovered(nil, discovered, false, "", noDisk(t), nil)
 	if g := names(got); !equalStrings(g, []string{"api"}) {
 		t.Fatalf("names = %v, want [api]", g)
 	}
@@ -100,7 +84,7 @@ func TestReconcileDiscovered(t *testing.T) {
 		{Name: "beta", Path: "vendor/beta", URL: "git@example.com:other/beta.git"},
 	}
 
-	got, conflicts := reconcileDiscovered(collected, discovered, true, "github/acme")
+	got, conflicts := reconcileDiscovered(collected, discovered, true, "github/acme", noDisk(t), nil)
 
 	want := []string{"alpha", "beta", "gamma"}
 	if g := names(got); !equalStrings(g, want) {
@@ -128,7 +112,7 @@ func TestReconcileDiscovered_DropsSamePath(t *testing.T) {
 		{Name: "lib", Path: "lib", URL: "git@github.com:x/lib.git"}, // same path -> dropped
 		{Name: "app", Path: "app", URL: "git@github.com:x/app.git"},
 	}
-	got, conflicts := reconcileDiscovered(collected, discovered, true, "github/x")
+	got, conflicts := reconcileDiscovered(collected, discovered, true, "github/x", noDisk(t), nil)
 	if g := names(got); !equalStrings(g, []string{"root", "lib", "app"}) || len(conflicts) != 0 {
 		t.Fatalf("names = %v, want [root lib app], conflicts = %+v", g, conflicts)
 	}
@@ -141,7 +125,7 @@ func TestReconcileDiscovered_KeepsLocalCloneSiblings(t *testing.T) {
 		{Name: "a", Path: "a", URL: "git@github.com:x/repo.git"},
 		{Name: "b", Path: "b", URL: "git@github.com:x/repo.git"},
 	}
-	got, conflicts := reconcileDiscovered(nil, discovered, false, "")
+	got, conflicts := reconcileDiscovered(nil, discovered, false, "", noDisk(t), nil)
 	if g := names(got); !equalStrings(g, []string{"a", "b"}) || len(conflicts) != 0 {
 		t.Fatalf("names = %v, want [a b], conflicts = %+v", g, conflicts)
 	}
@@ -210,13 +194,13 @@ func TestReconcileDiscovered_SecondCloneOfTheRootRemote(t *testing.T) {
 		{Name: "copy", Path: "copy", URL: "https://github.com/me/root.git"},
 		{Name: "other", Path: "other", URL: "git@github.com:me/other.git"},
 	}
-	got, _ := reconcileDiscovered(collected, discovered, false, "")
+	got, _ := reconcileDiscovered(collected, discovered, false, "", noDisk(t), nil)
 	if g := names(got); !equalStrings(g, []string{"root", "copy", "other"}) {
 		t.Fatalf("names = %v, want [root copy other]", g)
 	}
 
 	// With a source, a clone of one of its repos is that repo
-	got, _ = reconcileDiscovered(collected, discovered, true, "github/me")
+	got, _ = reconcileDiscovered(collected, discovered, true, "github/me", noDisk(t), nil)
 	if g := names(got); !equalStrings(g, []string{"root", "other"}) {
 		t.Fatalf("names = %v, want [root other]", g)
 	}
@@ -228,7 +212,7 @@ func TestReconcileDiscovered_RootNameIsTaken(t *testing.T) {
 	collected := []Project{{Name: "app", Path: ".", URL: "git@github.com:me/app.git"}}
 	discovered := []Project{{Name: "app", Path: "vendor/app", URL: "git@github.com:other/app.git"}}
 
-	got, conflicts := reconcileDiscovered(collected, discovered, false, "")
+	got, conflicts := reconcileDiscovered(collected, discovered, false, "", noDisk(t), nil)
 	if g := names(got); !equalStrings(g, []string{"app"}) || got[0].Path != "." {
 		t.Fatalf("projects = %+v", got)
 	}
@@ -252,7 +236,7 @@ func TestReconcileDiscovered_SourcePathHoldsAnotherRepo(t *testing.T) {
 		{Name: "gamma", Path: "acme/gamma"},                                     // no remote
 	}
 
-	projects, conflicts := reconcileDiscovered(collected, discovered, true, "github/acme")
+	projects, conflicts := reconcileDiscovered(collected, discovered, true, "github/acme", noDisk(t), nil)
 
 	got := map[string]string{}
 	for _, p := range projects {
@@ -372,5 +356,25 @@ func TestYamlQuoteFlow(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%s is read as %v", written, got)
+	}
+}
+
+func TestReconcileDiscovered_DirectoryOfARepoOfTheSource(t *testing.T) {
+	// `mani init --source` without discovery: the directory of a repo of the
+	// source holds something that is not a clone of it. It is not added.
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".github", "workflows"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	collected := []Project{
+		{Name: ".github", Path: ".github", URL: "git@github.com:acme/.github.git"},
+		{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"},
+	}
+	got, conflicts := reconcileDiscovered(collected, nil, true, "github/acme", root, nil)
+	if g := names(got); !equalStrings(g, []string{"api"}) {
+		t.Fatalf("names = %v, want [api]", g)
+	}
+	if len(conflicts) != 1 || conflicts[0].Reason != "the directory .github holds something that is not a git repository" || conflicts[0].Source != "github/acme" {
+		t.Fatalf("conflicts = %+v", conflicts)
 	}
 }

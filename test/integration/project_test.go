@@ -147,6 +147,16 @@ second line" --color=false
 			TestCmd:    "printf 'y\\n' | mani project rm legacy --color=false",
 			WantErr:    true,
 		},
+
+		{
+			TestName:   "Add a project to an empty flow mapping of projects",
+			InputFiles: []string{},
+			TestCmd: `
+			printf 'projects: {} # none yet\ntasks: {}\n' > mani.yaml;
+			mani project add git@github.com:org/new-repo.git --color=false
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

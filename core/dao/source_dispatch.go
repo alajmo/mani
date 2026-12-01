@@ -32,6 +32,10 @@ type sourceRepos struct {
 	// CLI. A repo that is missing from it can't be taken for gone.
 	Partial bool
 
+	// Paths holds the path that an instance is served under, by host, when it
+	// is not at the root of its host (https://host/gitea)
+	Paths map[string]string
+
 	// Protocol is the one of the URLs of the projects, ssh or https: the
 	// `protocol` of the source, else the one of the provider's CLI. It is
 	// empty when nothing is listed and the source has no `protocol`.
@@ -134,6 +138,12 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 		}
 		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial, Protocol: mapOpts.Protocol}
 		for _, r := range repos {
+			if host, path := instancePathOf(r.CloneURL, r.FullName); path != "" {
+				if listed.Paths == nil {
+					listed.Paths = map[string]string{}
+				}
+				listed.Paths[host] = path
+			}
 			p := applySourcePath(s, ProjectFromGiteaRepo(r, mapOpts))
 			listed.add(s, p, r.Archived, r.Fork, r.Topics)
 		}

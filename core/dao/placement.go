@@ -1,6 +1,12 @@
 package dao
 
-import "fmt"
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/alajmo/mani/core"
+)
 
 // Conflict is a repository that is not added to a config, because its name or
 // its directory is in use, or its name can't be a project name. Nothing is
@@ -22,6 +28,14 @@ type Conflict struct {
 type placer struct {
 	dirOf func(p Project) string
 
+	// root is the directory that the directories of dirOf are relative to,
+	// when they are not absolute
+	root string
+
+	// hosts are the hosts that the sources list from: two repos of one owner
+	// and name on two of them are two repos (see sameRepository)
+	hosts map[string]bool
+
 	names map[string]Project // what has a name
 	dirs  map[string]Project // what has a directory
 
@@ -31,9 +45,11 @@ type placer struct {
 	conflicts []Conflict
 }
 
-func newPlacer(dirOf func(p Project) string) *placer {
+func newPlacer(dirOf func(p Project) string, root string, hosts map[string]bool) *placer {
 	return &placer{
 		dirOf: dirOf,
+		root:  root,
+		hosts: hosts,
 		names: map[string]Project{},
 		dirs:  map[string]Project{},
 		disk:  map[string]Project{},
@@ -50,19 +66,26 @@ func (pl *placer) take(p Project) {
 // directory on the next sync. It reports whether the repository can be added.
 func (pl *placer) placeRepo(p Project, source string) bool {
 	dir := pl.dirOf(p)
+	owner, dirTaken := pl.dirs[dir]
 
-	// A clone of another repository is in its directory: the repository would
-	// never be cloned, and that clone would be taken for it
-	if clone, ok := pl.disk[dir]; ok && !sameRepository(clone.URL, p.URL) {
-		what := "a repository without a remote"
-		if clone.URL != "" {
-			what = "a clone of " + clone.URL
+	// Its directory holds a clone of another repository, or something that
+	// is not a git repository: the repository would never be cloned, and what
+	// is there would be taken for it. A clone of the repository itself is
+	// the repository, cloned already.
+	if !dirTaken {
+		if what, ok := pl.onDisk(dir); ok && (!what.repo || !sameRepository(what.url, p.URL, pl.hosts)) {
+			held := "something that is not a git repository"
+			switch {
+			case what.repo && what.url != "":
+				held = "a clone of " + what.url
+			case what.repo:
+				held = "a repository without a remote"
+			}
+			pl.conflict(p, source, fmt.Sprintf("the directory %s holds %s", displayPath(p), held), false)
+			return false
 		}
-		pl.conflict(p, source, fmt.Sprintf("the directory %s holds %s", displayPath(p), what), false)
-		return false
 	}
 
-	owner, dirTaken := pl.dirs[dir]
 	if pl.nameInvalid(p, source, !dirTaken) {
 		return false
 	}
@@ -103,6 +126,36 @@ func (pl *placer) nameInvalid(p Project, source string, keepPath bool) bool {
 		pl.conflict(p, source, invalidNameReason(p.Name, c), keepPath)
 	}
 	return bad
+}
+
+// diskEntry is what is in a directory: a git repository, with the URL of its
+// remote, or something else.
+type diskEntry struct {
+	repo bool
+	url  string
+}
+
+// onDisk returns what is in a directory, and whether there is anything: a
+// clone that was found on disk, or else what is there now.
+func (pl *placer) onDisk(dir string) (diskEntry, bool) {
+	if clone, ok := pl.disk[dir]; ok {
+		return diskEntry{repo: true, url: clone.URL}, true
+	}
+
+	path := dir
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(pl.root, dir)
+	}
+	if _, err := os.Stat(path); err != nil {
+		return diskEntry{}, false
+	}
+	// Asked of git only in a repository: in a directory of another one (the
+	// workspace), git answers for that one
+	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
+		return diskEntry{}, true
+	}
+	url, _ := core.GetRemoteURL(path)
+	return diskEntry{repo: true, url: url}, true
 }
 
 func (pl *placer) conflict(p Project, source, reason string, keepPath bool) {

@@ -1,0 +1,20 @@
+Index: 14
+Name: A repository whose directory is a directory of the workspace is not added
+WantErr: false
+Cmd:
+(mkdir -p alpha && touch alpha/empty);
+mani init --source github-org/acme --sync-gitignore=false --color=false
+
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-14
+- Created mani.yaml
+
+Not added (1) — the name or the directory can't be used:
+  ! alpha  git@github.com:acme/alpha.git  (github-org/acme)
+      the directory alpha holds something that is not a git repository
+
+To add one, give it a name that is free:
+  mani project add git@github.com:acme/alpha.git --name <name>
+To leave one out, list its name under `exclude: repos:` of its source.

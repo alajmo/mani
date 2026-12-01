@@ -44,12 +44,13 @@ func AddProject(configPath string, p Project, configured []Project) error {
 		return err
 	}
 
-	ydoc, err := yamledit.Parse(raw)
+	opened := openFlowProjects(raw)
+	ydoc, err := yamledit.Parse(opened)
 	if err != nil {
 		return fmt.Errorf("parsing %s for editing: %w", configPath, err)
 	}
 
-	projects, err := editableProjects(ydoc, raw)
+	projects, err := editableProjects(ydoc, opened)
 	if err != nil {
 		return fmt.Errorf("%s: %w", configPath, err)
 	}
@@ -170,12 +171,13 @@ func RemoveProject(configPath string, name string) error {
 		return err
 	}
 
-	ydoc, err := yamledit.Parse(raw)
+	opened := openFlowProjects(raw)
+	ydoc, err := yamledit.Parse(opened)
 	if err != nil {
 		return fmt.Errorf("parsing %s for editing: %w", configPath, err)
 	}
 
-	projects, err := editableProjects(ydoc, raw)
+	projects, err := editableProjects(ydoc, opened)
 	if err != nil {
 		return fmt.Errorf("%s: %w", configPath, err)
 	}
@@ -255,6 +257,50 @@ func editableProjects(ydoc *yamledit.Document, raw []byte) (*yamledit.Mapping, e
 	}
 
 	return projects, nil
+}
+
+// openFlowProjects returns raw with the empty flow mapping that is the value of
+// `projects:` (`projects: {}`) taken off its line. That leaves a `projects:`
+// without a value, which projects are added to as a block mapping. What else
+// is on the line, a comment, is kept. Any other config is returned as it is.
+//
+// It is what is edited: the config as it was read is what the edit is checked
+// against.
+func openFlowProjects(raw []byte) []byte {
+	var root yaml.Node
+	if err := yaml.Unmarshal(raw, &root); err != nil {
+		return raw
+	}
+	n := findChild(documentNode(&root), "projects")
+	if n == nil || n.Kind != yaml.MappingNode || n.Style&yaml.FlowStyle == 0 || len(n.Content) > 0 {
+		return raw
+	}
+
+	// The `{` of the mapping, on its line
+	start := 0
+	for line := 1; line < n.Line; line++ {
+		i := bytes.IndexByte(raw[start:], '\n')
+		if i < 0 {
+			return raw
+		}
+		start += i + 1
+	}
+	open := start + n.Column - 1
+	if open >= len(raw) || raw[open] != '{' {
+		return raw
+	}
+	end := bytes.IndexByte(raw[open:], '}')
+	if end < 0 || len(bytes.TrimSpace(raw[open+1:open+end])) > 0 {
+		return raw
+	}
+
+	// With the blanks in front of it
+	from := open
+	for from > start && (raw[from-1] == ' ' || raw[from-1] == '\t') {
+		from--
+	}
+	out := append([]byte{}, raw[:from]...)
+	return append(out, raw[open+end+1:]...)
 }
 
 // IsRemoteURL reports whether s looks like a git remote URL rather than a bare

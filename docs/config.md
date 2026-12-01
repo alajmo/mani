@@ -538,7 +538,10 @@ name or directory is in use is not added, and is not renamed to make it fit:
 `mani refresh` lists it as not added, with what is in its way, on every run.
 Add it by hand under another name with `mani project add <url> --name <name>`,
 or leave it out with `exclude:`. When two sources have a repository of the same
-name, the first source in the list keeps the name.
+name, the first source in the list keeps the name. A repository whose directory
+holds something other than a clone of it (a clone of another repository, or a
+directory of the workspace such as `docs`) is not added either: it would never
+be cloned.
 
 A project name can't have a quote or a bracket (`'`, `"`, `[`, `]`, `{`, `}`):
 mani can't edit the projects of a config with such a project in it. A clone in

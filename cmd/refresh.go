@@ -66,7 +66,8 @@ or directory is in use is not added, and nothing is renamed to make it fit: it
 is listed as not added, with what is in its way. That is the case when two
 sources have a repository of the same name (the first source in the config
 keeps the name), when a project has the name already, or when the directory
-holds a clone of another repository. A project name can't have a quote or a
+holds something other than a clone of it: a clone of another repository, or
+files that are not a git repository. A project name can't have a quote or a
 bracket (' " [ ] { }), so a clone in a directory with one in its name is not
 added either. Add such a repository by hand under another name with 'mani
 project add', or leave it out with the 'exclude:' block of its source. It is

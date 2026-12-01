@@ -575,21 +575,9 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		configDir = wd
 	}
 
-	err := os.MkdirAll(configDir, os.ModePerm)
-	if err != nil {
-		return []Project{}, nil, err
-	}
-
 	configPath := filepath.Join(configDir, "mani.yaml")
 	if _, err := os.Stat(configPath); err == nil {
 		return []Project{}, nil, &core.AlreadyManiDirectory{Dir: configDir}
-	}
-
-	// Check if current directory is a git repository
-	gitDir := filepath.Join(configDir, ".git")
-	isGitRepo := false
-	if _, err := os.Stat(gitDir); err == nil {
-		isGitRepo = true
 	}
 
 	// In --source mode, local auto-discovery defaults off (you asked for a
@@ -608,7 +596,12 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		listing     *sourceListing // what the source lists, and what it leaves out
 	)
 
-	// Remote-source mode: fetch repos and map to projects.
+	// The paths of instances are learned from the listing of the source
+	resetInstancePaths()
+
+	// Remote-source mode: fetch repos and map to projects. That is done before
+	// the directory of the config is made: a source that can't be listed
+	// leaves nothing behind.
 	if useSource {
 		src, err := sources.Parse(initFlags.Source)
 		if err != nil {
@@ -638,6 +631,7 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		if err != nil {
 			return []Project{}, nil, fmt.Errorf("fetching repos for %s: %w", src.Label(), err)
 		}
+		addInstancePaths(listed.Paths)
 		// The protocol that the projects got is written to the source, so
 		// that a refresh gives new projects the same URLs on every machine
 		if src.Protocol == "" {
@@ -651,9 +645,17 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 				projects = append(projects, p)
 			}
 		}
-		RenameDuplicates(projects)
-		projects, conflicts = keepValidNames(projects, initFlags.Source)
 		sourceBlock = []sources.Source{src}
+	}
+
+	if err := os.MkdirAll(configDir, os.ModePerm); err != nil {
+		return []Project{}, nil, err
+	}
+
+	// Check if current directory is a git repository
+	isGitRepo := false
+	if _, err := os.Stat(filepath.Join(configDir, ".git")); err == nil {
+		isGitRepo = true
 	}
 
 	// Only add root directory as project if it IS a git repository.
@@ -690,8 +692,10 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		conflicts = append(conflicts, invalid...)
 	}
 
+	var prs []Project
 	if autoDiscover {
-		prs, err := FindVCSystems(configDir)
+		var err error
+		prs, err = FindVCSystems(configDir)
 		if err != nil {
 			return []Project{}, nil, err
 		}
@@ -713,15 +717,19 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 			}
 			prs = kept
 		}
-		RenameDuplicates(prs)
-
-		// Drop on-disk repos already represented by a fetched source repo or
-		// the root project, and leave out what clashes with another project,
-		// so the generated mani.yaml never carries a duplicate project key.
-		var discovered []Conflict
-		projects, discovered = reconcileDiscovered(projects, prs, useSource, initFlags.Source)
-		conflicts = append(conflicts, discovered...)
 	}
+
+	// Drop on-disk repos already represented by a fetched source repo or the
+	// root project, and leave out what clashes with another project, or with
+	// what is on disk, so the generated mani.yaml never carries a duplicate
+	// project key. Nothing is renamed: of two clones of one name, the first
+	// one found keeps it.
+	var hosts map[string]bool
+	if listing != nil {
+		hosts = listing.hosts
+	}
+	projects, placed := reconcileDiscovered(projects, prs, useSource, initFlags.Source, configDir, hosts)
+	conflicts = append(conflicts, placed...)
 
 	funcMap := template.FuncMap{
 		"projectItem": initProjectItem,
@@ -825,21 +833,6 @@ tasks:
 	return projects, conflicts, nil
 }
 
-func RenameDuplicates(projects []Project) {
-	projectNamesCount := make(map[string]int)
-	// Find duplicate names
-	for _, p := range projects {
-		projectNamesCount[p.Name] += 1
-	}
-
-	// Rename duplicate projects
-	for i, p := range projects {
-		if projectNamesCount[p.Name] > 1 {
-			projects[i].Name = p.Path
-		}
-	}
-}
-
 // keepValidNames returns the projects whose name is a valid project name, and
 // the others as conflicts: a project is not added under a name that it doesn't
 // have, nothing is renamed.
@@ -875,10 +868,13 @@ func keepValidNames(projects []Project, source string) ([]Project, []Conflict) {
 // Without it, a repo with the URL of a collected project is kept: two local
 // clones of one remote are two distinct projects, as for plain `mani init`.
 // So are duplicate URLs *within* the discovered set, in both cases.
-func reconcileDiscovered(collected, discovered []Project, fromSource bool, source string) ([]Project, []Conflict) {
+//
+// The directories are relative to root, the directory of the config. hosts are
+// the hosts that the source lists from.
+func reconcileDiscovered(collected, discovered []Project, fromSource bool, source, root string, hosts map[string]bool) ([]Project, []Conflict) {
 	pl := newPlacer(func(p Project) string {
 		return filepath.Clean(displayPath(p))
-	})
+	}, root, hosts)
 	for _, p := range discovered {
 		pl.disk[pl.dirOf(p)] = p
 	}

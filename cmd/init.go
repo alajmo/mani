@@ -48,11 +48,12 @@ that 'mani refresh' doesn't add them either. Set it to true to add them, and
 every repository that is cloned by hand.
 
 A repository whose name or directory is in use is not added, and is listed with
-what is in its way: nothing is renamed to make it fit. With --auto-discovery
-that is a repository of the source whose directory holds a clone of another
-repository, or a local repository with the name of another project. A project
-name can't have a quote or a bracket (' " [ ] { }): a repository in a directory
-with one in its name is listed as well.
+what is in its way: nothing is renamed to make it fit. That is a repository of
+the source whose directory holds something other than a clone of it (a clone
+of another repository, or a directory of the workspace), or a local repository
+with the name of another project: of two clones of one name, the first one
+found keeps it. A project name can't have a quote or a bracket (' " [ ] { }):
+a repository in a directory with one in its name is listed as well.
 
 Archived repositories are left out unless --exclude-archived=false is given,
 and forks are added unless --exclude-forks is given. --exclude-repos leaves

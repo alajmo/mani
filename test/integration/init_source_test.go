@@ -131,6 +131,29 @@ func TestInitSource(t *testing.T) {
 			TestCmd:    "mani init --source github-org/acme --protocol git --sync-gitignore=false --color=false",
 			WantErr:    true,
 		},
+
+		{
+			// alpha belongs in a directory of the workspace: it would never
+			// be cloned, and the directory would be taken for it
+			TestName:   "A repository whose directory is a directory of the workspace is not added",
+			InputFiles: []string{},
+			TestCmd: `
+			(mkdir -p alpha && touch alpha/empty);
+			mani init --source github-org/acme --sync-gitignore=false --color=false
+			`,
+			WantErr: false,
+		},
+
+		{
+			// The source is listed before the directory of the config is made
+			TestName:   "A source that can't be listed leaves no directory behind",
+			InputFiles: []string{},
+			TestCmd: `
+			mani init newws --source github-org/nobody --color=false;
+			ls -d newws
+			`,
+			WantErr: true,
+		},
 	}
 
 	for i, tt := range cases {

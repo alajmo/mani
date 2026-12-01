@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/alajmo/mani/core"
 	"github.com/alajmo/mani/core/sources"
@@ -90,6 +91,9 @@ func RefreshMani(configPath string, prune, dryRun bool, autoDiscovery *bool, con
 }
 
 func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDiscovery *bool, configured []Project, confirmPrune func(gone []Project) bool) (*RefreshResult, error) {
+	// The paths of instances are learned from the listings of this refresh
+	resetInstancePaths()
+
 	if configPath == "" {
 		resolved, err := findManiConfig()
 		if err != nil {
@@ -154,11 +158,6 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		return nil, err
 	}
 
-	configuredKey := make(map[string]bool, len(configured))
-	for _, p := range configured {
-		configuredKey[projectKey(p)] = true
-	}
-
 	for _, src := range srcs {
 		if err := src.Validate(); err != nil {
 			return nil, fmt.Errorf("%s: %w", configPath, err)
@@ -189,6 +188,8 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		if err != nil {
 			return nil, fmt.Errorf("refreshing %s: %w", src.Label(), err)
 		}
+		// Before any key is made of a URL of the host of the source
+		addInstancePaths(listed.Paths)
 		listing := newSourceListing(src, listed, fetch)
 		listings = append(listings, listing)
 
@@ -260,7 +261,21 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		}
 		return filepath.Clean(abs)
 	}
-	pl := newPlacer(dirOf)
+	// The hosts that the sources list from
+	hosts := map[string]bool{}
+	for _, listing := range listings {
+		for host := range listing.hosts {
+			hosts[host] = true
+		}
+	}
+	pl := newPlacer(dirOf, "", hosts)
+
+	// The keys of the projects of the loaded config, made now that the paths
+	// of the instances of the sources are known
+	configuredKey := make(map[string]bool, len(configured))
+	for _, p := range configured {
+		configuredKey[projectKey(p)] = true
+	}
 	knownDir := map[string]bool{}
 	for _, p := range existing {
 		knownDir[dirOf(p)] = true
@@ -297,10 +312,10 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			// of the source: a project without a URL in the directory of the
 			// repo, or one with the URL of the repo on another host (an ssh
 			// host alias), in its directory or under its name.
-			if owner, ok := pl.dirs[dirOf(p)]; ok && (owner.URL == "" || sameRepository(owner.URL, p.URL)) {
+			if owner, ok := pl.dirs[dirOf(p)]; ok && (owner.URL == "" || sameRepository(owner.URL, p.URL, pl.hosts)) {
 				continue
 			}
-			if holder, ok := pl.names[p.Name]; ok && sameRepository(holder.URL, p.URL) {
+			if holder, ok := pl.names[p.Name]; ok && sameRepository(holder.URL, p.URL, pl.hosts) {
 				continue
 			}
 
@@ -505,11 +520,12 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 // projects and (when prune) removing removed ones — using the lossless
 // yamledit engine.
 func applyProjectEdits(raw []byte, added, removed []Project, prune bool) ([]byte, error) {
-	ydoc, err := yamledit.Parse(raw)
+	opened := openFlowProjects(raw)
+	ydoc, err := yamledit.Parse(opened)
 	if err != nil {
 		return nil, fmt.Errorf("parsing config for editing: %w", err)
 	}
-	projects, err := editableProjects(ydoc, raw)
+	projects, err := editableProjects(ydoc, opened)
 	if err != nil {
 		return nil, err
 	}
@@ -651,6 +667,7 @@ func (l *sourceListing) fetchComplete() error {
 	// The complete listing may itself be one that can't show every repo, when
 	// the first one could: what is missing from it is then not known to be gone
 	l.partial = l.partial || listed.Partial
+	addInstancePaths(listed.Paths)
 	l.complete = make(map[string]bool, len(listed.Projects))
 	for key := range listed.leftOut(l.src) {
 		l.leftOut[key] = true
@@ -787,12 +804,14 @@ func urlKey(rawURL string) string {
 func parseGitURL(rawURL string) (host, repo string, ok bool) {
 	rawURL = strings.TrimSpace(rawURL)
 
+	web := false
 	if strings.Contains(rawURL, "://") {
 		u, err := url.Parse(rawURL)
 		if err != nil || u.Scheme == "file" {
 			return "", "", false
 		}
 		host, repo = u.Hostname(), u.Path
+		web = u.Scheme == "http" || u.Scheme == "https"
 	} else {
 		// scp-like: [user@]host:path. A host has no slash, and more than one
 		// character so that a Windows drive (C:\repos) isn't taken for one.
@@ -810,28 +829,85 @@ func parseGitURL(rawURL string) (host, repo string, ok bool) {
 	}
 
 	// Lower-cased first, so that a suffix .GIT is taken off as well
+	host = strings.ToLower(host)
 	repo = strings.TrimSuffix(strings.Trim(strings.ToLower(repo), "/"), ".git")
+	// The path that the instance is served under is no part of the repo: its
+	// ssh URL doesn't have it
+	if prefix := instancePath(host); web && prefix != "" {
+		repo = strings.TrimPrefix(repo, prefix+"/")
+	}
 	if host == "" || repo == "" {
 		return "", "", false
 	}
 
-	return strings.ToLower(host), repo, true
+	return host, repo, true
+}
+
+// instancePaths holds the path that an instance of Gitea or Forgejo is served
+// under, by host. One at https://host/gitea has its repositories at
+// https://host/gitea/<owner>/<name>, and at git@host:<owner>/<name> over ssh.
+// It is learned from the listings of the sources, and taken off the http(s)
+// URLs of the host, so that both URLs are of one repository, of its owner.
+var instancePaths = struct {
+	sync.Mutex
+	paths map[string]string
+}{paths: map[string]string{}}
+
+// resetInstancePaths forgets the paths of instances, of an earlier refresh.
+func resetInstancePaths() {
+	instancePaths.Lock()
+	defer instancePaths.Unlock()
+	instancePaths.paths = map[string]string{}
+}
+
+// addInstancePaths records the paths of instances, by host.
+func addInstancePaths(paths map[string]string) {
+	instancePaths.Lock()
+	defer instancePaths.Unlock()
+	for host, path := range paths {
+		instancePaths.paths[host] = path
+	}
+}
+
+func instancePath(host string) string {
+	instancePaths.Lock()
+	defer instancePaths.Unlock()
+	return instancePaths.paths[host]
+}
+
+// instancePathOf returns the host of the clone URL of a repository, and the
+// path that its instance is served under: what comes before <owner>/<name> in
+// the path of the URL (fullName). It is empty for an instance at the root of
+// its host.
+func instancePathOf(cloneURL, fullName string) (host, path string) {
+	u, err := url.Parse(cloneURL)
+	if err != nil || fullName == "" {
+		return "", ""
+	}
+	repo := strings.TrimSuffix(strings.Trim(strings.ToLower(u.Path), "/"), ".git")
+	prefix, found := strings.CutSuffix(repo, "/"+strings.ToLower(fullName))
+	if !found || prefix == "" {
+		return "", ""
+	}
+	return strings.ToLower(u.Hostname()), prefix
 }
 
 // sameRepository reports whether two git URLs are of one repository: the same
-// owner and name. The host is not compared: a clone that is made through an ssh
-// host alias (git@work:acme/api.git) is a clone of the repository that a source
-// lists as git@github.com:acme/api.git. A repo without a remote is no clone of
-// anything.
-func sameRepository(a, b string) bool {
+// owner and name, on one host. Two hosts are only taken for two instances when
+// sources list from both of them (hosts): any other host may be an ssh host
+// alias of the other one. A clone that is made through an alias
+// (git@work:acme/api.git) is a clone of the repository that a source lists as
+// git@github.com:acme/api.git, and acme/api of github.com is not acme/api of
+// codeberg.org. A repo without a remote is no clone of anything.
+func sameRepository(a, b string, hosts map[string]bool) bool {
 	if a == "" || b == "" {
 		return false
 	}
 
-	_, repoA, okA := parseGitURL(a)
-	_, repoB, okB := parseGitURL(b)
+	hostA, repoA, okA := parseGitURL(a)
+	hostB, repoB, okB := parseGitURL(b)
 	if okA && okB {
-		return repoA == repoB
+		return repoA == repoB && (hostA == hostB || !hosts[hostA] || !hosts[hostB])
 	}
 
 	return strings.TrimSpace(a) == strings.TrimSpace(b)

@@ -14,6 +14,7 @@
 ### Breaking
 
 - A config with a YAML document marker (`---` or `...`) is an error: a mani config is one YAML document. Remove the marker line.
+- `mani init` no longer renames repositories that have the same name to their path: the first one that is found keeps the name, and the others are listed as not added, with the command that adds them under another name.
 
 ### Fixes
 

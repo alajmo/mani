@@ -3,6 +3,7 @@ package dao
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -1888,9 +1889,18 @@ func TestSameRepository(t *testing.T) {
 		{"", "", false},
 		{"/srv/git/api", "/srv/git/api", true},
 		{"/srv/git/api", "git@github.com:acme/api.git", false},
+
+		// Two hosts that sources list from are two instances. Any other host
+		// may be an alias of the one of the source.
+		{"git@github.com:acme/api.git", "git@codeberg.org:acme/api.git", false},
+		{"https://github.com/acme/api", "https://codeberg.org/acme/api.git", false},
+		{"git@github.com-work:acme/api.git", "git@github.com:acme/api.git", true},
+		{"git@ssh.gitea.example.com:acme/api.git", "https://gitea.example.com/acme/api", true},
+		{"git@gitlab.com:acme/api.git", "git@github.com:acme/api.git", true},
 	}
+	hosts := map[string]bool{"github.com": true, "codeberg.org": true, "gitea.example.com": true}
 	for _, c := range cases {
-		if got := sameRepository(c.a, c.b); got != c.want {
+		if got := sameRepository(c.a, c.b, hosts); got != c.want {
 			t.Errorf("sameRepository(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
 		}
 	}
@@ -2384,5 +2394,142 @@ func TestRefresh_SSHHostThatIsNotTheWebHost(t *testing.T) {
 	}
 	if len(res.Added) != 0 || len(res.Removed) != 0 || len(res.Stale) != 0 || len(res.Unconfirmed) != 0 || len(res.NotAdded) != 0 {
 		t.Fatalf("added = %v, removed = %v, stale = %v, unconfirmed = %v, not added = %+v", res.Added, res.Removed, res.Stale, res.Unconfirmed, res.NotAdded)
+	}
+}
+
+// gitIn runs git in dir, without the configs of the system and the user.
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	cmd := exec.Command("git", append([]string{"-c", "init.defaultBranch=main"}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func TestRefresh_DirectoryOfARepoThatIsThereAlready(t *testing.T) {
+	// The directory of a repo of a source holds something already. A clone of
+	// the repo is the repo. Anything else would be taken for it, and it would
+	// never be cloned: a directory of the workspace repo, files, a clone of
+	// another repo. Also without discovery, which would find the clones.
+	path := writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n")
+	ws := filepath.Dir(path)
+	gitIn(t, ws, "init", "-q") // the workspace is a repo
+	for _, dir := range []string{"api", "docs", "lib", "bare"} {
+		if err := os.MkdirAll(filepath.Join(ws, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, filepath.Join(ws, "api"), "init", "-q")
+	gitIn(t, filepath.Join(ws, "api"), "remote", "add", "origin", "https://github.com/acme/api")
+	gitIn(t, filepath.Join(ws, "lib"), "init", "-q")
+	gitIn(t, filepath.Join(ws, "lib"), "remote", "add", "origin", "git@github.com:other/lib.git")
+	gitIn(t, filepath.Join(ws, "bare"), "init", "-q")
+	if err := os.WriteFile(filepath.Join(ws, "docs", "README"), []byte("docs\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := func(name string) Project {
+		return Project{Name: name, Path: name, URL: "git@github.com:acme/" + name + ".git"}
+	}
+	fetch := fixedFetch([]Project{repo("api"), repo("docs"), repo("lib"), repo("bare"), repo("new")})
+	off := false
+	res, err := refreshMani(path, false, true, fetch, &off, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"api", "new"}) {
+		t.Errorf("added = %v, want [api new]", got)
+	}
+	want := map[string]string{
+		"git@github.com:acme/docs.git": "the directory docs holds something that is not a git repository",
+		"git@github.com:acme/lib.git":  "the directory lib holds a clone of git@github.com:other/lib.git",
+		"git@github.com:acme/bare.git": "the directory bare holds a repository without a remote",
+	}
+	if got := notAdded(res); !reflect.DeepEqual(got, want) {
+		t.Errorf("not added = %v\nwant %v", got, want)
+	}
+}
+
+func TestRefresh_ARepoOfAnotherHostWithATakenName(t *testing.T) {
+	// Two sources on two hosts list a repo of one owner and name: they are
+	// two repos. The second is not added, and is reported on every refresh.
+	path := writeConfig(t, "sources:\n  - source: github/acme\n  - source: codeberg/acme\nprojects:\n")
+	fetch := func(_ context.Context, s sources.Source) (sourceRepos, error) {
+		if s.Provider() == "github" {
+			return sourceRepos{Projects: []Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}}}, nil
+		}
+		return sourceRepos{Projects: []Project{{Name: "api", Path: "api", URL: "git@codeberg.org:acme/api.git"}}}, nil
+	}
+	off := false
+	for run := 1; run <= 2; run++ {
+		res, err := refreshMani(path, false, false, fetch, &off, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.NotAdded) != 1 || res.NotAdded[0].Project.URL != "git@codeberg.org:acme/api.git" {
+			t.Fatalf("refresh %d: not added = %+v, want the api of codeberg.org", run, res.NotAdded)
+		}
+	}
+
+	// A project of the repo through an ssh host alias is that repo
+	path = writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  api:\n    url: git@github.com-work:acme/api.git\n")
+	res, err := refreshMani(path, false, false, fetch, &off, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Added) != 0 || len(res.NotAdded) != 0 {
+		t.Fatalf("added = %v, not added = %+v; want none", res.Added, res.NotAdded)
+	}
+}
+
+func TestRefresh_InstanceUnderAPath(t *testing.T) {
+	// An instance at https://host.example.com/gitea has its repos at
+	// https://host.example.com/gitea/<owner>/<name>, and at
+	// git@host.example.com:<owner>/<name>: the same repos, of the owner
+	path := writeConfig(t, "sources:\n  - source: gitea/acme\n    protocol: https\nprojects:\n  api:\n    url: git@host.example.com:acme/api.git\n  gone:\n    url: git@host.example.com:acme/gone.git\n")
+	fetch := func(context.Context, sources.Source) (sourceRepos, error) {
+		return sourceRepos{
+			Projects: []Project{
+				{Name: "api", Path: "api", URL: "https://host.example.com/gitea/acme/api.git"},
+				{Name: "new", Path: "new", URL: "https://host.example.com/gitea/acme/new.git"},
+			},
+			Paths: map[string]string{"host.example.com": "gitea"},
+		}, nil
+	}
+	off := false
+	res, err := refreshMani(path, false, true, fetch, &off, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"new"}) || len(res.NotAdded) != 0 {
+		t.Fatalf("added = %v, not added = %+v; want [new]", got, res.NotAdded)
+	}
+	if got := names(res.Stale); !reflect.DeepEqual(got, []string{"gone"}) {
+		t.Fatalf("stale = %v, want [gone]", got)
+	}
+
+	// The path is learned per refresh
+	resetInstancePaths()
+	if key := urlKey("https://host.example.com/gitea/acme/api.git"); key != "host.example.com/gitea/acme/api" {
+		t.Fatalf("key = %q", key)
+	}
+}
+
+func TestInstancePathOf(t *testing.T) {
+	for _, tt := range []struct{ url, full, host, path string }{
+		{"https://host.example.com/gitea/acme/api.git", "acme/api", "host.example.com", "gitea"},
+		{"https://Host.example.com/a/b/Acme/API.git", "acme/api", "host.example.com", "a/b"},
+		{"https://gitea.example.com/acme/api.git", "acme/api", "", ""},
+		{"https://gitea.example.com/acme/api.git", "", "", ""},
+	} {
+		host, path := instancePathOf(tt.url, tt.full)
+		if host != tt.host || path != tt.path {
+			t.Errorf("instancePathOf(%q, %q) = %q, %q; want %q, %q", tt.url, tt.full, host, path, tt.host, tt.path)
+		}
 	}
 }

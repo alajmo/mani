@@ -855,3 +855,37 @@ func TestAddProject_PathOfAProjectInAnImportedConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestEdit_EmptyFlowMappingOfProjects(t *testing.T) {
+	// `projects: {}` is an empty mapping: a project is added to it as a
+	// block mapping, and what else is on its line is kept
+	for in, want := range map[string]string{
+		"projects: {}\ntasks: {}\n":            "projects:\n  b:\n    url: u\ntasks: {}\n",
+		"projects: { }\n":                      "projects:\n  b:\n    url: u\n",
+		"projects: {} # none yet\n":            "projects: # none yet\n  b:\n    url: u\n",
+		"projects: {}\r\ntasks: {}\r\n":        "projects:\r\n  b:\r\n    url: u\r\ntasks: {}\r\n",
+		"tasks: {}\nprojects: {}":              "tasks: {}\nprojects:\n  b:\n    url: u\n",
+		"# ws\nprojects:   {}  \nimport: []\n": "# ws\nprojects:  \n  b:\n    url: u\nimport: []\n",
+	} {
+		path := writeConfig(t, in)
+		if err := AddProject(path, Project{Name: "b", Path: "b", URL: "u"}, nil); err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		if got := readConfig(t, path); got != want {
+			t.Errorf("%q:\n got %q\nwant %q", in, got, want)
+		}
+	}
+
+	// Nothing can be removed from it
+	path := writeConfig(t, "projects: {}\n")
+	if err := RemoveProject(path, "b"); !errors.As(err, new(*core.ProjectNotFound)) {
+		t.Fatalf("remove: err = %v, want ProjectNotFound", err)
+	}
+
+	// A flow mapping with projects in it is not edited
+	path = writeConfig(t, "projects: {a: {url: x}}\n")
+	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "u"}, nil); err == nil || !strings.Contains(err.Error(), "not supported for editing") {
+		t.Fatalf("add: err = %v", err)
+	}
+}

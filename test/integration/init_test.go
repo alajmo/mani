@@ -73,6 +73,19 @@ func TestInit(t *testing.T) {
 			`,
 			WantErr: true,
 		},
+
+		{
+			// Nothing is renamed: the first clone that is found keeps the
+			// name, the other is listed
+			TestName:   "Initialize mani with two repositories of one name",
+			InputFiles: []string{},
+			TestCmd: `
+			(mkdir -p a/lib && touch a/lib/empty && cd a/lib && git init -b main && git remote add origin https://github.com/a/lib);
+			(mkdir -p b/lib && touch b/lib/empty && cd b/lib && git init -b main && git remote add origin https://github.com/b/lib);
+			mani init --color=false
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

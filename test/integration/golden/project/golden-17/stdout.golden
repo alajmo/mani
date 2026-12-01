@@ -1,0 +1,10 @@
+Index: 17
+Name: Add a project to an empty flow mapping of projects
+WantErr: false
+Cmd:
+printf 'projects: {} # none yet\ntasks: {}\n' > mani.yaml;
+mani project add git@github.com:org/new-repo.git --color=false
+
+
+---
+Added project `new-repo` to /home/test/test/tmp/golden/project/golden-17/mani.yaml
