@@ -557,7 +557,9 @@ isn't installed, the host of an ssh URL that is not github.com, gitlab.com,
 bitbucket.org, codeberg.org, gitea.com, or a host that a source lists from, is
 taken for a possible alias. The host of an https URL is never an alias. A
 project and a repository of a source are matched in the same way, so a project
-through an alias is the repository, whatever its name and directory.
+through an alias is the repository, whatever its name and directory. A clone
+through an alias is looked up in the listing of its source as well: what the
+source leaves out is not added, and a repository that is gone is reported.
 
 A project name can't have a quote or a bracket (`'`, `"`, `[`, `]`, `{`, `}`):
 mani can't edit the projects of a config with such a project in it. A clone in

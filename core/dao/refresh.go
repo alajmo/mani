@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
 	"os/user"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -364,9 +366,16 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// A clone of a repo that is gone upstream stays on disk when its project
 	// is pruned. Discovery must not add it back, or the next refresh would
 	// prune it again.
+	//
+	// A URL through an ssh host alias is looked up with the host that the
+	// source lists the repo on.
 	ofSource := func(url string) (bool, error) {
 		for _, listing := range listings {
-			if owned, err := listing.owns(url); err != nil || owned {
+			listed, err := listing.onHost(url, knownHost)
+			if err != nil {
+				return false, err
+			}
+			if owned, err := listing.owns(listed); err != nil || owned {
 				return owned, err
 			}
 		}
@@ -376,14 +385,18 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// gone upstream, if there is one
 	goneFrom := func(url string) (string, error) {
 		for _, listing := range listings {
-			owned, err := listing.owns(url)
+			listed, err := listing.onHost(url, knownHost)
+			if err != nil {
+				return "", err
+			}
+			owned, err := listing.owns(listed)
 			if err != nil {
 				return "", err
 			}
 			if !owned {
 				continue
 			}
-			state, err := listing.state("url:" + urlKey(url))
+			state, err := listing.state("url:" + urlKey(listed))
 			if err != nil {
 				return "", err
 			}
@@ -395,7 +408,11 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	}
 	isLeftOut := func(url string) (bool, error) {
 		for _, listing := range listings {
-			out, err := listing.leavesOut(url)
+			listed, err := listing.onHost(url, knownHost)
+			if err != nil {
+				return false, err
+			}
+			out, err := listing.leavesOut(listed)
 			if err != nil || out {
 				return out, err
 			}
@@ -762,6 +779,32 @@ func (l *sourceListing) owns(rawURL string) (bool, error) {
 		}
 	}
 	return urlOwnedBy(rawURL, l.src.Name(), l.hosts), nil
+}
+
+// onHost returns a git URL of a repo of the owner of the source on a host that
+// the source lists from, through another host (an ssh host alias), as a URL
+// on that host: what the listing knows it by. Any other URL is returned as it
+// is.
+func (l *sourceListing) onHost(rawURL string, known func(host string) bool) (string, error) {
+	host, repo, ok := parseGitURL(rawURL)
+	if !ok || l.hosts[host] {
+		return rawURL, nil
+	}
+	if owner, _, _ := strings.Cut(repo, "/"); owner != strings.ToLower(l.src.Name()) {
+		return rawURL, nil
+	}
+	// The hosts of a listing that is empty are those of the complete one
+	if len(l.hosts) == 0 && l.src.Filtered() {
+		if err := l.fetchComplete(); err != nil {
+			return "", err
+		}
+	}
+	for _, h := range slices.Sorted(maps.Keys(l.hosts)) {
+		if listed := "https://" + h + "/" + repo; sameRepository(rawURL, listed, known) {
+			return listed, nil
+		}
+	}
+	return rawURL, nil
 }
 
 // leavesOut reports whether a git URL is of a repo that the source leaves out:

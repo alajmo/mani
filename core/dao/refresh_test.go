@@ -3002,3 +3002,41 @@ func TestRefresh_ProjectThroughAnSSHHostAliasInAnotherDirectory(t *testing.T) {
 		t.Fatalf("without ssh: added = %v, not added = %+v; want [web]", got, res.NotAdded)
 	}
 }
+
+func TestRefresh_CloneThroughAnSSHHostAliasOfARepoThatIsLeftOutOrGone(t *testing.T) {
+	// A clone through an ssh host alias is looked up with the host of the
+	// source: what the source leaves out (archived, excluded) is not added,
+	// and a repo that is gone upstream is reported, as they are with the URL
+	// of the source. A clone through an alias of a project through an alias,
+	// in another directory, is that project.
+	fakeSSHConfig(t, map[string]string{"work": "github.com"}, true)
+	listing := []Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}}
+	archived := Project{Name: "archived", Path: "archived", URL: "git@github.com:acme/archived.git"}
+	fetch := func(_ context.Context, src sources.Source) (sourceRepos, error) {
+		if !src.Filtered() {
+			return sourceRepos{Projects: append([]Project{archived}, listing...), Archived: []Project{archived}}, nil
+		}
+		return sourceRepos{Projects: listing}, nil
+	}
+	path := writeConfig(t, "sources:\n  - source: github/acme\n    exclude:\n      repos: [skip]\nprojects:\n  my-api:\n    path: services/api\n    url: git@work:acme/api.git\n")
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "archived-w", Path: "archived-w", URL: "git@work:acme/archived.git"},
+			{Name: "skip-w", Path: "skip-w", URL: "git@work:acme/skip.git"},
+			{Name: "gone-w", Path: "gone-w", URL: "git@work:acme/gone.git"},
+			{Name: "api-w", Path: "other/api-w", URL: "git@work:acme/api.git"},
+			{Name: "mine", Path: "mine", URL: "git@work:me/mine.git"},
+		}, nil
+	})
+
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"mine"}) || len(res.NotAdded) != 0 {
+		t.Fatalf("added = %v, not added = %+v; want [mine]", got, res.NotAdded)
+	}
+	if len(res.GoneClones) != 1 || res.GoneClones[0].Project.URL != "git@work:acme/gone.git" || res.GoneClones[0].ClonedIn != "gone-w" {
+		t.Fatalf("gone clones = %+v, want gone-w", res.GoneClones)
+	}
+}
