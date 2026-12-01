@@ -236,15 +236,16 @@ func genDoc(cmd *cobra.Command, cmds ...*cobra.Command) ([]byte, error) {
 		}
 	}
 
-	return []byte(escapeMDXAngles(md)), nil
+	return []byte(escapeMDX(md)), nil
 }
 
-// escapeMDXAngles escapes '<' and '>' in regular markdown text so the generated
-// docs compile under Docusaurus, which parses .md as MDX and would otherwise
-// read help-text placeholders like <provider>/<name> as unclosed JSX tags.
-// Characters inside fenced code blocks (``` or ~~~) and inline code spans
-// (`...`) are left untouched, since MDX does not parse markup there.
-func escapeMDXAngles(md string) string {
+// escapeMDX escapes '<', '>', '{' and '}' in regular markdown text so the
+// generated docs compile under Docusaurus, which parses .md as MDX and would
+// otherwise read help-text placeholders like <provider>/<name> as unclosed JSX
+// tags, and text in braces as a JavaScript expression. Characters inside fenced
+// code blocks (``` or ~~~) and inline code spans (`...`) are left untouched,
+// since MDX does not parse markup there.
+func escapeMDX(md string) string {
 	lines := strings.Split(md, "\n")
 	inFence := false
 	for i, line := range lines {
@@ -254,13 +255,13 @@ func escapeMDXAngles(md string) string {
 			continue
 		}
 		if !inFence {
-			lines[i] = escapeAnglesOutsideInlineCode(line)
+			lines[i] = escapeOutsideInlineCode(line)
 		}
 	}
 	return strings.Join(lines, "\n")
 }
 
-func escapeAnglesOutsideInlineCode(line string) string {
+func escapeOutsideInlineCode(line string) string {
 	var b strings.Builder
 	inCode := false
 	for _, r := range line {
@@ -272,6 +273,10 @@ func escapeAnglesOutsideInlineCode(line string) string {
 			b.WriteString("&lt;")
 		case !inCode && r == '>':
 			b.WriteString("&gt;")
+		case !inCode && r == '{':
+			b.WriteString("&#123;")
+		case !inCode && r == '}':
+			b.WriteString("&#125;")
 		default:
 			b.WriteRune(r)
 		}

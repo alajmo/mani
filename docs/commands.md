@@ -169,7 +169,7 @@ what is in its way: nothing is renamed to make it fit. That is a repository of
 the source whose directory holds something other than a clone of it (a clone
 of another repository, or a directory of the workspace), or a local repository
 with the name of another project: of two clones of one name, the first one
-found keeps it. A project name can't have a quote or a bracket (' " [ ] { }):
+found keeps it. A project name can't have a quote or a bracket (' " [ ] &#123; &#125;):
 a repository in a directory with one in its name is listed as well. With
 --auto-discovery, a repository of the source that is cloned in another
 directory than its own (as with --source-path) is listed too, with the command
@@ -311,7 +311,7 @@ sources have a repository of the same name (the first source in the config
 keeps the name), when a project has the name already, or when the directory
 holds something other than a clone of it: a clone of another repository, or
 files that are not a git repository. A project name can't have a quote or a
-bracket (' " [ ] { }), so a clone in a directory with one in its name is not
+bracket (' " [ ] &#123; &#125;), so a clone in a directory with one in its name is not
 added either. Add such a repository by hand under another name with 'mani
 project add', or leave it out with the 'exclude:' block of its source. It is
 listed on every refresh until then.
@@ -556,7 +556,7 @@ A repository URL is required — either as the argument or via --url:
     name: write it as git@work:org/repo, or pass it with --url.
   - A plain name needs --url to supply the repository.
 
-A project name can't have a quote or a bracket (' " [ ] { }), and a tag can't
+A project name can't have a quote or a bracket (' " [ ] &#123; &#125;), and a tag can't
 have a '.
 
 The project is appended to the 'projects:' mapping and cloned on the next
