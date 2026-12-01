@@ -1947,6 +1947,17 @@ func TestSameRepository(t *testing.T) {
 	}
 }
 
+func TestParseSSHConfigHostName(t *testing.T) {
+	// The output of `ssh -G`
+	out := "user git\nhostname GitHub.com\nport 22\naddressfamily any\n"
+	if name, ok := parseSSHConfigHostName(out); name != "github.com" || !ok {
+		t.Errorf("parseSSHConfigHostName = %q, %v; want github.com", name, ok)
+	}
+	if name, ok := parseSSHConfigHostName("user git\nhostnamex y\nport 22\n"); ok {
+		t.Errorf("parseSSHConfigHostName without a hostname line = %q, %v", name, ok)
+	}
+}
+
 var ptrTrue = func() *bool { b := true; return &b }()
 
 func TestSSHHostName(t *testing.T) {

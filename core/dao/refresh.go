@@ -1081,7 +1081,13 @@ func sshConfigHostName(host string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	for _, line := range strings.Split(string(out), "\n") {
+	return parseSSHConfigHostName(string(out))
+}
+
+// parseSSHConfigHostName returns the host name of the output of `ssh -G`: the
+// value of its line `hostname <name>`.
+func parseSSHConfigHostName(out string) (string, bool) {
+	for _, line := range strings.Split(out, "\n") {
 		if name, found := strings.CutPrefix(strings.TrimSpace(line), "hostname "); found {
 			if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
 				return name, true
