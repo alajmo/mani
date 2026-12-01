@@ -2471,7 +2471,7 @@ func TestRefresh_ConfigWithAProjectNameThatYAMLReadsAsAnotherValue(t *testing.T)
 	}
 
 	_, err := refreshMani(path, true, false, fetch, nil, nil, nil)
-	if want := "YAML reads the name of the project `True` as the boolean true"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "invalid project name `True`: YAML reads it as the boolean true"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err = %v, want one containing %q", err, want)
 	}
 	if got := readConfig(t, path); got != input {

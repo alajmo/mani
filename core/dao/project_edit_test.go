@@ -491,9 +491,10 @@ func TestAddProject_NameThatYAMLReadsAsAnotherValue(t *testing.T) {
 
 func TestEdit_ConfigWithAProjectNameThatYAMLReadsAsAnotherValue(t *testing.T) {
 	// The keys 1.0 and 1 would be one project to the check of an edit. A
-	// config with such a key can't be edited, until the name is quoted or
-	// renamed.
-	for _, key := range []string{"1.0", "True", "0x10", "~", "2024-01-02"} {
+	// config with a project of such a name, quoted or not, can't be edited
+	// until the project is renamed.
+	for _, key := range []string{"1.0", "True", "0x10", "~", "2024-01-02", `"1.0"`, `'True'`, `"null"`} {
+		name := strings.Trim(key, `"'`)
 		input := "projects:\n  " + key + ":\n    url: x\n  b:\n    url: y\n"
 		path := writeConfig(t, input)
 
@@ -503,7 +504,7 @@ func TestEdit_ConfigWithAProjectNameThatYAMLReadsAsAnotherValue(t *testing.T) {
 		}
 		_, errs["in config"] = ProjectInConfig(path, "b")
 		for what, err := range errs {
-			if want := "YAML reads the name of the project `" + key + "` as"; err == nil || !strings.Contains(err.Error(), want) {
+			if want := "invalid project name `" + name + "`: YAML reads it as"; err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("%s, %s: err = %v; want one containing %q", key, what, err, want)
 			}
 		}
@@ -512,9 +513,8 @@ func TestEdit_ConfigWithAProjectNameThatYAMLReadsAsAnotherValue(t *testing.T) {
 		}
 	}
 
-	// Quoted, it is a string, and the config can be edited. So can it with
-	// one that is read back as it is.
-	for _, key := range []string{`"1.0"`, `'True'`, "2048", "true"} {
+	// A name that is read back as it is, quoted or not, is a name
+	for _, key := range []string{"2048", `"2048"`, "true", "1.5"} {
 		input := "projects:\n  " + key + ":\n    url: x\n  b:\n    url: y\n"
 		path := writeConfig(t, input)
 		if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}, nil); err != nil {
@@ -523,7 +523,7 @@ func TestEdit_ConfigWithAProjectNameThatYAMLReadsAsAnotherValue(t *testing.T) {
 		if err := RemoveProject(path, "b"); err != nil {
 			t.Errorf("%s: rm: %v", key, err)
 		}
-		if err := RemoveProject(path, strings.Trim(key, `"'`)); err != nil {
+		if err := RemoveProject(path, strings.Trim(key, `"`)); err != nil {
 			t.Errorf("%s: rm itself: %v", key, err)
 		}
 	}

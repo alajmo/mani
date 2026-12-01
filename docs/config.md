@@ -568,8 +568,8 @@ without quotes: `1.0` is the number 1, `0x10` the number 16, `True` the boolean
 true, `null` and `~` are null, and `2024-01-01` is a timestamp. A name that is
 read back as it is written, such as `2048` or `true`, is a project name. A
 repository with such a name is listed as not added as well. mani doesn't edit a
-config that has such a project key without quotes (`1.0:`): quote it
-(`"1.0":`), or rename the project.
+config with a project of such a name, quoted or not (`1.0:`, `"1.0":`): rename
+the project.
 
 A project that a config and a config that it imports both define is combined
 into one. `mani project rm` removes it from the config only, and says when

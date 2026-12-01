@@ -160,9 +160,9 @@ func checkProjectName(name string) *core.ProjectNameInvalid {
 // yamlReadsAs returns what YAML reads name as, when it is a key that is written
 // without quotes, and reports whether that is another value than name: 1.0 is
 // the number 1, True the boolean true and ~ null. A project name can't be
-// such a name. Without quotes in a config, the projects are another set of
-// keys to yaml.v3 than to mani (two of them may even be one key), and an edit
-// can't be checked.
+// such a name, also not in quotes. Without quotes in a config, the projects are
+// another set of keys to yaml.v3 than to mani (two of them may even be one
+// key), and an edit can't be checked.
 //
 // A name that is read back as it is written is a project name, although it is
 // a number or a boolean to YAML: 2048, true.
@@ -190,22 +190,25 @@ func yamlReadsAs(name string) (string, bool) {
 	}
 }
 
-// checkProjectKeys checks that the keys of the projects of a config, which mani
-// takes as the names of the projects, are what yaml.v3 reads as well, which an
-// edit of the config is checked with. A key that is written without quotes, and
-// that YAML reads as another value (1.0: is the number 1), is not a project
-// name, and the config can't be edited.
+// checkProjectKeys checks that no project of a config has a name that YAML
+// reads as another value (1.0 is the number 1), quoted or not: such a name is
+// not a project name, and the config can't be edited until the project is
+// renamed. Without quotes, the projects are another set of keys to yaml.v3,
+// which an edit is checked with, than to mani.
+//
+// A name with a quote or a bracket is not checked: mani doesn't add one, but a
+// config with one can be edited.
 func checkProjectKeys(projectsNode *yaml.Node) error {
 	if projectsNode == nil || projectsNode.Kind != yaml.MappingNode {
 		return nil
 	}
 	for i := 0; i+1 < len(projectsNode.Content); i += 2 {
 		key := projectsNode.Content[i]
-		if key.Kind != yaml.ScalarNode || key.Style&(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle) != 0 || key.Tag == "!!str" {
+		if key.Kind != yaml.ScalarNode {
 			continue
 		}
 		if as, bad := yamlReadsAs(key.Value); bad {
-			return fmt.Errorf("YAML reads the name of the project `%s` as %s, and a project name must be read as itself: quote the name, or rename the project, and run again", key.Value, as)
+			return fmt.Errorf("invalid project name `%s`: YAML reads it as %s, and a project name must be read as itself. Rename the project, and run again", key.Value, as)
 		}
 	}
 	return nil

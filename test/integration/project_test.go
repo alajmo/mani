@@ -247,14 +247,16 @@ second line" --color=false
 		},
 
 		{
-			// Without quotes, the key 1.0 is the number 1 to YAML: the config
-			// can't be edited. Quoted, it is the name.
-			TestName:   "Edit a config with a project key that YAML reads as another value once it is quoted",
+			// 1.0 is the number 1 to YAML: the config can't be edited, also
+			// not with the name in quotes, until the project is renamed
+			TestName:   "Edit a config with a project name that YAML reads as another value once it is renamed",
 			InputFiles: []string{},
 			TestCmd: `
 			printf 'projects:\n  1.0:\n    url: git@github.com:org/one.git\n  api:\n    url: git@github.com:org/api.git\n' > mani.yaml;
 			mani project rm api --force --color=false;
 			sed -i 's/^  1.0:/  "1.0":/' mani.yaml;
+			mani project rm api --force --color=false;
+			sed -i 's/^  "1.0":/  one:/' mani.yaml;
 			mani project rm api --force --color=false
 			`,
 			WantErr: false,

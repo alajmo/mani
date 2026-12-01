@@ -77,8 +77,8 @@ bracket (' " [ ] { }), nor be a name that YAML reads as another value (1.0 is
 the number 1, True the boolean true, ~ null), so a repository with such a name
 is not added either. Add such a repository by hand under another name with
 'mani project add', or leave it out with the 'exclude:' block of its source. It
-is listed on every refresh until then. A config with a project key that YAML
-reads as another value (1.0:) is not refreshed: quote the key, or rename the
+is listed on every refresh until then. A config with a project of a name that
+YAML reads as another value, quoted or not, is not refreshed: rename the
 project.
 
 A new repository of a source that is cloned in another directory than its own
