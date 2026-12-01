@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -423,6 +424,92 @@ func TestVerifyProjectEdit(t *testing.T) {
 		case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
 			t.Errorf("%s: got error %v, want one containing %q", tt.name, err, tt.wantErr)
 		}
+	}
+}
+
+func TestEdit_ConfigWithANaN(t *testing.T) {
+	// A NaN (.nan) is not equal to itself, and is kept by an edit
+	input := "env:\n  X: .nan\ntasks:\n  t:\n    cmd: echo\n    env:\n      Y: [.NaN, 1]\nprojects:\n  a:\n    url: x\n    env:\n      Z: .NAN\n"
+	path := writeConfig(t, input)
+	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}, nil); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if err := RemoveProject(path, "b"); err != nil {
+		t.Fatalf("rm: %v", err)
+	}
+	if got := readConfig(t, path); got != input {
+		t.Fatalf("adding and removing should leave the config as it was:\n%s", got)
+	}
+
+	// A NaN that is changed is a change
+	after := strings.Replace(input, "X: .nan", "X: 1", 1)
+	if err := verifyProjectEdit([]byte(input), []byte(after), nil, nil); err == nil || !strings.Contains(err.Error(), "`env`") {
+		t.Fatalf("err = %v; want a change of `env`", err)
+	}
+}
+
+func TestEdit_KeepsTheGroupOfTheConfig(t *testing.T) {
+	// An edit replaces the file: the new one has the owner and the group of
+	// the old one
+	if runtime.GOOS == "windows" {
+		t.Skip("files have no group")
+	}
+	groups, err := os.Getgroups()
+	if err != nil {
+		t.Skip(err)
+	}
+	other := -1
+	for _, g := range groups {
+		if g != os.Getgid() {
+			other = g
+			break
+		}
+	}
+	if other < 0 {
+		t.Skip("the user is in no group but their own")
+	}
+
+	path := writeConfig(t, "projects:\n  a:\n    url: x\n")
+	if err := os.Chown(path, -1, other); err != nil {
+		t.Skip(err)
+	}
+	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid, gid, _, ok := fileOwner(fi); !ok || uid != os.Getuid() || gid != other {
+		t.Fatalf("owner = %d:%d, want %d:%d", uid, gid, os.Getuid(), other)
+	}
+}
+
+func TestEdit_ConfigWithHardLinks(t *testing.T) {
+	// The other links would keep the old config: nothing is written
+	if runtime.GOOS == "windows" {
+		t.Skip("hard links are not told")
+	}
+	input := "projects:\n  a:\n    url: x\n"
+	path := writeConfig(t, input)
+	link := filepath.Join(t.TempDir(), "shared.yaml")
+	if err := os.Link(path, link); err != nil {
+		t.Skip(err)
+	}
+
+	err := AddProject(path, Project{Name: "b", Path: "b", URL: "y"}, nil)
+	if want := "has 2 hard links"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want one containing %q", err, want)
+	}
+	if got := readConfig(t, path); got != input {
+		t.Fatalf("the config was modified: %q", got)
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("files next to the config: %v, want only the config", entries)
 	}
 }
 

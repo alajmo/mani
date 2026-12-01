@@ -220,6 +220,21 @@ func TestRefresh(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			// The clone of legacy stays on disk when legacy is pruned. It is
+			// not added again, and is reported: a repo that the token of gh
+			// can't see is missing from the listing as well.
+			TestName:   "The clone of a repo that is gone upstream is reported, and not added",
+			InputFiles: []string{"mani-refresh-prune-own/mani.yaml"},
+			TestCmd: `
+			mkdir legacy && git -C legacy init -q && git -C legacy remote add origin git@github.com:mani-bot/legacy.git;
+			mani refresh --prune --force --color=false;
+			mani refresh --color=false;
+			rm -rf legacy
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

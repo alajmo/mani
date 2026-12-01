@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -595,7 +596,8 @@ func writtenFields(p Project) any {
 // decodeConfig decodes a config for comparison. Mappings with a key that isn't
 // a string (a project named 2048, or true) are decoded by yaml.v3 with keys of
 // their own type. They are turned into strings, as they are for mani, so that
-// every mapping is compared the same way.
+// every mapping is compared the same way. A NaN (.nan) is not equal to itself,
+// and is turned into a value that is.
 func decodeConfig(raw []byte) (map[string]any, error) {
 	var decoded any
 	if err := yaml.Unmarshal(raw, &decoded); err != nil {
@@ -627,9 +629,16 @@ func stringKeys(v any) any {
 		for i, value := range v {
 			v[i] = stringKeys(value)
 		}
+	case float64:
+		if math.IsNaN(v) {
+			return notANumber{}
+		}
 	}
 	return v
 }
+
+// notANumber is a NaN in a decoded config, which is equal to another one.
+type notANumber struct{}
 
 // projectsOf returns the projects of a decoded config. A config without
 // projects has none; ok is false when `projects` isn't a mapping.

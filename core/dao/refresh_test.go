@@ -1125,7 +1125,9 @@ projects:
 
 func TestRefresh_PrunedCloneIsNotDiscoveredAgain(t *testing.T) {
 	// The clone of a pruned project stays on disk. Discovery must not add it
-	// back: the next refresh would prune it again, and so on.
+	// back: the next refresh would prune it again, and so on. It is reported,
+	// as a repo that the account can't see would be missing from the listing
+	// as well.
 	input := `sources:
   - source: github/acme
 projects:
@@ -1180,6 +1182,16 @@ projects:
 	}
 	if len(res.Added) != 0 || len(res.Removed) != 0 || len(res.Stale) != 0 {
 		t.Fatalf("second run: added = %+v, removed = %+v, stale = %+v; expected no changes", res.Added, res.Removed, res.Stale)
+	}
+	want := []Conflict{{
+		Project:  Project{Name: "old", Path: "old", URL: "https://github.com/acme/old"},
+		Source:   "github/acme",
+		Reason:   "github/acme doesn't list it, and lists every repository that the account that is logged in can see",
+		ClonedIn: "old",
+		NameFree: true,
+	}}
+	if !reflect.DeepEqual(res.GoneClones, want) {
+		t.Fatalf("second run: gone clones = %+v\nwant %+v", res.GoneClones, want)
 	}
 }
 
@@ -1959,9 +1971,11 @@ func TestSameRepository(t *testing.T) {
 
 		// A host that is no alias: another instance
 		{"git@gitlab.example.com:acme/api.git", "git@github.com:acme/api.git", false, ptrTrue},
-		{"https://gitlab.example.com/acme/api", "git@github.com:acme/api.git", false, ptrTrue},
-		// An https URL names no alias
-		{"https://work/acme/api", "git@github.com:acme/api.git", false, ptrTrue},
+		// The host of an https URL is never an alias, also not without ssh
+		{"https://gitlab.example.com/acme/api", "git@github.com:acme/api.git", false, nil},
+		{"https://work/acme/api", "git@github.com:acme/api.git", false, nil},
+		{"https://git.internal.example/acme/api.git", "https://github.com/acme/api", false, nil},
+		{"ssh://git@work/acme/api.git", "https://git.internal.example/acme/api", false, ptrTrue},
 	}
 	hosts := map[string]bool{"github.com": true, "codeberg.org": true, "gitea.example.com": true}
 	known := func(host string) bool { return hosts[host] }
@@ -2919,5 +2933,57 @@ func TestRefresh_RepoThatIsClonedInAnotherDirectoryAndCantBeAddedInItsOwn(t *tes
 	}
 	if len(res.Added) != 0 || len(res.NotAdded) != 0 {
 		t.Fatalf("second run: added = %v, not added = %+v; want none", res.Added, res.NotAdded)
+	}
+}
+
+func TestRefresh_ProjectThroughAnSSHHostAliasInAnotherDirectory(t *testing.T) {
+	// A project whose URL is of a repo of a source through an ssh host alias
+	// is that repo, whatever its name and directory: of this config, or of
+	// one that it imports. So is a clone through an alias of a project.
+	fakeSSHConfig(t, map[string]string{"work": "github.com"}, true)
+	listed := fixedFetch([]Project{
+		{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"},
+		{Name: "web", Path: "web", URL: "git@github.com:acme/web.git"},
+	})
+	noClones := func(string) ([]Project, error) { return nil, nil }
+
+	// A project of the config
+	path := writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  my-api:\n    path: services/api\n    url: git@work:acme/api.git\n  web:\n    url: git@github.com:acme/web.git\n")
+	withDiscoverLocal(t, noClones)
+	res, err := refreshMani(path, false, false, listed, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Added) != 0 || len(res.NotAdded) != 0 {
+		t.Fatalf("added = %v, not added = %+v; want none", names(res.Added), res.NotAdded)
+	}
+
+	// A project of an imported config
+	path = writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  web:\n    url: git@github.com:acme/web.git\n")
+	imported := []Project{{Name: "my-api", Path: filepath.Join(filepath.Dir(path), "lib", "api"), URL: "ssh://git@work/acme/api.git"}}
+	res, err = refreshMani(path, false, false, listed, nil, imported, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Added) != 0 || len(res.NotAdded) != 0 {
+		t.Fatalf("imported: added = %v, not added = %+v; want none", names(res.Added), res.NotAdded)
+	}
+
+	// A clone through an alias of a project, and a clone of a project that
+	// is through an alias, in other directories: they are not added as
+	// projects of their own
+	path = writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  my-api:\n    path: services/api\n    url: git@work:acme/api.git\n  web:\n    url: git@github.com:acme/web.git\n")
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "api-2", Path: "other/api-2", URL: "git@github.com:acme/api.git"},
+			{Name: "web-work", Path: "other/web-work", URL: "git@work:acme/web.git"},
+		}, nil
+	})
+	res, err = refreshMani(path, false, false, listed, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Added) != 0 || len(res.NotAdded) != 0 {
+		t.Fatalf("clones: added = %v, not added = %+v; want none", names(res.Added), res.NotAdded)
 	}
 }

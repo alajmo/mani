@@ -7,8 +7,10 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/user"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,8 +40,18 @@ type RefreshResult struct {
 	// in use. They are left out, and are reported on every refresh until they
 	// are added by hand under another name, or excluded from their source.
 	NotAdded []Conflict
-	Kept     []Project
-	DryRun   bool
+
+	// GoneClones are clones on disk, of no project, of repositories that are
+	// gone upstream as far as the listing of their source shows: the listing
+	// shows every repository of the account that is logged in, and not
+	// these. They are not added, as a project of one would be pruned. The
+	// clone of a project that is pruned is one, and so is a clone of a
+	// repository that the token of the provider's CLI can't see. ClonedIn is
+	// the directory of the clone.
+	GoneClones []Conflict
+
+	Kept   []Project
+	DryRun bool
 }
 
 // fetchFunc fetches repos for a single source and returns them mapped to
@@ -283,11 +295,26 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	}
 	pl := newPlacer(dirOf, "", knownHost)
 
-	// The keys of the projects of the loaded config, made now that the paths
-	// of the instances of the sources are known
-	configuredKey := make(map[string]bool, len(configured))
-	for _, p := range configured {
-		configuredKey[projectKey(p)] = true
+	// The URLs of the projects, of this config and of the configs that it
+	// imports. A repo is a project when the URL of one is of the repo, in
+	// whichever form: through an ssh host alias as well. They are matched now
+	// that the paths and ssh hosts of the instances of the sources are known.
+	var projectURLs []string
+	for _, set := range [][]Project{existing, configured} {
+		for _, p := range set {
+			if p.URL != "" {
+				projectURLs = append(projectURLs, p.URL)
+			}
+		}
+	}
+	ofProject := func(url string) []string {
+		var of []string
+		for _, u := range projectURLs {
+			if sameRepository(u, url, knownHost) {
+				of = append(of, u)
+			}
+		}
+		return of
 	}
 	knownDir := map[string]bool{}
 	for _, p := range existing {
@@ -314,8 +341,10 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	var candidates []candidate
 	for i, added := range addedBySource {
 		for _, p := range added {
-			// Already a project, defined in an imported config
-			if configuredKey[projectKey(p)] {
+			// Already a project, with the URL of the repo in another form
+			// than the one of the source (an ssh host alias), in this config
+			// or in an imported one
+			if len(ofProject(p.URL)) > 0 {
 				continue
 			}
 			if addedSeen[projectKey(p)] {
@@ -323,14 +352,8 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			}
 			addedSeen[projectKey(p)] = true
 
-			// Already a project, with a URL that can't be matched to the one
-			// of the source: a project without a URL in the directory of the
-			// repo, or one with the URL of the repo on another host (an ssh
-			// host alias), in its directory or under its name.
-			if owner, ok := pl.dirs[dirOf(p)]; ok && (owner.URL == "" || sameRepository(owner.URL, p.URL, pl.knownHost)) {
-				continue
-			}
-			if holder, ok := pl.names[p.Name]; ok && sameRepository(holder.URL, p.URL, pl.knownHost) {
+			// Already a project, without a URL, in the directory of the repo
+			if owner, ok := pl.dirs[dirOf(p)]; ok && owner.URL == "" {
 				continue
 			}
 
@@ -349,24 +372,26 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		}
 		return false, nil
 	}
-	isGone := func(url string) (bool, error) {
+	// goneFrom returns the source whose listing takes the repo of a URL for
+	// gone upstream, if there is one
+	goneFrom := func(url string) (string, error) {
 		for _, listing := range listings {
 			owned, err := listing.owns(url)
 			if err != nil {
-				return false, err
+				return "", err
 			}
 			if !owned {
 				continue
 			}
 			state, err := listing.state("url:" + urlKey(url))
 			if err != nil {
-				return false, err
+				return "", err
 			}
 			if state == upstreamGone {
-				return true, nil
+				return listing.src.Label(), nil
 			}
 		}
-		return false, nil
+		return "", nil
 	}
 	isLeftOut := func(url string) (bool, error) {
 		for _, listing := range listings {
@@ -421,27 +446,22 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// possibly in another directory (the `path:` of the source). Other repos
 	// are not known by their URL: a second clone of a remote, in another
 	// directory, is a project of its own, as it is for `mani init`.
-	knownURL := map[string]bool{}
-	for _, set := range [][]Project{existing, configured} {
-		for _, p := range set {
-			// Knowing a repo of a source may take a listing to be fetched,
-			// which is only needed when there is something on disk
-			if p.URL == "" || len(found) == 0 {
-				continue
-			}
-			owned, err := ofSource(p.URL)
-			if err != nil {
-				return nil, err
-			}
-			if owned {
-				knownURL[urlKey(p.URL)] = true
+	isKnown := func(url string) (bool, error) {
+		for _, c := range candidates {
+			if sameRepository(c.project.URL, url, knownHost) {
+				return true, nil
 			}
 		}
-	}
-	for _, c := range candidates {
-		if c.project.URL != "" {
-			knownURL[urlKey(c.project.URL)] = true
+		// Knowing a repo of a source may take a listing to be fetched, which
+		// is only needed for a clone of the repo of a project
+		for _, u := range ofProject(url) {
+			for _, of := range []string{u, url} {
+				if owned, err := ofSource(of); err != nil || owned {
+					return owned, err
+				}
+			}
 		}
+		return false, nil
 	}
 	for _, p := range found {
 		dir := filepath.Clean(filepath.Join(configDir, p.Path))
@@ -460,7 +480,11 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			continue
 		}
 		if p.URL != "" {
-			if knownURL[urlKey(p.URL)] {
+			known, err := isKnown(p.URL)
+			if err != nil {
+				return nil, err
+			}
+			if known {
 				continue
 			}
 			// A clone of an archived repo, a fork, or an excluded repo, that
@@ -472,11 +496,22 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			if leftOut {
 				continue
 			}
-			goneUpstream, err := isGone(p.URL)
+			// It is reported: a repo that the account can't see is missing
+			// from the listing as well
+			source, err := goneFrom(p.URL)
 			if err != nil {
 				return nil, err
 			}
-			if goneUpstream {
+			if source != "" {
+				clone := p
+				clone.Path = writtenPath(dir)
+				clone.WorktreeList = nil
+				result.GoneClones = append(result.GoneClones, Conflict{
+					Project:  clone,
+					Source:   source,
+					Reason:   fmt.Sprintf("%s doesn't list it, and lists every repository that the account that is logged in can see", source),
+					ClonedIn: clone.Path,
+				})
 				continue
 			}
 		}
@@ -493,6 +528,11 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		}
 	}
 	result.NotAdded = pl.finish()
+	for i := range result.GoneClones {
+		c := &result.GoneClones[i]
+		_, taken := pl.names[c.Project.Name]
+		c.NameFree = !taken && checkProjectName(c.Project.Name) == nil
+	}
 
 	result.Kept = keptProjects(existing, result.Added, result.Removed, result.Stale, result.Unconfirmed)
 
@@ -968,10 +1008,10 @@ var publicHosts = map[string]bool{
 // instance may be reached on another host over ssh than over https
 // (git@ssh.gitea.example.com), which its listing shows.
 //
-// When ssh can't tell what a host is, as when it isn't installed, two hosts are
-// only taken for two instances when both are known: public hosts, or hosts
-// that sources list from (known). Any other host may be an alias of the other
-// one.
+// When ssh can't tell what a host is, as when it isn't installed, the host of
+// an ssh URL that is not known (a public host, or a host that a source lists
+// from) may be an alias of the other one. The host of an https URL is never an
+// alias: it is the host that is connected to.
 func sameRepository(a, b string, known func(host string) bool) bool {
 	if a == "" || b == "" {
 		return false
@@ -995,10 +1035,10 @@ func sameRepository(a, b string, known func(host string) bool) bool {
 		return connectedA == connectedB
 	}
 
-	isHost := func(host string) bool {
-		return publicHosts[host] || known != nil && known(host)
+	mayBeAlias := func(rawURL, host string) bool {
+		return isSSHURL(rawURL) && !publicHosts[host] && (known == nil || !known(host))
 	}
-	return instanceHost(hostA) == instanceHost(hostB) || !isHost(hostA) || !isHost(hostB)
+	return instanceHost(hostA) == instanceHost(hostB) || mayBeAlias(a, hostA) || mayBeAlias(b, hostB)
 }
 
 // connectedHost returns the host of the instance that a git URL is of, with the
@@ -1242,8 +1282,16 @@ func atomicWrite(path string, data []byte) error {
 	// temp file 0600, which would otherwise silently lock down a config
 	// that was previously group/world-readable.
 	mode := os.FileMode(0644)
+	// The file is replaced by a new one, which must have its owner and group.
+	// It can't have its other hard links: they would keep the old content.
+	uid, gid, owned := 0, 0, false
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()
+		var links uint64
+		uid, gid, links, owned = fileOwner(fi)
+		if owned && links > 1 {
+			return fmt.Errorf("%s has %d hard links, and an edit replaces the file: the other links would keep the old config. Nothing is written: remove the other links, or edit the file by hand", path, links)
+		}
 	}
 	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-")
 	if err != nil {
@@ -1259,6 +1307,12 @@ func atomicWrite(path string, data []byte) error {
 		cleanup()
 		return err
 	}
+	if owned {
+		if err := os.Chown(tmp.Name(), uid, gid); err != nil {
+			cleanup()
+			return fmt.Errorf("an edit replaces %s, and the new file can't have its owner and group (%s): nothing is written. Run mani as the owner of the file, or edit it by hand", path, describeOwner(uid, gid))
+		}
+	}
 	if err := os.Chmod(tmp.Name(), mode); err != nil {
 		cleanup()
 		return fmt.Errorf("setting permissions on temp file: %w", err)
@@ -1268,6 +1322,18 @@ func atomicWrite(path string, data []byte) error {
 		return fmt.Errorf("replacing %s: %w", path, err)
 	}
 	return nil
+}
+
+// describeOwner names the owner and the group of a file: user:group.
+func describeOwner(uid, gid int) string {
+	owner, group := strconv.Itoa(uid), strconv.Itoa(gid)
+	if u, err := user.LookupId(owner); err == nil {
+		owner = u.Username
+	}
+	if g, err := user.LookupGroupId(group); err == nil {
+		group = g.Name
+	}
+	return owner + ":" + group
 }
 
 func findManiConfig() (string, error) {

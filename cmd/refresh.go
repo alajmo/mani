@@ -64,7 +64,9 @@ host of the alias. A repository of a source that belongs in the directory of a
 project is that project, also when the URLs differ. A repository on disk is a
 project by its directory: a second clone of a remote, in another directory, is
 added as a project of its own. The clone of a repository that is gone upstream
-is not added again.
+is not added again: it is listed, with the command that adds it. A repository
+that the token of the provider's CLI can't see (a fine-grained token, or
+GH_TOKEN in CI) is missing from the listing, and is taken for gone as well.
 
 A project has a name and a directory of its own. A new repository whose name
 or directory is in use is not added, and nothing is renamed to make it fit: it
@@ -220,7 +222,7 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 	switch {
 	case len(res.Added) > 0 || len(res.Removed) > 0:
 		fmt.Printf("%sRefreshed %s\n", prefix, res.ConfigPath)
-	case len(res.Stale) == 0 && len(res.Unconfirmed) == 0 && len(res.NotAdded) == 0:
+	case len(res.Stale) == 0 && len(res.Unconfirmed) == 0 && len(res.NotAdded) == 0 && len(res.GoneClones) == 0:
 		fmt.Printf("%s%s is up to date.\n", prefix, name)
 	default:
 		// Nothing could be added, and what is gone upstream is kept
@@ -251,6 +253,14 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 		for _, p := range res.Unconfirmed {
 			fmt.Printf("  ? %s\n", p.Name)
 		}
+	}
+	if len(res.GoneClones) > 0 {
+		fmt.Printf("\n%sCloned, but gone upstream (%d) — not added:\n", prefix, len(res.GoneClones))
+		for _, c := range res.GoneClones {
+			fmt.Printf("  ? %s  %s  (in %s)\n", c.Project.Name, c.Project.URL, c.ClonedIn)
+			fmt.Printf("      %s\n", c.Reason)
+		}
+		fmt.Printf("\nA repository that the token of the provider's CLI can't see is missing from the listing as well. To add one that exists:\n  %s\n", addCommand(res.GoneClones[0]))
 	}
 	printNotAdded(res.NotAdded, prefix)
 }

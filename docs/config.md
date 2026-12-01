@@ -553,9 +553,11 @@ A clone is of a repository when it has its owner and name, on its host. The
 host of an ssh URL is the one that ssh connects to (`ssh -G <host>`), so a clone
 through a host alias of the ssh config (`git@work:acme/api.git`, with `work` an
 alias of github.com) is a clone of `git@github.com:acme/api.git`. When ssh
-isn't installed, any host that is not github.com, gitlab.com, bitbucket.org,
-codeberg.org, gitea.com, or a host that a source lists from, is taken for a
-possible alias.
+isn't installed, the host of an ssh URL that is not github.com, gitlab.com,
+bitbucket.org, codeberg.org, gitea.com, or a host that a source lists from, is
+taken for a possible alias. The host of an https URL is never an alias. A
+project and a repository of a source are matched in the same way, so a project
+through an alias is the repository, whatever its name and directory.
 
 A project name can't have a quote or a bracket (`'`, `"`, `[`, `]`, `{`, `}`):
 mani can't edit the projects of a config with such a project in it. A clone in
@@ -575,6 +577,12 @@ A project that a config and a config that it imports both define is combined
 into one. `mani project rm` removes it from the config only, and says when
 another config still defines it. `mani refresh --prune` keeps its name and
 directory taken for as long as another config defines it.
+
+`mani project add`, `mani project rm` and `mani refresh` write the edited
+config to a new file, which replaces the config, with its permissions, owner
+and group. When the new file can't have its owner and group (the config is
+another user's), or the config has other hard links, which would keep the old
+config, nothing is written: it is an error.
 
 Each entry has a single `source:` field whose value mirrors what was
 passed to `--source`. The optional `path:` field places every project from
