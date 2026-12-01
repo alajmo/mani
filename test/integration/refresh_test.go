@@ -235,6 +235,19 @@ func TestRefresh(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			// legacy is gone, and is pruned from the config. The config that
+			// it imports defines it as well: it is a project still.
+			TestName:   "Prune says when a removed project is still defined in an imported config",
+			InputFiles: []string{},
+			TestCmd: `
+			printf 'projects:\n  legacy:\n    url: git@github.com:mani-bot/legacy.git\n' > shared.yaml;
+			printf 'import:\n  - shared.yaml\nsources:\n  - source: github/mani-bot\nprojects:\n  alpha:\n    url: git@github.com:mani-bot/alpha.git\n  legacy:\n    url: git@github.com:mani-bot/legacy.git\n' > mani.yaml;
+			mani refresh --prune --force --auto-discovery=false --color=false
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

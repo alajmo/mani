@@ -30,6 +30,12 @@ type RefreshResult struct {
 	ConfigPath string
 	Added      []Project
 	Removed    []Project // gone upstream and pruned (only with prune, when confirmed)
+
+	// DefinedElsewhere holds, by name, the configs other than this one that
+	// define a removed project as well (configs that it imports): it is a
+	// project still.
+	DefinedElsewhere map[string][]string
+
 	Stale      []Project // upstream-missing but not pruned (so callers can warn)
 
 	// Unconfirmed are projects that are missing from the listing of their
@@ -255,6 +261,10 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// follows (the directory and name a removed project leaves behind, and the
 	// edit itself) depends on the answer.
 	if prune && len(gone) > 0 && !dryRun && confirmPrune != nil {
+		// Not asked about a config that can't be edited
+		if err := checkWritable(configPath); err != nil {
+			return nil, err
+		}
 		prune, err = confirmPrune(gone)
 		if err != nil {
 			return nil, err
@@ -265,6 +275,16 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		result.Removed = gone
 		for _, p := range gone {
 			removed[p.Name] = true
+		}
+		// A removed project that another config defines as well is a
+		// project still
+		for _, p := range configured {
+			if others := p.DefinedElsewhere(configPath); removed[p.Name] && len(others) > 0 {
+				if result.DefinedElsewhere == nil {
+					result.DefinedElsewhere = map[string][]string{}
+				}
+				result.DefinedElsewhere[p.Name] = others
+			}
 		}
 	} else {
 		result.Stale = gone
@@ -369,56 +389,9 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	//
 	// A URL through an ssh host alias is looked up with the host that the
 	// source lists the repo on.
-	ofSource := func(url string) (bool, error) {
-		for _, listing := range listings {
-			listed, err := listing.onHost(url, knownHost)
-			if err != nil {
-				return false, err
-			}
-			if owned, err := listing.owns(listed); err != nil || owned {
-				return owned, err
-			}
-		}
-		return false, nil
-	}
-	// goneFrom returns the source whose listing takes the repo of a URL for
-	// gone upstream, if there is one
-	goneFrom := func(url string) (string, error) {
-		for _, listing := range listings {
-			listed, err := listing.onHost(url, knownHost)
-			if err != nil {
-				return "", err
-			}
-			owned, err := listing.owns(listed)
-			if err != nil {
-				return "", err
-			}
-			if !owned {
-				continue
-			}
-			state, err := listing.state("url:" + urlKey(listed))
-			if err != nil {
-				return "", err
-			}
-			if state == upstreamGone {
-				return listing.src.Label(), nil
-			}
-		}
-		return "", nil
-	}
-	isLeftOut := func(url string) (bool, error) {
-		for _, listing := range listings {
-			listed, err := listing.onHost(url, knownHost)
-			if err != nil {
-				return false, err
-			}
-			out, err := listing.leavesOut(listed)
-			if err != nil || out {
-				return out, err
-			}
-		}
-		return false, nil
-	}
+	ofSource := func(url string) (bool, error) { return ofSources(listings, url, knownHost) }
+	goneFrom := func(url string) (string, error) { return goneFromSources(listings, url, knownHost) }
+	isLeftOut := func(url string) (bool, error) { return leftOutBySources(listings, url, knownHost) }
 
 	// The path of a directory as it is written to the config: relative to
 	// project_dir
@@ -522,13 +495,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			if source != "" {
 				clone := p
 				clone.Path = writtenPath(dir)
-				clone.WorktreeList = nil
-				result.GoneClones = append(result.GoneClones, Conflict{
-					Project:  clone,
-					Source:   source,
-					Reason:   fmt.Sprintf("%s doesn't list it, and lists every repository that the account that is logged in can see", source),
-					ClonedIn: clone.Path,
-				})
+				result.GoneClones = append(result.GoneClones, goneClone(clone, source))
 				continue
 			}
 		}
@@ -779,6 +746,81 @@ func (l *sourceListing) owns(rawURL string) (bool, error) {
 		}
 	}
 	return urlOwnedBy(rawURL, l.src.Name(), l.hosts), nil
+}
+
+// ofSources reports whether a git URL is of a repo of one of the sources of
+// listings. A URL through an ssh host alias is looked up with the host that
+// the source lists the repo on, as it is in leftOutBySources and
+// goneFromSources.
+func ofSources(listings []*sourceListing, url string, known func(host string) bool) (bool, error) {
+	for _, listing := range listings {
+		listed, err := listing.onHost(url, known)
+		if err != nil {
+			return false, err
+		}
+		if owned, err := listing.owns(listed); err != nil || owned {
+			return owned, err
+		}
+	}
+	return false, nil
+}
+
+// leftOutBySources reports whether a git URL is of a repo that its source
+// leaves out: an archived repo, a fork, or one that it excludes. A clone of
+// one is not a project.
+func leftOutBySources(listings []*sourceListing, url string, known func(host string) bool) (bool, error) {
+	for _, listing := range listings {
+		listed, err := listing.onHost(url, known)
+		if err != nil {
+			return false, err
+		}
+		if out, err := listing.leavesOut(listed); err != nil || out {
+			return out, err
+		}
+	}
+	return false, nil
+}
+
+// goneFromSources returns the source whose listing takes the repo of a git URL
+// for gone upstream, if there is one. A clone of one is not a project: it
+// would be pruned. It is reported, as a repo that the account can't see is
+// missing from the listing as well.
+func goneFromSources(listings []*sourceListing, url string, known func(host string) bool) (string, error) {
+	for _, listing := range listings {
+		listed, err := listing.onHost(url, known)
+		if err != nil {
+			return "", err
+		}
+		owned, err := listing.owns(listed)
+		if err != nil {
+			return "", err
+		}
+		if !owned {
+			continue
+		}
+		state, err := listing.state("url:" + urlKey(listed))
+		if err != nil {
+			return "", err
+		}
+		if state == upstreamGone {
+			return listing.src.Label(), nil
+		}
+	}
+	return "", nil
+}
+
+// goneClone is the conflict that reports a clone, of no project, of a repo
+// that the listing of source takes for gone upstream. Its path is the one
+// that it would be added with.
+func goneClone(clone Project, source string) Conflict {
+	clone.WorktreeList = nil
+	return Conflict{
+		Project:  clone,
+		Source:   source,
+		Reason:   fmt.Sprintf("%s doesn't list it, and lists every repository that the account that is logged in can see", source),
+		ClonedIn: clone.Path,
+		Gone:     true,
+	}
 }
 
 // onHost returns a git URL of a repo of the owner of the source on a host that
@@ -1329,6 +1371,9 @@ func atomicWrite(path string, data []byte) error {
 	// It can't have its other hard links: they would keep the old content.
 	uid, gid, owned := 0, 0, false
 	if fi, err := os.Stat(path); err == nil {
+		if err := checkWritable(path); err != nil {
+			return err
+		}
 		mode = fi.Mode().Perm()
 		var links uint64
 		uid, gid, links, owned = fileOwner(fi)

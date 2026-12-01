@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -607,7 +608,9 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		if err != nil {
 			return []Project{}, nil, err
 		}
-		src.Path = initFlags.SourcePath
+		// Written to the config with slashes, also when it is given with
+		// backslashes on Windows
+		src.Path = filepath.ToSlash(initFlags.SourcePath)
 		src.Limit = initFlags.Limit
 		src.Protocol = initFlags.Protocol
 		if initFlags.TagsFrom != nil {
@@ -692,7 +695,13 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		conflicts = append(conflicts, invalid...)
 	}
 
+	var knownHost func(host string) bool
+	if listing != nil {
+		knownHost = func(host string) bool { return listing.hosts[host] }
+	}
+
 	var prs []Project
+	var gone []Conflict
 	if autoDiscover {
 		var err error
 		prs, err = FindVCSystems(configDir)
@@ -700,16 +709,27 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 			return []Project{}, nil, err
 		}
 		// A clone of a repo that the source leaves out (an archived repo, a
-		// fork, or one that it excludes) is not a project either
+		// fork, or one that it excludes) is not a project either, nor is one
+		// of a repo that is gone upstream, which is reported. As for `mani
+		// refresh`, also through an ssh host alias.
 		if listing != nil {
+			listings := []*sourceListing{listing}
 			var kept []Project
 			for _, p := range prs {
 				if p.URL != "" {
-					out, err := listing.leavesOut(p.URL)
+					out, err := leftOutBySources(listings, p.URL, knownHost)
 					if err != nil {
 						return []Project{}, nil, err
 					}
 					if out {
+						continue
+					}
+					source, err := goneFromSources(listings, p.URL, knownHost)
+					if err != nil {
+						return []Project{}, nil, err
+					}
+					if source != "" {
+						gone = append(gone, goneClone(p, source))
 						continue
 					}
 				}
@@ -724,12 +744,19 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 	// what is on disk, so the generated mani.yaml never carries a duplicate
 	// project key. Nothing is renamed: of two clones of one name, the first
 	// one found keeps it.
-	var knownHost func(host string) bool
-	if listing != nil {
-		knownHost = func(host string) bool { return listing.hosts[host] }
-	}
 	projects, placed := reconcileDiscovered(projects, prs, useSource, initFlags.Source, configDir, knownHost)
 	conflicts = append(conflicts, placed...)
+
+	// A clone of a repo that is gone upstream can be added under its own
+	// name, if no project has it
+	taken := map[string]bool{}
+	for _, p := range projects {
+		taken[p.Name] = true
+	}
+	for _, c := range gone {
+		c.NameFree = !taken[c.Project.Name] && checkProjectName(c.Project.Name) == nil
+		conflicts = append(conflicts, c)
+	}
 
 	funcMap := template.FuncMap{
 		"projectItem": initProjectItem,
@@ -880,7 +907,7 @@ func reconcileDiscovered(collected, discovered []Project, fromSource bool, sourc
 	}
 
 	var projects []Project
-	urls := make(map[string]bool)
+	var urls []string
 	for _, p := range collected {
 		// A project without a URL is not a repo of a source
 		if !fromSource || p.URL == "" {
@@ -889,7 +916,7 @@ func reconcileDiscovered(collected, discovered []Project, fromSource bool, sourc
 			continue
 		}
 
-		urls[urlKey(p.URL)] = true
+		urls = append(urls, p.URL)
 		if pl.placeRepo(p, source) {
 			projects = append(projects, p)
 		}
@@ -905,7 +932,9 @@ func reconcileDiscovered(collected, discovered []Project, fromSource bool, sourc
 		if pl.isClaimed(pl.dirOf(p)) {
 			continue
 		}
-		if p.URL != "" && urls[urlKey(p.URL)] {
+		// Another clone of a repo of the source, also through an ssh host
+		// alias
+		if p.URL != "" && slices.ContainsFunc(urls, func(u string) bool { return sameRepository(u, p.URL, knownHost) }) {
 			continue
 		}
 		if pl.placeClone(p) {

@@ -261,6 +261,17 @@ second line" --color=false
 			`,
 			WantErr: false,
 		},
+
+		{
+			// As a write to it would fail
+			TestName:   "Error when adding a project to a config that is read-only",
+			InputFiles: []string{"mani-project-add/mani.yaml"},
+			TestCmd: `
+			chmod 444 mani.yaml;
+			mani project add git@github.com:org/new-repo.git --color=false
+			`,
+			WantErr: true,
+		},
 	}
 
 	for i, tt := range cases {

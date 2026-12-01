@@ -1189,6 +1189,7 @@ projects:
 		Reason:   "github/acme doesn't list it, and lists every repository that the account that is logged in can see",
 		ClonedIn: "old",
 		NameFree: true,
+		Gone:     true,
 	}}
 	if !reflect.DeepEqual(res.GoneClones, want) {
 		t.Fatalf("second run: gone clones = %+v\nwant %+v", res.GoneClones, want)
@@ -2787,6 +2788,9 @@ func TestRefresh_PruneOfAProjectThatAnImportDefines(t *testing.T) {
 	if got := names(res.Removed); !reflect.DeepEqual(got, []string{"api"}) {
 		t.Fatalf("removed = %v, want [api]", got)
 	}
+	if want := map[string][]string{"api": {filepath.Join(dir, "shared.yaml")}}; !reflect.DeepEqual(res.DefinedElsewhere, want) {
+		t.Fatalf("defined elsewhere = %v, want %v", res.DefinedElsewhere, want)
+	}
 	if got := names(res.Added); !reflect.DeepEqual(got, []string{"web"}) {
 		t.Fatalf("added = %v, want [web]", got)
 	}
@@ -2799,6 +2803,9 @@ func TestRefresh_PruneOfAProjectThatAnImportDefines(t *testing.T) {
 	res, err = refreshMani(path, true, true, fetch, &off, configured, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if res.DefinedElsewhere != nil {
+		t.Fatalf("defined elsewhere = %v, want none", res.DefinedElsewhere)
 	}
 	if got := names(res.Added); !reflect.DeepEqual(got, []string{"web", "api"}) {
 		t.Fatalf("added = %v, want [web api]", got)

@@ -64,7 +64,10 @@ Archived repositories are left out unless --exclude-archived=false is given,
 and forks are added unless --exclude-forks is given. --exclude-repos leaves
 repositories out by name, and --exclude-topics by topic. They are all written
 to the 'exclude:' block of the source, which 'mani refresh' follows, and a
-clone of a repository that is left out is not added either.
+clone of a repository that is left out is not added either. Nor is a clone of a
+repository that is gone upstream, as the listing of the account that is logged
+in shows: it is listed, with the command that adds it, as a repository that
+the token of the provider's CLI can't see is missing from the listing as well.
 
 The projects get the URL that the provider's CLI clones with: its git_protocol
 ('gh config get git_protocol -h github.com', 'gt config get git_protocol'),
@@ -142,7 +145,18 @@ probe and go directly to the right endpoint.`,
 				exec.PrintProjectInit(foundProjects)
 			}
 
-			printNotAdded(notAdded, "")
+			// The clones of repositories that are gone upstream are listed
+			// on their own
+			var gone, others []dao.Conflict
+			for _, c := range notAdded {
+				if c.Gone {
+					gone = append(gone, c)
+				} else {
+					others = append(others, c)
+				}
+			}
+			printGoneClones(gone, "")
+			printNotAdded(others, "")
 		},
 		DisableAutoGenTag: true,
 	}

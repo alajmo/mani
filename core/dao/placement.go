@@ -11,7 +11,8 @@ import (
 )
 
 // Conflict is a repository that is not added to a config, because its name or
-// its directory is in use, or its name can't be a project name. Nothing is
+// its directory is in use, its name can't be a project name, or it is a clone
+// of a repository that is gone upstream (Gone). Nothing is
 // renamed or moved to make it fit: it is reported, to be added by hand under
 // another name, or excluded.
 type Conflict struct {
@@ -32,6 +33,11 @@ type Conflict struct {
 	// NameFree is set when the name of a repository that is cloned in another
 	// directory is free: it can be added under its own name.
 	NameFree bool
+
+	// Gone is set for a clone of a repository that the listing of its source
+	// takes for gone upstream: it is not added, as it would be pruned. Its
+	// directory is ClonedIn.
+	Gone bool
 }
 
 // placer gives the repositories that are to be added to a config their place in

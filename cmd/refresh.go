@@ -241,6 +241,12 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 		for _, p := range res.Removed {
 			fmt.Printf("  - %s\n", p.Name)
 		}
+		// Removing it from a config leaves the definitions in the others
+		for _, p := range res.Removed {
+			if others := res.DefinedElsewhere[p.Name]; len(others) > 0 {
+				fmt.Printf("`%s` is still a project: it is defined in %s as well\n", p.Name, strings.Join(others, ", "))
+			}
+		}
 	}
 	// After a prompt that was declined they are listed already, above it
 	if len(res.Stale) > 0 && pruned != pruneDeclined {
@@ -255,16 +261,23 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 			fmt.Printf("  ? %s\n", p.Name)
 		}
 	}
-	if len(res.GoneClones) > 0 {
-		fmt.Printf("\n%sCloned, but gone upstream (%d) — not added:\n", prefix, len(res.GoneClones))
-		for _, c := range res.GoneClones {
-			fmt.Printf("  ? %s  %s  (in %s)\n", c.Project.Name, c.Project.URL, c.ClonedIn)
-			fmt.Printf("      %s\n", c.Reason)
-		}
-		fmt.Printf("\nA repository that the token of the provider's CLI can't see is missing from the listing as well. To add one that exists:\n  %s\n", addCommand(res.GoneClones[0]))
-		fmt.Println("To leave one out, delete the clone, or list its name under `exclude: repos:` of its source.")
-	}
+	printGoneClones(res.GoneClones, prefix)
 	printNotAdded(res.NotAdded, prefix)
+}
+
+// printGoneClones lists the clones of repositories that their source takes for
+// gone upstream, which are not added, and says what to do about them.
+func printGoneClones(clones []dao.Conflict, prefix string) {
+	if len(clones) == 0 {
+		return
+	}
+	fmt.Printf("\n%sCloned, but gone upstream (%d) — not added:\n", prefix, len(clones))
+	for _, c := range clones {
+		fmt.Printf("  ? %s  %s  (in %s)\n", c.Project.Name, c.Project.URL, c.ClonedIn)
+		fmt.Printf("      %s\n", c.Reason)
+	}
+	fmt.Printf("\nA repository that the token of the provider's CLI can't see is missing from the listing as well. To add one that exists:\n  %s\n", addCommand(clones[0]))
+	fmt.Println("To leave one out, delete the clone, or list its name under `exclude: repos:` of its source.")
 }
 
 // printNotAdded lists the repositories that are left out of a config because

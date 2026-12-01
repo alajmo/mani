@@ -1,0 +1,21 @@
+Index: 19
+Name: The clone of a repository that is gone upstream is reported, and not added
+WantErr: false
+Cmd:
+mkdir old && git -C old init -q && git -C old remote add origin git@github.com:mani-bot/old.git;
+mani init --source github/mani-bot --auto-discovery --sync-gitignore=false --color=false;
+rm -rf old
+
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-19
+- Created mani.yaml
+
+Cloned, but gone upstream (1) — not added:
+  ? old  git@github.com:mani-bot/old.git  (in old)
+      github/mani-bot doesn't list it, and lists every repository that the account that is logged in can see
+
+A repository that the token of the provider's CLI can't see is missing from the listing as well. To add one that exists:
+  mani project add git@github.com:mani-bot/old.git --name old --path old
+To leave one out, delete the clone, or list its name under `exclude: repos:` of its source.

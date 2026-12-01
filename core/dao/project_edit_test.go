@@ -513,6 +513,50 @@ func TestEdit_ConfigWithHardLinks(t *testing.T) {
 	}
 }
 
+func TestEdit_ReadOnlyConfig(t *testing.T) {
+	// A config that can't be written to is not edited, as a write to it would
+	// fail: an edit replaces the file, which only takes the directory to be
+	// writable
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to any file")
+	}
+	input := "sources:\n  - source: github/acme\nprojects:\n  a:\n    url: git@github.com:acme/a.git\n"
+	path := writeConfig(t, input)
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+
+	asked := false
+	confirm := func([]Project) (bool, error) { asked = true; return true, nil }
+	listed := fixedFetch([]Project{{Name: "b", Path: "b", URL: "git@github.com:acme/b.git"}})
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+	_, inConfig := ProjectInConfig(path, "a")
+	_, refreshErr := refreshMani(path, false, false, listed, nil, nil, nil)
+	_, pruneErr := refreshMani(path, true, false, listed, nil, nil, confirm)
+	for what, err := range map[string]error{
+		"add":       AddProject(path, Project{Name: "b", Path: "b", URL: "y"}, nil),
+		"rm":        RemoveProject(path, "a"),
+		"in config": inConfig,
+		"refresh":   refreshErr,
+		"prune":     pruneErr,
+	} {
+		if want := "the config can't be written"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want one containing %q", what, err, want)
+		}
+	}
+	if asked {
+		t.Error("asked to confirm a prune of a config that can't be written")
+	}
+	if got := readConfig(t, path); got != input {
+		t.Fatalf("the config was modified: %q", got)
+	}
+
+	// A dry run writes nothing
+	if _, err := refreshMani(path, false, true, listed, nil, nil, nil); err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+}
+
 func TestAddRemoveProject_NameThatNeedsQuoting(t *testing.T) {
 	input := "projects:\n  a:\n    url: x\n"
 	path := writeConfig(t, input)

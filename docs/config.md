@@ -578,13 +578,13 @@ the project.
 A project that a config and a config that it imports both define is combined
 into one. `mani project rm` removes it from the config only, and says when
 another config still defines it. `mani refresh --prune` keeps its name and
-directory taken for as long as another config defines it.
+directory taken for as long as another config defines it, and says so.
 
 `mani project add`, `mani project rm` and `mani refresh` write the edited
 config to a new file, which replaces the config, with its permissions, owner
-and group. When the new file can't have its owner and group (the config is
-another user's), or the config has other hard links, which would keep the old
-config, nothing is written: it is an error.
+and group. When the config is read-only, the new file can't have its owner and
+group (the config is another user's), or the config has other hard links,
+which would keep the old config, nothing is written: it is an error.
 
 Each entry has a single `source:` field whose value mirrors what was
 passed to `--source`. The optional `path:` field places every project from

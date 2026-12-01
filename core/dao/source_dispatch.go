@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"path/filepath"
 
 	"github.com/alajmo/mani/core/provider/gitea"
 	"github.com/alajmo/mani/core/provider/github"
@@ -185,7 +186,9 @@ func protocolError(err error) error {
 // and portable across platforms.
 func applySourcePath(s sources.Source, p Project) Project {
 	if s.Path != "" {
-		p.Path = path.Join(s.Path, p.Path)
+		// A path in a config has slashes, also one that is written on
+		// Windows with backslashes (libs\acme)
+		p.Path = path.Join(filepath.ToSlash(s.Path), p.Path)
 	}
 	return p
 }

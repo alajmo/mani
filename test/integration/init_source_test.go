@@ -192,6 +192,20 @@ func TestInitSource(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			// The listing of the account that is logged in shows every repo
+			// there is: old is gone, and its clone is not added. It is listed,
+			// as a repo that the token can't see is missing as well.
+			TestName:   "The clone of a repository that is gone upstream is reported, and not added",
+			InputFiles: []string{},
+			TestCmd: `
+			mkdir old && git -C old init -q && git -C old remote add origin git@github.com:mani-bot/old.git;
+			mani init --source github/mani-bot --auto-discovery --sync-gitignore=false --color=false;
+			rm -rf old
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

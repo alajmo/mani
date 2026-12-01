@@ -439,7 +439,22 @@ func readConfigForEdit(configPath string) (string, []byte, error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("reading %s: %w", configPath, err)
 	}
+	if err := checkWritable(configPath); err != nil {
+		return "", nil, err
+	}
 	return configPath, raw, nil
+}
+
+// checkWritable returns an error when the config at path can't be written to,
+// as a write to it would. An edit replaces the file with a new one, which
+// only takes its directory to be writable: a config that is read-only would
+// be edited all the same.
+func checkWritable(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return fmt.Errorf("the config can't be written (%w): nothing is written", err)
+	}
+	return f.Close()
 }
 
 // writeValidatedConfig writes edited atomically, but only if it is valid YAML

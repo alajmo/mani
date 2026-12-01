@@ -4,9 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/alajmo/mani/core"
 	"github.com/alajmo/mani/core/sources"
 	"gopkg.in/yaml.v3"
 )
@@ -418,5 +420,64 @@ func TestReconcileDiscovered_DirectoryOfARepoOfTheSource(t *testing.T) {
 	}
 	if len(conflicts) != 1 || conflicts[0].Reason != "the directory .github holds something that is not a git repository" || conflicts[0].Source != "github/acme" {
 		t.Fatalf("conflicts = %+v", conflicts)
+	}
+}
+
+func TestInitMani_DiscoveredClonesOfASource(t *testing.T) {
+	// As for `mani refresh`: a clone of a repo that the source leaves out is
+	// not added, one of a repo that is gone upstream is reported, and a second
+	// clone of a repo of the source is not a project of its own, also through
+	// an ssh host alias
+	if runtime.GOOS == "windows" {
+		t.Skip("gh is faked with a shell script")
+	}
+	fakeSSHConfig(t, map[string]string{"work": "github.com"}, true)
+	bin := t.TempDir()
+	gh, err := os.ReadFile(filepath.Join("..", "..", "test", "scripts", "gh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "gh"), gh, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ws := t.TempDir()
+	for dir, url := range map[string]string{
+		"alpha":        "git@github.com:mani-bot/alpha.git",
+		"misc/alpha-w": "git@work:mani-bot/alpha.git",      // a second clone
+		"beta":         "git@github.com:mani-bot/beta.git", // excluded
+		"beta-w":       "git@work:mani-bot/beta.git",
+		"gamma-w":      "git@work:mani-bot/gamma.git",     // archived
+		"old":          "git@github.com:mani-bot/old.git", // gone
+		"old-w":        "git@work:mani-bot/old.git",
+	} {
+		clone := filepath.Join(ws, dir)
+		if err := os.MkdirAll(clone, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, clone, "init", "-q")
+		gitIn(t, clone, "remote", "add", "origin", url)
+	}
+
+	projects, conflicts, err := InitMani([]string{ws}, core.InitFlags{
+		Source: "github/mani-bot", AutoDiscovery: true, AutoDiscoverySet: true,
+		ExcludeArchived: true, ExcludeRepos: []string{"beta"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(projects); !reflect.DeepEqual(got, []string{"alpha"}) {
+		t.Fatalf("projects = %v, want [alpha]", got)
+	}
+	gone := map[string]string{}
+	for _, c := range conflicts {
+		if !c.Gone || !c.NameFree || c.Source != "github/mani-bot" {
+			t.Errorf("conflict = %+v, want a clone of a repo that is gone", c)
+		}
+		gone[c.Project.URL] = c.ClonedIn
+	}
+	if want := map[string]string{"git@github.com:mani-bot/old.git": "old", "git@work:mani-bot/old.git": "old-w"}; !reflect.DeepEqual(gone, want) {
+		t.Fatalf("gone = %v, want %v", gone, want)
 	}
 }
