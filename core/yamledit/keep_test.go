@@ -123,3 +123,44 @@ func TestRemoveEntry_AfterAScalarThatKeepsItsLineBreaks(t *testing.T) {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// The blank lines after a block scalar that doesn't keep its line breaks are
+// not part of its value: they set apart what comes after it
+func TestEdit_BlankLinesAfterABlockScalarAtTheEndOfAMapping(t *testing.T) {
+	src := "projects:\n  a:\n    url: y\n    desc: |\n      hello\n\n      world\n\ntasks:\n  t: echo\n"
+
+	doc := mustParse(t, src)
+	projectsOf(t, doc).InsertEntrySpaced("new", []string{"  url: u"})
+	want := "projects:\n  a:\n    url: y\n    desc: |\n      hello\n\n      world\n\n  new:\n    url: u\n\ntasks:\n  t: echo\n"
+	if got := string(doc.Bytes()); got != want {
+		t.Fatalf("add: got:\n%q\nwant:\n%q", got, want)
+	}
+
+	src = "projects:\n  b:\n    url: x\n  a:\n    desc: |\n      hello\n\ntasks:\n  t: echo\n"
+	doc = mustParse(t, src)
+	projectsOf(t, doc).RemoveEntry("a")
+	want = "projects:\n  b:\n    url: x\n\ntasks:\n  t: echo\n"
+	if got := string(doc.Bytes()); got != want {
+		t.Fatalf("remove: got:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+// A quoted scalar over several lines, in a flow collection over several lines:
+// the lines after it are of the collection
+func TestParse_QuotedScalarInAMultiLineFlowCollection(t *testing.T) {
+	for _, tags := range []string{
+		"[\"one\n two\", three,\n four]",
+		"['one\n two', three,\n four]",
+		"[three, \"one\n two\"\n , four]",
+		"{a: \"one\n two\", b: [c,\n d]}",
+	} {
+		src := "projects:\n  a:\n    tags: " + tags + "\n  b:\n    url: y\n"
+		doc := mustParse(t, src)
+		if got := projectsOf(t, doc).Keys(); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+			t.Errorf("%q: keys = %q, want [a b]", tags, got)
+		}
+		if got := string(doc.Bytes()); got != src {
+			t.Errorf("%q: round trip changed the source:\n%q", tags, got)
+		}
+	}
+}

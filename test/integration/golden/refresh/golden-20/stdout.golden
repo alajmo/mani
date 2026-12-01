@@ -23,5 +23,5 @@ Cloned, but gone upstream (1) — not added:
       github/mani-bot doesn't list it, and lists every repository that the account that is logged in can see
 
 A repository that the token of the provider's CLI can't see is missing from the listing as well. To add one that exists:
-  mani project add git@github.com:mani-bot/legacy.git --name legacy --path legacy
+  mani project add legacy --url git@github.com:mani-bot/legacy.git --path legacy
 To leave one out, delete the clone, or list its name under `exclude: repos:` of its source.

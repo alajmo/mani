@@ -3,7 +3,9 @@ package dao
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -806,8 +808,12 @@ tasks:
 		return []Project{}, nil, fmt.Errorf("the generated config is not valid YAML, nothing was written: %w", err)
 	}
 
-	err = os.WriteFile(configPath, generated.Bytes(), 0666)
-	if err != nil {
+	// Fetching a listing takes a while: a config that is made in the meantime
+	// is not overwritten
+	if err := writeNewFile(configPath, generated.Bytes()); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return []Project{}, nil, &core.AlreadyManiDirectory{Dir: configDir}
+		}
 		return []Project{}, nil, err
 	}
 
@@ -860,6 +866,20 @@ tasks:
 	return projects, conflicts, nil
 }
 
+// writeNewFile writes data to a file that doesn't exist yet. It fails with
+// fs.ErrExist when there is one, which is left as it is.
+func writeNewFile(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
 // keepValidNames returns the projects whose name is a valid project name, and
 // the others as conflicts: a project is not added under a name that it doesn't
 // have, nothing is renamed.
@@ -899,11 +919,22 @@ func keepValidNames(projects []Project, source string) ([]Project, []Conflict) {
 // The directories are relative to root, the directory of the config. knownHost
 // reports whether a host is one that the source lists from.
 func reconcileDiscovered(collected, discovered []Project, fromSource bool, source, root string, knownHost func(host string) bool) ([]Project, []Conflict) {
-	pl := newPlacer(func(p Project) string {
-		return filepath.Clean(displayPath(p))
-	}, root, knownHost)
+	// The directory of a project is its path as mani resolves it, with ~ and
+	// environment variables (a --source-path of ~/code). A clone that is
+	// found on disk is in its directory under root.
+	dirOf := func(p Project) string {
+		abs, err := core.GetAbsolutePath(root, p.Path, p.Name)
+		if err != nil {
+			abs = filepath.Join(root, displayPath(p))
+		}
+		return filepath.Clean(abs)
+	}
+	diskDir := func(p Project) string {
+		return filepath.Clean(filepath.Join(root, displayPath(p)))
+	}
+	pl := newPlacer(dirOf, "", knownHost)
 	for _, p := range discovered {
-		pl.disk[pl.dirOf(p)] = p
+		pl.disk[diskDir(p)] = p
 	}
 
 	var projects []Project
@@ -924,12 +955,12 @@ func reconcileDiscovered(collected, discovered []Project, fromSource bool, sourc
 
 	for _, p := range discovered {
 		// The collected project itself, on disk
-		if _, ok := pl.dirs[pl.dirOf(p)]; ok {
+		if _, ok := pl.dirs[diskDir(p)]; ok {
 			continue
 		}
 		// The clone of a repo of the source that is reported, as it is cloned
 		// in another directory than its own
-		if pl.isClaimed(pl.dirOf(p)) {
+		if pl.isClaimed(diskDir(p)) {
 			continue
 		}
 		// Another clone of a repo of the source, also through an ssh host

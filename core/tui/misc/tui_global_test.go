@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -26,6 +27,26 @@ func TestStopWithError(t *testing.T) {
 	// The error that stopped the TUI is the one to report
 	if err := StopError(); err != first {
 		t.Fatalf("got error %v, want %v", err, first)
+	}
+}
+
+func TestStopOnPanic(t *testing.T) {
+	// The panic of a goroutine that runs a task stops the TUI, with its stack
+	stopErr = nil
+	t.Cleanup(func() { stopErr = nil })
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer StopOnPanic()
+		var tasks []string
+		_ = tasks[1]
+	}()
+	<-done
+
+	err := StopError()
+	if err == nil || !strings.Contains(err.Error(), "panic: runtime error: index out of range") || !strings.Contains(err.Error(), "TestStopOnPanic") {
+		t.Fatalf("err = %v, want the panic with its stack", err)
 	}
 }
 

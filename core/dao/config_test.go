@@ -1,6 +1,8 @@
 package dao
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -428,19 +430,8 @@ func TestInitMani_DiscoveredClonesOfASource(t *testing.T) {
 	// not added, one of a repo that is gone upstream is reported, and a second
 	// clone of a repo of the source is not a project of its own, also through
 	// an ssh host alias
-	if runtime.GOOS == "windows" {
-		t.Skip("gh is faked with a shell script")
-	}
+	fakeGH(t)
 	fakeSSHConfig(t, map[string]string{"work": "github.com"}, true)
-	bin := t.TempDir()
-	gh, err := os.ReadFile(filepath.Join("..", "..", "test", "scripts", "gh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "gh"), gh, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	ws := t.TempDir()
 	for dir, url := range map[string]string{
@@ -479,5 +470,66 @@ func TestInitMani_DiscoveredClonesOfASource(t *testing.T) {
 	}
 	if want := map[string]string{"git@github.com:mani-bot/old.git": "old", "git@work:mani-bot/old.git": "old-w"}; !reflect.DeepEqual(gone, want) {
 		t.Fatalf("gone = %v, want %v", gone, want)
+	}
+}
+
+func TestWriteNewFile(t *testing.T) {
+	// A config that is made while `mani init` fetches a listing is not
+	// overwritten
+	path := filepath.Join(t.TempDir(), "mani.yaml")
+	if err := writeNewFile(path, []byte("a: 1\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeNewFile(path, []byte("b: 2\n")); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("err = %v, want fs.ErrExist", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "a: 1\n" {
+		t.Fatalf("the file was overwritten: %q", got)
+	}
+}
+
+// fakeGH puts the gh of the integration tests on PATH, which lists the repos
+// of github-org/acme and of the user mani-bot.
+func fakeGH(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("gh is faked with a shell script")
+	}
+	bin := t.TempDir()
+	gh, err := os.ReadFile(filepath.Join("..", "..", "test", "scripts", "gh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "gh"), gh, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestInitMani_SourcePathWithAVariable(t *testing.T) {
+	// The directory of a repo is its path as mani resolves it: $CODE/alpha
+	// holds a clone of another repo, and alpha is not added
+	fakeGH(t)
+	code := t.TempDir()
+	t.Setenv("CODE", code)
+	alpha := filepath.Join(code, "alpha")
+	if err := os.MkdirAll(alpha, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, alpha, "init", "-q")
+	gitIn(t, alpha, "remote", "add", "origin", "git@github.com:other/thing.git")
+
+	projects, conflicts, err := InitMani([]string{t.TempDir()}, core.InitFlags{
+		Source: "github-org/acme", SourcePath: "$CODE", ExcludeArchived: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(projects); !reflect.DeepEqual(got, []string{"beta"}) {
+		t.Fatalf("projects = %v, want [beta]", got)
+	}
+	want := "the directory $CODE/alpha holds a clone of git@github.com:other/thing.git"
+	if len(conflicts) != 1 || conflicts[0].Reason != want {
+		t.Fatalf("conflicts = %+v, want one with %q", conflicts, want)
 	}
 }

@@ -336,7 +336,9 @@ func printNotAdded(conflicts []dao.Conflict, prefix string) {
 }
 
 // addCommand is the `mani project add` command that adds a repository that is
-// in conflict under another name.
+// in conflict under another name. The URL is given with --url: as the
+// argument, one that is not taken for a URL (work:acme/api.git, through an ssh
+// host alias) would be taken for a name.
 func addCommand(c dao.Conflict) string {
 	p := c.Project
 
@@ -347,7 +349,7 @@ func addCommand(c dao.Conflict) string {
 		if c.NameFree {
 			name = shellQuote(p.Name)
 		}
-		return "mani project add " + shellQuote(p.URL) + " --name " + name + " --path " + shellQuote(c.ClonedIn)
+		return "mani project add " + name + " --url " + shellQuote(p.URL) + " --path " + shellQuote(c.ClonedIn)
 	}
 
 	// The path defaults to the name. A repository whose directory is free
@@ -372,7 +374,7 @@ func addCommand(c dao.Conflict) string {
 		}
 	}
 
-	cmd := "mani project add " + shellQuote(p.URL) + " --name <name>"
+	cmd := "mani project add <name> --url " + shellQuote(p.URL)
 	if dir != "" {
 		cmd += " --path " + dir
 	}

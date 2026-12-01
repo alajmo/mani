@@ -401,6 +401,7 @@ func (e *TExecPage) runCmd(
 
 	misc.BeginRun()
 	go func() {
+		defer misc.StopOnPanic()
 		defer misc.EndRun()
 		defer e.running.Store(false)
 		if err := target.RunTUI([]string{}, &runFlags, &setRunFlags, output, ansiWriter, ansiWriter); err != nil {

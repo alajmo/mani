@@ -18,5 +18,5 @@ Not added (1) — the name or the directory can't be used:
       the directory beta holds a clone of https://github.com/me/beta
 
 To add one, give it a name that is free:
-  mani project add git@github.com:acme/beta.git --name <name>
+  mani project add <name> --url git@github.com:acme/beta.git
 To leave one out, list its name under `exclude: repos:` of its source.

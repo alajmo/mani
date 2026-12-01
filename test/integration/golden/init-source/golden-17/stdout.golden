@@ -19,7 +19,7 @@ Not added (1) — the name or the directory can't be used:
       it is cloned in other/beta, and would be cloned again into beta
 
 To add one in the directory that it is cloned in:
-  mani project add git@github.com:acme/beta.git --name beta --path other/beta
+  mani project add beta --url git@github.com:acme/beta.git --path other/beta
 To leave one out, list its name under `exclude: repos:` of its source.
 Added project `beta` to /home/test/test/tmp/golden/init-source/golden-17/mani.yaml
 mani.yaml is up to date.

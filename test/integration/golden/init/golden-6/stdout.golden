@@ -25,4 +25,4 @@ Not added (1) — the name or the directory can't be used:
       the name lib is taken by https://github.com/a/lib
 
 To add one, give it a name that is free:
-  mani project add https://github.com/b/lib --name <name> --path b/lib
+  mani project add <name> --url https://github.com/b/lib --path b/lib

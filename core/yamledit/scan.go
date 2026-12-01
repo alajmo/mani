@@ -52,10 +52,14 @@ func scanLines(src []byte) (*scanned, error) {
 		inBlock        bool
 		blockKeyIndent int
 		blockKeep      bool
-		inFlow         bool
-		flowDepth      int
-		inQuote        bool
-		quoteChar      byte
+
+		// A flow collection or a quoted scalar that goes on on the next
+		// line: the brackets that are open, and the quoted scalar that is,
+		// which may be one in the flow collection
+		inValue   bool
+		flowDepth int
+		inQuote   bool
+		quoteChar byte
 	)
 
 	for i := range lines {
@@ -63,20 +67,10 @@ func scanLines(src []byte) (*scanned, error) {
 		blank := strings.TrimLeft(ln.text, " ") == ""
 
 		switch {
-		case inQuote:
+		case inValue:
 			ln.kind = kindOpaque
-			if quoteClosed(ln.text, quoteChar) {
-				inQuote = false
-			}
-			continue
-		case inFlow:
-			ln.kind = kindOpaque
-			flowDepth, inQuote, quoteChar = scanInline(ln.text, flowDepth, false, 0)
-			if inQuote {
-				inFlow = false
-			} else if flowDepth == 0 {
-				inFlow = false
-			}
+			flowDepth, inQuote, quoteChar = scanInline(ln.text, flowDepth, inQuote, quoteChar)
+			inValue = inQuote || flowDepth > 0
 			continue
 		case inBlock:
 			if blank || ln.indent > blockKeyIndent {
@@ -85,6 +79,7 @@ func scanLines(src []byte) (*scanned, error) {
 				continue
 			}
 			inBlock = false // dedent ends the block scalar; reclassify this line
+			endBlockScalar(lines[:i])
 		}
 
 		if blank {
@@ -106,16 +101,29 @@ func scanLines(src []byte) (*scanned, error) {
 			blockKeyIndent = ln.indent
 			blockKeep = o.keep
 			ln.keep = o.keep
-		case openFlow:
-			inFlow = true
-			flowDepth = o.depth
-		case openQuote:
-			inQuote = true
-			quoteChar = o.quote
+		case openValue:
+			inValue = true
+			flowDepth, inQuote, quoteChar = o.depth, o.inQuote, o.quote
 		}
+	}
+	if inBlock {
+		endBlockScalar(lines)
 	}
 
 	return &scanned{lines: lines, eol: eol}, nil
+}
+
+// endBlockScalar reclassifies the blank lines at the end of lines, which end in
+// a block scalar, as trivia: they are not part of its value, unless it keeps
+// its line breaks (|+). They set apart what comes after it.
+func endBlockScalar(lines []srcLine) {
+	for i := len(lines) - 1; i >= 0; i-- {
+		ln := &lines[i]
+		if ln.kind != kindOpaque || ln.keep || strings.TrimLeft(ln.text, " ") != "" {
+			return
+		}
+		ln.kind = kindTrivia
+	}
 }
 
 // splitLines breaks src into physical lines and detects the dominant
@@ -230,45 +238,20 @@ func closeQuoteIndex(s string, open int) int {
 	return -1
 }
 
-// quoteClosed reports whether a quoted scalar opened on a previous line
-// closes somewhere on this continuation line.
-func quoteClosed(text string, q byte) bool {
-	for i := 0; i < len(text); i++ {
-		if text[i] != q {
-			continue
-		}
-		if q == '\'' {
-			if i+1 < len(text) && text[i+1] == '\'' {
-				i++
-				continue
-			}
-			return true
-		}
-		bs := 0
-		for k := i - 1; k >= 0 && text[k] == '\\'; k-- {
-			bs++
-		}
-		if bs%2 == 0 {
-			return true
-		}
-	}
-	return false
-}
-
 type openerKind int
 
 const (
 	openNone openerKind = iota
 	openBlock
-	openFlow
-	openQuote
+	openValue // a flow collection or a quoted scalar, which goes on on the next line
 )
 
 type opener struct {
-	kind  openerKind
-	depth int
-	quote byte
-	keep  bool // a block scalar with the keep indicator (+)
+	kind    openerKind
+	depth   int  // the brackets of a flow collection that are open
+	inQuote bool // a quoted scalar is open, with quote
+	quote   byte
+	keep    bool // a block scalar with the keep indicator (+)
 }
 
 // classifyValue inspects an inline value and reports whether it opens a
@@ -286,11 +269,8 @@ func classifyValue(val string) opener {
 		return opener{}
 	case '"', '\'', '[', '{':
 		depth, inQuote, qc := scanInline(v, 0, false, 0)
-		if inQuote {
-			return opener{kind: openQuote, quote: qc}
-		}
-		if depth > 0 {
-			return opener{kind: openFlow, depth: depth}
+		if inQuote || depth > 0 {
+			return opener{kind: openValue, depth: depth, inQuote: inQuote, quote: qc}
 		}
 		return opener{}
 	default:

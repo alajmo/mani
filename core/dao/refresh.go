@@ -206,6 +206,17 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	var listings []*sourceListing
 	var addedBySource [][]Project
 
+	// The hosts that the sources list from, as they are when they are asked:
+	// a complete listing that is fetched later may add one
+	knownHost := func(host string) bool {
+		for _, listing := range listings {
+			if listing.hosts[host] {
+				return true
+			}
+		}
+		return false
+	}
+
 	// Projects that are removed leave their directory to a repo of a source,
 	// also of another source than the one that removes them. All sources are
 	// therefore diffed before anything is added.
@@ -220,8 +231,28 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		listing := newSourceListing(src, listed, fetch)
 		listings = append(listings, listing)
 
+		// A project through an ssh host alias is of the repo on the host of
+		// the source
+		onHost := map[string]string{}
+		for _, p := range existing {
+			if p.URL == "" {
+				continue
+			}
+			url, err := listing.onHost(p.URL, knownHost)
+			if err != nil {
+				return nil, err
+			}
+			onHost[p.URL] = url
+		}
+		hostOf := func(url string) string {
+			if u, ok := onHost[url]; ok {
+				return u
+			}
+			return url
+		}
+
 		// What the source leaves out exists upstream, and is never added
-		added, stale, _ := diffProjects(existing, listed.Projects, src.Name())
+		added, stale, _ := diffProjects(existing, listed.Projects, src.Name(), hostOf)
 		var wanted []Project
 		for _, p := range added {
 			if !listing.leftOut[projectKey(p)] {
@@ -239,7 +270,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			// source includes them, and everything beyond its limit. Those
 			// repos still exist. And a listing that can't show every repo
 			// can't tell that one is gone.
-			state, err := listing.state(projectKey(p))
+			state, err := listing.state(existenceKey(hostOf(p.URL)))
 			if err != nil {
 				return nil, err
 			}
@@ -304,16 +335,6 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			return ""
 		}
 		return filepath.Clean(abs)
-	}
-	// The hosts that the sources list from, as they are when they are asked:
-	// a complete listing that is fetched later may add one
-	knownHost := func(host string) bool {
-		for _, listing := range listings {
-			if listing.hosts[host] {
-				return true
-			}
-		}
-		return false
 	}
 	pl := newPlacer(dirOf, "", knownHost)
 
@@ -798,7 +819,7 @@ func goneFromSources(listings []*sourceListing, url string, known func(host stri
 		if !owned {
 			continue
 		}
-		state, err := listing.state("url:" + urlKey(listed))
+		state, err := listing.state(existenceKey(listed))
 		if err != nil {
 			return "", err
 		}
@@ -894,13 +915,27 @@ func hostsOf(projects []Project) map[string]bool {
 // owned by owner on a host of the fetched repos (so we don't prune projects
 // from a different remote). Nothing is stale when nothing was fetched: the
 // host is not known then, and an empty listing is more likely a problem with
-// the provider than every repository being gone.
-func diffProjects(existing, fetched []Project, owner string) (added, stale, kept []Project) {
+// the provider than every repository being gone. The wiki of a repository
+// that is fetched is not stale either.
+//
+// onHost returns the URL of an existing project on the host that the source
+// lists from, when it is through another host (an ssh host alias); nil
+// leaves the URLs as they are.
+func diffProjects(existing, fetched []Project, owner string, onHost func(url string) string) (added, stale, kept []Project) {
 	hosts := hostsOf(fetched)
+	if onHost == nil {
+		onHost = func(url string) string { return url }
+	}
+	existingKeyOf := func(p Project) string {
+		if p.URL != "" {
+			return "url:" + urlKey(onHost(p.URL))
+		}
+		return projectKey(p)
+	}
 
 	existingKey := map[string]Project{}
 	for _, p := range existing {
-		existingKey[projectKey(p)] = p
+		existingKey[existingKeyOf(p)] = p
 	}
 	fetchedKey := map[string]Project{}
 	for _, p := range fetched {
@@ -914,15 +949,30 @@ func diffProjects(existing, fetched []Project, owner string) (added, stale, kept
 		}
 	}
 	for _, p := range existing {
-		if _, ok := fetchedKey[projectKey(p)]; ok {
+		if _, ok := fetchedKey[existingKeyOf(p)]; ok {
 			continue
 		}
-		if owner != "" && !urlOwnedBy(p.URL, owner, hosts) {
+		if p.URL != "" {
+			if _, ok := fetchedKey[existenceKey(onHost(p.URL))]; ok {
+				continue
+			}
+		}
+		if owner != "" && !urlOwnedBy(onHost(p.URL), owner, hosts) {
 			continue
 		}
 		stale = append(stale, p)
 	}
 	return added, stale, kept
+}
+
+// existenceKey is the key of the repository that a git URL is of, for whether
+// it exists upstream: the wiki of a repository (owner/name.wiki.git), which no
+// listing shows, exists with the repository.
+func existenceKey(rawURL string) string {
+	if host, repo, ok := parseGitURL(rawURL); ok {
+		return "url:" + host + "/" + strings.TrimSuffix(repo, ".wiki")
+	}
+	return "url:" + rawURL
 }
 
 func projectKey(p Project) string {
@@ -1032,14 +1082,27 @@ func learnInstances(listed sourceRepos) {
 }
 
 // instanceHost returns the host of the instance that is reached on host over
-// ssh: host itself, unless a listing showed that it is the ssh host of another.
+// ssh: host itself, unless it is the ssh host of another one: a public host's
+// ssh endpoint on port 443, or one that a listing showed.
 func instanceHost(host string) string {
+	if h, ok := sshEndpoints[host]; ok {
+		return h
+	}
 	instancePaths.Lock()
 	defer instancePaths.Unlock()
 	if h, ok := instancePaths.sshHosts[host]; ok {
 		return h
 	}
 	return host
+}
+
+// sshEndpoints are the hosts that public hosts are reached on over ssh on port
+// 443, where port 22 is blocked: ssh://git@ssh.github.com:443/acme/api.git is
+// of github.com.
+var sshEndpoints = map[string]string{
+	"ssh.github.com":       "github.com",
+	"altssh.gitlab.com":    "gitlab.com",
+	"altssh.bitbucket.org": "bitbucket.org",
 }
 
 // addInstancePaths records the paths of instances, by host.
@@ -1121,7 +1184,7 @@ func sameRepository(a, b string, known func(host string) bool) bool {
 	}
 
 	mayBeAlias := func(rawURL, host string) bool {
-		return isSSHURL(rawURL) && !publicHosts[host] && (known == nil || !known(host))
+		return isSSHURL(rawURL) && !publicHosts[instanceHost(host)] && (known == nil || !known(host))
 	}
 	return instanceHost(hostA) == instanceHost(hostB) || mayBeAlias(a, hostA) || mayBeAlias(b, hostB)
 }

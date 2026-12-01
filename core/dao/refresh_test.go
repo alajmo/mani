@@ -1937,7 +1937,7 @@ func TestSameRepository(t *testing.T) {
 	// ssh connects to github.com for the aliases work and github.com-work, and
 	// the listing of gitea.example.com shows that it is reached on
 	// ssh.gitea.example.com over ssh
-	fakeSSHConfig(t, map[string]string{"work": "github.com", "github.com-work": "github.com"}, true)
+	fakeSSHConfig(t, map[string]string{"work": "github.com", "github.com-work": "github.com", "github-443": "ssh.github.com"}, true)
 	resetInstancePaths()
 	t.Cleanup(resetInstancePaths)
 	learnInstances(sourceRepos{SSHHosts: map[string]string{"ssh.gitea.example.com": "gitea.example.com"}})
@@ -1969,6 +1969,12 @@ func TestSameRepository(t *testing.T) {
 		{"git@work:acme/api.git", "https://git.example.com/acme/api", false, ptrTrue},
 		// The ssh host of an instance
 		{"git@ssh.gitea.example.com:acme/api.git", "https://gitea.example.com/acme/api", true, nil},
+		// The ssh endpoints of public hosts on port 443, and an alias of one
+		{"ssh://git@ssh.github.com:443/acme/api.git", "git@github.com:acme/api.git", true, nil},
+		{"ssh://git@altssh.gitlab.com:443/acme/api.git", "https://gitlab.com/acme/api", true, nil},
+		{"ssh://git@altssh.bitbucket.org:443/acme/api.git", "git@bitbucket.org:acme/api.git", true, nil},
+		{"git@github-443:acme/api.git", "https://github.com/acme/api", true, nil},
+		{"ssh://git@ssh.github.com:443/acme/api.git", "git@gitlab.com:acme/api.git", false, nil},
 
 		// A host that is no alias: another instance
 		{"git@gitlab.example.com:acme/api.git", "git@github.com:acme/api.git", false, ptrTrue},
@@ -3045,5 +3051,57 @@ func TestRefresh_CloneThroughAnSSHHostAliasOfARepoThatIsLeftOutOrGone(t *testing
 	}
 	if len(res.GoneClones) != 1 || res.GoneClones[0].Project.URL != "git@work:acme/gone.git" || res.GoneClones[0].ClonedIn != "gone-w" {
 		t.Fatalf("gone clones = %+v, want gone-w", res.GoneClones)
+	}
+}
+
+func TestRefresh_WikiOfARepo(t *testing.T) {
+	// No listing shows the wiki of a repo: it exists with the repo, and is
+	// gone with it. So is a clone of one.
+	path := writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  api:\n    url: git@github.com:acme/api.git\n  api-wiki:\n    url: git@github.com:acme/api.wiki.git\n  old-wiki:\n    url: https://github.com/acme/old.wiki.git\n")
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{{Name: "wiki", Path: "docs/wiki", URL: "git@github.com:acme/api.wiki.git"}}, nil
+	})
+	listed := fixedFetch([]Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}})
+
+	res, err := refreshMani(path, true, true, listed, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Removed); !reflect.DeepEqual(got, []string{"old-wiki"}) {
+		t.Fatalf("removed = %v, want [old-wiki]", got)
+	}
+	if len(res.GoneClones) != 0 {
+		t.Fatalf("gone clones = %+v, want none", res.GoneClones)
+	}
+}
+
+func TestRefresh_ProjectThroughAnSSHHostAliasThatIsGone(t *testing.T) {
+	// A project through an alias is of the repo on the host of the source: it
+	// is gone with it, and kept while it is listed
+	fakeSSHConfig(t, map[string]string{"work": "github.com"}, true)
+	path := writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  my-api:\n    path: services/api\n    url: git@work:acme/api.git\n  old:\n    url: git@work:acme/old.git\n  old2:\n    url: ssh://git@ssh.github.com:443/acme/old2.git\n")
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+	listed := fixedFetch([]Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}})
+
+	res, err := refreshMani(path, false, true, listed, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Stale); !reflect.DeepEqual(got, []string{"old", "old2"}) {
+		t.Fatalf("stale = %v, want [old old2]", got)
+	}
+	if len(res.Added) != 0 || len(res.NotAdded) != 0 {
+		t.Fatalf("added = %v, not added = %+v; want none", names(res.Added), res.NotAdded)
+	}
+
+	res, err = refreshMani(path, true, false, listed, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Removed); !reflect.DeepEqual(got, []string{"old", "old2"}) {
+		t.Fatalf("removed = %v, want [old old2]", got)
+	}
+	if got := readConfig(t, path); strings.Contains(got, "old") || !strings.Contains(got, "my-api:") {
+		t.Fatalf("config:\n%s", got)
 	}
 }

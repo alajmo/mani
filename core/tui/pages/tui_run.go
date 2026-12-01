@@ -443,6 +443,7 @@ func (r *TRunPage) runTasks(
 
 	misc.BeginRun()
 	go func() {
+		defer misc.StopOnPanic()
 		defer misc.EndRun()
 		defer r.running.Store(false)
 		if err := target.RunTUI([]string{}, &runFlags, &setRunFlags, output, ansiWriter, ansiWriter); err != nil {

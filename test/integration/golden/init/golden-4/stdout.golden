@@ -26,4 +26,4 @@ Not added (1) — the name or the directory can't be used:
       the name joe's-tools has a `'`, and a project name can't have a quote or a bracket
 
 To add one, give it a name that is free:
-  mani project add https://github.com/joe/tools --name <name> --path 'joe'\''s-tools'
+  mani project add <name> --url https://github.com/joe/tools --path 'joe'\''s-tools'

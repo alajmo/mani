@@ -16,5 +16,5 @@ Not added (1) — the name or the directory can't be used:
       the directory alpha holds something that is not a git repository
 
 To add one, give it a name that is free:
-  mani project add git@github.com:acme/alpha.git --name <name>
+  mani project add <name> --url git@github.com:acme/alpha.git
 To leave one out, list its name under `exclude: repos:` of its source.

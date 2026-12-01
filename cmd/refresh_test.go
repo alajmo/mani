@@ -16,32 +16,38 @@ func TestAddCommand(t *testing.T) {
 	}{
 		{
 			dao.Conflict{Project: dao.Project{Name: "api", Path: "acme/api", URL: "git@github.com:acme/api.git"}},
-			"mani project add git@github.com:acme/api.git --name <name> --path acme/<name>",
+			"mani project add <name> --url git@github.com:acme/api.git --path acme/<name>",
 		},
 		{
 			dao.Conflict{Project: dao.Project{Name: "api", URL: "git@github.com:acme/api.git"}},
-			"mani project add git@github.com:acme/api.git --name <name>",
+			"mani project add <name> --url git@github.com:acme/api.git",
 		},
 		{
 			dao.Conflict{Project: dao.Project{Name: "joe's-tools", Path: "joe's-tools", URL: "https://github.com/joe/tools"}, KeepPath: true},
-			`mani project add https://github.com/joe/tools --name <name> --path 'joe'\''s-tools'`,
+			`mani project add <name> --url https://github.com/joe/tools --path 'joe'\''s-tools'`,
 		},
 		{
 			dao.Conflict{Project: dao.Project{Name: "a>b", Path: "a>b", URL: "https://h.example.com/o/x<y"}, KeepPath: true},
-			"mani project add 'https://h.example.com/o/x<y' --name <name> --path 'a>b'",
+			"mani project add <name> --url 'https://h.example.com/o/x<y' --path 'a>b'",
 		},
 		{
 			dao.Conflict{Project: dao.Project{Name: "x", Path: "my dir/x", URL: "https://h.example.com/o/x"}},
-			"mani project add https://h.example.com/o/x --name <name> --path 'my dir'/<name>",
+			"mani project add <name> --url https://h.example.com/o/x --path 'my dir'/<name>",
 		},
 		// Cloned in another directory: added there, under its name if it is free
 		{
 			dao.Conflict{Project: dao.Project{Name: "api", Path: "acme/api", URL: "git@github.com:acme/api.git"}, ClonedIn: "old dir/api", NameFree: true},
-			"mani project add git@github.com:acme/api.git --name api --path 'old dir/api'",
+			"mani project add api --url git@github.com:acme/api.git --path 'old dir/api'",
+		},
+		// A URL through an ssh host alias without a user, which the argument
+		// would be taken for a name
+		{
+			dao.Conflict{Project: dao.Project{Name: "api", Path: "api", URL: "work:acme/api.git"}, ClonedIn: "api", NameFree: true, Gone: true},
+			"mani project add api --url work:acme/api.git --path api",
 		},
 		{
 			dao.Conflict{Project: dao.Project{Name: "api", Path: "acme/api", URL: "git@github.com:acme/api.git"}, ClonedIn: "api"},
-			"mani project add git@github.com:acme/api.git --name <name> --path api",
+			"mani project add <name> --url git@github.com:acme/api.git --path api",
 		},
 	} {
 		if got := addCommand(tt.conflict); got != tt.want {
@@ -63,19 +69,19 @@ func TestAddCommand_PowerShell(t *testing.T) {
 	}{
 		{
 			dao.Conflict{Project: dao.Project{Name: "joe's-tools", Path: "joe's-tools", URL: "https://github.com/joe/tools"}, KeepPath: true},
-			"mani project add https://github.com/joe/tools --name <name> --path 'joe''s-tools'",
+			"mani project add <name> --url https://github.com/joe/tools --path 'joe''s-tools'",
 		},
 		{
 			dao.Conflict{Project: dao.Project{Name: "api", Path: "acme/api", URL: "git@github.com:acme/api.git"}},
-			"mani project add 'git@github.com:acme/api.git' --name <name> --path 'acme/<name>'",
+			"mani project add <name> --url 'git@github.com:acme/api.git' --path 'acme/<name>'",
 		},
 		{
 			dao.Conflict{Project: dao.Project{Name: "x", Path: "libs\\x", URL: "https://h.example.com/o/x"}, KeepPath: true},
-			`mani project add https://h.example.com/o/x --name <name> --path libs\x`,
+			`mani project add <name> --url https://h.example.com/o/x --path libs\x`,
 		},
 		{
 			dao.Conflict{Project: dao.Project{Name: "api", Path: "acme/api", URL: "git@github.com:acme/api.git"}, ClonedIn: "old dir/api", NameFree: true},
-			"mani project add 'git@github.com:acme/api.git' --name api --path 'old dir/api'",
+			"mani project add api --url 'git@github.com:acme/api.git' --path 'old dir/api'",
 		},
 	} {
 		if got := addCommand(tt.conflict); got != tt.want {

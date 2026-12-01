@@ -3,6 +3,7 @@ package misc
 import (
 	"fmt"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync"
 
@@ -143,6 +144,16 @@ func StopWithError(err error) {
 
 	if App != nil {
 		App.Stop()
+	}
+}
+
+// StopOnPanic stops the TUI with the panic of a goroutine that runs a command
+// or a task, and its stack. tview only recovers the panics of its own
+// goroutine: the terminal would be left in the state that the TUI puts it in.
+// It is deferred, first, in such a goroutine.
+func StopOnPanic() {
+	if r := recover(); r != nil {
+		StopWithError(fmt.Errorf("panic: %v\n\n%s", r, debug.Stack()))
 	}
 }
 

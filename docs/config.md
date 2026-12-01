@@ -537,7 +537,7 @@ clone is added. A project that is in the config already is kept.
 Every project has a name and a directory of its own. A new repository whose
 name or directory is in use is not added, and is not renamed to make it fit:
 `mani refresh` lists it as not added, with what is in its way, on every run.
-Add it by hand under another name with `mani project add <url> --name <name>`,
+Add it by hand under another name with `mani project add <name> --url <url>`,
 or leave it out with `exclude:`. When two sources have a repository of the same
 name, the first source in the list keeps the name. A repository whose directory
 holds something other than a clone of it (a clone of another repository, or a
@@ -546,7 +546,7 @@ be cloned. Nor is a new repository that is cloned in another directory than its
 own, as when the source has a `path:` and the clone is not under it: it would be
 cloned a second time. It is listed with the command that adds it in the
 directory that it is cloned in,
-`mani project add <url> --name <name> --path <directory>`, also when its own
+`mani project add <name> --url <url> --path <directory>`, also when its own
 directory or its name is in use.
 
 A clone is of a repository when it has its owner and name, on its host. The
