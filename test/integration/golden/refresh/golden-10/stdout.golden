@@ -1,14 +1,8 @@
 Index: 10
-Name: Prune removes nothing without a confirmation
-WantErr: false
+Name: Error when pruning without a terminal to confirm on
+WantErr: true
 Cmd:
 mani refresh --prune --color=false
 
 ---
-Refreshed /home/test/test/tmp/golden/refresh/golden-10/mani.yaml
-
-Added (1):
-  + beta
-
-Gone upstream (1) — not removed, there is no terminal to confirm on (pass --force to remove without confirmation):
-  ? legacy
+error: there is no terminal to confirm on: pass --force to remove the projects that are gone upstream (`legacy`) without confirmation, or run without --prune. Nothing is written

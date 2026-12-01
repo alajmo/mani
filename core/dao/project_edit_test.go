@@ -363,39 +363,56 @@ func TestAddProject_UnsupportedProjectsLayout(t *testing.T) {
 }
 
 func TestVerifyProjectEdit(t *testing.T) {
+	newProject := []Project{{Name: "new", URL: "u"}}
 	before := "shell: bash -c\nprojects:\n  foo:\n    url: x\n    tags:\n    - a\n  bar:\n    url: y\ntasks:\n  t:\n    commands:\n    - cmd: echo 1\n"
 
 	tests := []struct {
 		name    string
 		after   string
-		added   []string
+		added   []Project
 		removed []string
 		wantErr string
 	}{
 		{name: "nothing changed", after: before},
 		{name: "only formatting changed", after: strings.ReplaceAll(before, "    - a", "      - a")},
-		{name: "project added", after: strings.Replace(before, "tasks:", "  new:\n    url: u\ntasks:", 1), added: []string{"new"}},
+		{name: "project added", after: strings.Replace(before, "tasks:", "  new:\n    url: u\ntasks:", 1), added: newProject},
 		{name: "project removed", after: strings.Replace(before, "  bar:\n    url: y\n", "", 1), removed: []string{"bar"}},
 		{
 			name:    "list items of another project lost",
 			after:   strings.Replace(strings.Replace(before, "    - a\n", "", 1), "tasks:", "  new:\n    url: u\ntasks:", 1),
-			added:   []string{"new"},
+			added:   newProject,
 			wantErr: "project `foo`",
 		},
 		{
 			name:    "task commands lost",
 			after:   strings.Replace(strings.Replace(before, "    - cmd: echo 1\n", "", 1), "tasks:", "  new:\n    url: u\ntasks:", 1),
-			added:   []string{"new"},
+			added:   newProject,
 			wantErr: "`tasks`",
 		},
 		{name: "root key lost", after: strings.Replace(before, "shell: bash -c\n", "", 1), wantErr: "`shell`"},
 		{name: "root key added", after: before + "extra: 1\n", wantErr: "`extra`"},
 		{name: "unexpected project added", after: strings.Replace(before, "tasks:", "  new:\n    url: u\ntasks:", 1), wantErr: "project `new`"},
 		{name: "unexpected project removed", after: strings.Replace(before, "  bar:\n    url: y\n", "", 1), wantErr: "project `bar`"},
-		{name: "added project missing", after: before, added: []string{"new"}, wantErr: "project `new`"},
+		{name: "added project missing", after: before, added: newProject, wantErr: "project `new`"},
 		{name: "removed project still there", after: before, removed: []string{"bar"}, wantErr: "project `bar`"},
-		{name: "duplicate key", after: strings.Replace(before, "tasks:", "  foo:\n    url: u\ntasks:", 1), added: []string{"foo"}, wantErr: "invalid YAML"},
+		{name: "duplicate key", after: strings.Replace(before, "tasks:", "  foo:\n    url: u\ntasks:", 1), added: []Project{{Name: "foo", URL: "u"}}, wantErr: "invalid YAML"},
 		{name: "invalid yaml", after: before + "  : :\n - x", wantErr: "invalid YAML"},
+		{
+			name:  "project added with every field",
+			after: strings.Replace(before, "tasks:", "  new:\n    path: libs/new\n    url: u\n    desc: \"a: b\"\n    clone: --depth 1\n    tags: [\"2048\", x]\ntasks:", 1),
+			added: []Project{{Name: "new", Path: "libs/new", URL: "u", Desc: "a: b", Clone: "--depth 1", Tags: []string{"2048", "x"}}},
+		},
+		{name: "project added without fields", after: strings.Replace(before, "tasks:", "  new:\ntasks:", 1), added: []Project{{Name: "new", Path: "new"}}},
+		{name: "added project with another url", after: strings.Replace(before, "tasks:", "  new:\n    url: v\ntasks:", 1), added: newProject, wantErr: "can't add project `new` as it is"},
+		{name: "added project with a field more", after: strings.Replace(before, "tasks:", "  new:\n    url: u\n    desc: d\ntasks:", 1), added: newProject, wantErr: "can't add project `new` as it is"},
+		{name: "added project with a field less", after: strings.Replace(before, "tasks:", "  new:\ntasks:", 1), added: newProject, wantErr: "can't add project `new` as it is"},
+		{
+			// [2048] is a list with a number
+			name:    "added project with a tag that is read as another value",
+			after:   strings.Replace(before, "tasks:", "  new:\n    url: u\n    tags: [2048]\ntasks:", 1),
+			added:   []Project{{Name: "new", URL: "u", Tags: []string{"2048"}}},
+			wantErr: "can't add project `new` as it is",
+		},
 	}
 
 	for _, tt := range tests {
@@ -413,7 +430,7 @@ func TestAddRemoveProject_NameThatNeedsQuoting(t *testing.T) {
 	input := "projects:\n  a:\n    url: x\n"
 	path := writeConfig(t, input)
 
-	for _, name := range []string{"null", "we: ird"} {
+	for _, name := range []string{"yes", "2048", "we: ird"} {
 		if err := AddProject(path, Project{Name: name, Path: name, URL: "u", Tags: []string{"a]b", "c"}}, nil); err != nil {
 			t.Fatalf("add %q: %v", name, err)
 		}
@@ -421,7 +438,7 @@ func TestAddRemoveProject_NameThatNeedsQuoting(t *testing.T) {
 			t.Fatalf("add %q again: got %v, want ProjectAlreadyExists", name, err)
 		}
 	}
-	for _, name := range []string{"null", "we: ird"} {
+	for _, name := range []string{"yes", "2048", "we: ird"} {
 		if err := RemoveProject(path, name); err != nil {
 			t.Fatalf("remove %q: %v", name, err)
 		}
@@ -429,6 +446,86 @@ func TestAddRemoveProject_NameThatNeedsQuoting(t *testing.T) {
 
 	if got := readConfig(t, path); got != input {
 		t.Fatalf("adding and removing should leave the config as it was:\n%s", got)
+	}
+}
+
+func TestAddProject_NameThatYAMLReadsAsAnotherValue(t *testing.T) {
+	// As a key without quotes, YAML reads such a name as another value than
+	// the name, as yaml.v3 does when an edit is checked: 1.0: is the number 1
+	input := "projects:\n  a:\n    url: x\n"
+	path := writeConfig(t, input)
+	for name, readAs := range map[string]string{
+		"1.0":        "the number 1",
+		"0x10":       "the number 16",
+		"1e3":        "the number 1000",
+		"01":         "the number 1",
+		".inf":       "the number +Inf",
+		"True":       "the boolean true",
+		"null":       "null",
+		"~":          "null",
+		"2024-01-01": "a timestamp",
+		"<<":         "a merge key",
+	} {
+		err := AddProject(path, Project{Name: name, Path: "b", URL: "y"}, nil)
+		var invalid *core.ProjectNameInvalid
+		if !errors.As(err, &invalid) || invalid.Name != name || invalid.ReadAs != readAs {
+			t.Errorf("name %q: err = %v; want ProjectNameInvalid read as %q", name, err, readAs)
+		}
+		if got := readConfig(t, path); got != input {
+			t.Fatalf("name %q: the config was modified: %q", name, got)
+		}
+	}
+
+	err := AddProject(path, Project{Name: "1.0", Path: "b", URL: "y"}, nil)
+	if want := "invalid project name `1.0`: YAML reads it as the number 1, and a project name must be read as itself"; err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+
+	// A name that is read back as it is, is a name
+	for _, name := range []string{"2048", "true", "1.5", "-1", "v1.0", "yes"} {
+		if err := AddProject(path, Project{Name: name, Path: "dir-" + name, URL: "y"}, nil); err != nil {
+			t.Errorf("name %q: %v", name, err)
+		}
+	}
+}
+
+func TestEdit_ConfigWithAProjectNameThatYAMLReadsAsAnotherValue(t *testing.T) {
+	// The keys 1.0 and 1 would be one project to the check of an edit. A
+	// config with such a key can't be edited, until the name is quoted or
+	// renamed.
+	for _, key := range []string{"1.0", "True", "0x10", "~", "2024-01-02"} {
+		input := "projects:\n  " + key + ":\n    url: x\n  b:\n    url: y\n"
+		path := writeConfig(t, input)
+
+		errs := map[string]error{
+			"add": AddProject(path, Project{Name: "new", Path: "new", URL: "u"}, nil),
+			"rm":  RemoveProject(path, "b"),
+		}
+		_, errs["in config"] = ProjectInConfig(path, "b")
+		for what, err := range errs {
+			if want := "YAML reads the name of the project `" + key + "` as"; err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s, %s: err = %v; want one containing %q", key, what, err, want)
+			}
+		}
+		if got := readConfig(t, path); got != input {
+			t.Fatalf("%s: the config was modified: %q", key, got)
+		}
+	}
+
+	// Quoted, it is a string, and the config can be edited. So can it with
+	// one that is read back as it is.
+	for _, key := range []string{`"1.0"`, `'True'`, "2048", "true"} {
+		input := "projects:\n  " + key + ":\n    url: x\n  b:\n    url: y\n"
+		path := writeConfig(t, input)
+		if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}, nil); err != nil {
+			t.Errorf("%s: add: %v", key, err)
+		}
+		if err := RemoveProject(path, "b"); err != nil {
+			t.Errorf("%s: rm: %v", key, err)
+		}
+		if err := RemoveProject(path, strings.Trim(key, `"'`)); err != nil {
+			t.Errorf("%s: rm itself: %v", key, err)
+		}
 	}
 }
 
@@ -534,7 +631,9 @@ func TestFindVCSystems_SubmodulesAndWorktrees(t *testing.T) {
 // date) are common, `mani init` wrote them without quotes. They must not keep
 // other projects from being edited.
 func TestAddRemoveProject_NonStringProjectKeys(t *testing.T) {
-	input := "projects:\n  2048:\n    url: git@github.com:me/2048.git\n  true:\n    url: x\n  2024-01-02:\n    url: y\n  other:\n    url: z\n    env:\n      1: one\n"
+	// Keys that are read back as they are written. A timestamp is not: see
+	// TestEdit_ConfigWithAProjectNameThatYAMLReadsAsAnotherValue.
+	input := "projects:\n  2048:\n    url: git@github.com:me/2048.git\n  true:\n    url: x\n  1.5:\n    url: y\n  other:\n    url: z\n    env:\n      1: one\n"
 	path := writeConfig(t, input)
 
 	if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}, nil); err != nil {
@@ -547,7 +646,7 @@ func TestAddRemoveProject_NonStringProjectKeys(t *testing.T) {
 		t.Fatalf("remove the project with the numeric name: %v", err)
 	}
 
-	want := "projects:\n  true:\n    url: x\n  2024-01-02:\n    url: y\n\n  new:\n    url: u\n"
+	want := "projects:\n  true:\n    url: x\n  1.5:\n    url: y\n\n  new:\n    url: u\n"
 	if got := readConfig(t, path); got != want {
 		t.Fatalf("unexpected config\n--- want ---\n%s\n--- got ---\n%s", want, got)
 	}

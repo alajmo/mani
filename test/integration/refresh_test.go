@@ -110,11 +110,12 @@ func TestRefresh(t *testing.T) {
 
 		{
 			// Prune asks before it removes. The tests have no terminal to ask
-			// on, so nothing is removed, and the rest of the refresh is done.
-			TestName:   "Prune removes nothing without a confirmation",
+			// on: it is an error, and nothing is written, also not what is
+			// added
+			TestName:   "Error when pruning without a terminal to confirm on",
 			InputFiles: []string{"mani-refresh-prune-own/mani.yaml"},
 			TestCmd:    "mani refresh --prune --color=false",
-			WantErr:    false,
+			WantErr:    true,
 		},
 
 		{

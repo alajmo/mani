@@ -237,6 +237,28 @@ second line" --color=false
 			`,
 			WantErr: false,
 		},
+
+		{
+			// YAML reads it as the number 1
+			TestName:   "Error when adding a project with a name that YAML reads as another value",
+			InputFiles: []string{"mani-project-add/mani.yaml"},
+			TestCmd:    "mani project add 1.0 --url git@github.com:org/new-repo.git --color=false",
+			WantErr:    true,
+		},
+
+		{
+			// Without quotes, the key 1.0 is the number 1 to YAML: the config
+			// can't be edited. Quoted, it is the name.
+			TestName:   "Edit a config with a project key that YAML reads as another value once it is quoted",
+			InputFiles: []string{},
+			TestCmd: `
+			printf 'projects:\n  1.0:\n    url: git@github.com:org/one.git\n  api:\n    url: git@github.com:org/api.git\n' > mani.yaml;
+			mani project rm api --force --color=false;
+			sed -i 's/^  1.0:/  "1.0":/' mani.yaml;
+			mani project rm api --force --color=false
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

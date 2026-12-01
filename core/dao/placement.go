@@ -88,49 +88,63 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 	dir := pl.dirOf(p)
 	owner, dirTaken := pl.dirs[dir]
 
-	// Its directory holds a clone of another repository, or something that
-	// is not a git repository: the repository would never be cloned, and what
-	// is there would be taken for it. A clone of the repository itself is
-	// the repository, cloned already.
+	// A clone of the repository itself in its directory is the repository,
+	// cloned already
+	var what diskEntry
+	held := false
 	if !dirTaken {
-		what, held := pl.onDisk(dir)
-		if held && (!what.repo || !sameRepository(what.url, p.URL, pl.knownHost)) {
-			held := "something that is not a git repository"
-			switch {
-			case what.repo && what.url != "":
-				held = "a clone of " + what.url
-			case what.repo:
-				held = "a repository without a remote"
+		what, held = pl.onDisk(dir)
+	}
+	clonedThere := held && what.repo && sameRepository(what.url, p.URL, pl.knownHost)
+
+	// What is in the way of the repository, in its directory or of its name
+	invalid := checkProjectName(p.Name)
+	holder, nameTaken := pl.names[p.Name]
+	var blocked string
+	keepPath := false
+	switch {
+	case held && !clonedThere:
+		// Its directory holds a clone of another repository, or something
+		// that is not a git repository: the repository would never be
+		// cloned, and what is there would be taken for it
+		thing := "something that is not a git repository"
+		switch {
+		case what.repo && what.url != "":
+			thing = "a clone of " + what.url
+		case what.repo:
+			thing = "a repository without a remote"
+		}
+		blocked = fmt.Sprintf("the directory %s holds %s", displayPath(p), thing)
+	case invalid != nil:
+		blocked, keepPath = invalidNameReason(invalid), !dirTaken
+	case nameTaken:
+		blocked, keepPath = fmt.Sprintf("the name %s is taken by %s", p.Name, describeProject(holder)), !dirTaken
+	case dirTaken:
+		blocked = fmt.Sprintf("the directory %s is the directory of the project %s", displayPath(p), owner.Name)
+	}
+
+	// It is cloned, in another directory: added, it would be cloned a second
+	// time, into its own. That is what it is reported for, whatever else is
+	// in its way: it is added where it is cloned.
+	if !clonedThere {
+		if diskDir, clone, ok := pl.cloneElsewhere(p); ok {
+			reason := fmt.Sprintf("it is cloned in %s, and would be cloned again into %s", displayPath(clone), displayPath(p))
+			if blocked != "" {
+				reason = fmt.Sprintf("it is cloned in %s, and %s", displayPath(clone), blocked)
 			}
-			pl.conflict(p, source, fmt.Sprintf("the directory %s holds %s", displayPath(p), held), false)
+			pl.claimed[diskDir] = true
+			pl.conflicts = append(pl.conflicts, Conflict{
+				Project:  p,
+				Source:   source,
+				Reason:   reason,
+				ClonedIn: displayPath(clone),
+			})
 			return false
 		}
-
-		// It is cloned, in another directory: added, it would be cloned a
-		// second time, into its own
-		if !held {
-			if diskDir, clone, ok := pl.cloneElsewhere(p); ok {
-				pl.claimed[diskDir] = true
-				pl.conflicts = append(pl.conflicts, Conflict{
-					Project:  p,
-					Source:   source,
-					Reason:   fmt.Sprintf("it is cloned in %s, and would be cloned again into %s", displayPath(clone), displayPath(p)),
-					ClonedIn: displayPath(clone),
-				})
-				return false
-			}
-		}
 	}
 
-	if pl.nameInvalid(p, source, !dirTaken) {
-		return false
-	}
-	if holder, ok := pl.names[p.Name]; ok {
-		pl.conflict(p, source, fmt.Sprintf("the name %s is taken by %s", p.Name, describeProject(holder)), !dirTaken)
-		return false
-	}
-	if dirTaken {
-		pl.conflict(p, source, fmt.Sprintf("the directory %s is the directory of the project %s", displayPath(p), owner.Name), false)
+	if blocked != "" {
+		pl.conflict(p, source, blocked, keepPath)
 		return false
 	}
 
@@ -141,7 +155,8 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 // placeClone places a repository that is found on disk, in a directory that no
 // project has. It reports whether the repository can be added.
 func (pl *placer) placeClone(p Project) bool {
-	if pl.nameInvalid(p, "", true) {
+	if invalid := checkProjectName(p.Name); invalid != nil {
+		pl.conflict(p, "", invalidNameReason(invalid), true)
 		return false
 	}
 	if holder, ok := pl.names[p.Name]; ok {
@@ -181,21 +196,9 @@ func (pl *placer) finish() []Conflict {
 			continue
 		}
 		_, taken := pl.names[c.Project.Name]
-		_, invalid := forbiddenNameChar(c.Project.Name)
-		c.NameFree = !taken && !invalid
+		c.NameFree = !taken && checkProjectName(c.Project.Name) == nil
 	}
 	return pl.conflicts
-}
-
-// nameInvalid records a repository whose name is not a valid project name, and
-// reports whether it is one. Its name is the name of its directory: it can be
-// added under another name, and keep that directory when it's free.
-func (pl *placer) nameInvalid(p Project, source string, keepPath bool) bool {
-	c, bad := forbiddenNameChar(p.Name)
-	if bad {
-		pl.conflict(p, source, invalidNameReason(p.Name, c), keepPath)
-	}
-	return bad
 }
 
 // diskEntry is what is in a directory: a git repository, with the URL of its
@@ -232,9 +235,12 @@ func (pl *placer) conflict(p Project, source, reason string, keepPath bool) {
 	pl.conflicts = append(pl.conflicts, Conflict{Project: p, Source: source, Reason: reason, KeepPath: keepPath})
 }
 
-// invalidNameReason says why name can't be the name of a project.
-func invalidNameReason(name string, c rune) string {
-	return fmt.Sprintf("the name %s has a `%c`, and a project name can't have a quote or a bracket", name, c)
+// invalidNameReason says why a name can't be the name of a project.
+func invalidNameReason(invalid *core.ProjectNameInvalid) string {
+	if invalid.ReadAs != "" {
+		return fmt.Sprintf("the name %s is read by YAML as %s, and a project name must be read as itself", invalid.Name, invalid.ReadAs)
+	}
+	return fmt.Sprintf("the name %s has a `%c`, and a project name can't have a quote or a bracket", invalid.Name, invalid.Char)
 }
 
 // describeProject says which project has a name: all projects in a conflict

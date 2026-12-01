@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/alajmo/mani/core"
 	"github.com/alajmo/mani/core/yamledit"
@@ -29,8 +30,8 @@ func AddProject(configPath string, p Project, configured []Project) error {
 	if strings.TrimSpace(p.Name) == "" {
 		return errors.New("a project name is required")
 	}
-	if c, bad := forbiddenNameChar(p.Name); bad {
-		return &core.ProjectNameInvalid{Name: p.Name, Char: c}
+	if invalid := checkProjectName(p.Name); invalid != nil {
+		return invalid
 	}
 
 	for _, tag := range p.Tags {
@@ -74,7 +75,7 @@ func AddProject(configPath string, p Project, configured []Project) error {
 		ydoc.Root().InsertEntry("projects", renderProjectBlock(p, block, fields))
 	}
 
-	return writeValidatedConfig(configPath, raw, ydoc.Bytes(), []string{p.Name}, nil)
+	return writeValidatedConfig(configPath, raw, ydoc.Bytes(), []Project{p}, nil)
 }
 
 // projectAtPath returns the project whose directory is the one that p would
@@ -144,6 +145,72 @@ func forbiddenNameChar(name string) (rune, bool) {
 	return rune(name[i]), true
 }
 
+// checkProjectName returns why name can't be the name of a project, or nil
+// when it can be.
+func checkProjectName(name string) *core.ProjectNameInvalid {
+	if c, bad := forbiddenNameChar(name); bad {
+		return &core.ProjectNameInvalid{Name: name, Char: c}
+	}
+	if as, bad := yamlReadsAs(name); bad {
+		return &core.ProjectNameInvalid{Name: name, ReadAs: as}
+	}
+	return nil
+}
+
+// yamlReadsAs returns what YAML reads name as, when it is a key that is written
+// without quotes, and reports whether that is another value than name: 1.0 is
+// the number 1, True the boolean true and ~ null. A project name can't be
+// such a name. Without quotes in a config, the projects are another set of
+// keys to yaml.v3 than to mani (two of them may even be one key), and an edit
+// can't be checked.
+//
+// A name that is read back as it is written is a project name, although it is
+// a number or a boolean to YAML: 2048, true.
+func yamlReadsAs(name string) (string, bool) {
+	if name == "<<" {
+		// A key that merges a mapping into the one it is in
+		return "a merge key", true
+	}
+
+	var v any
+	if err := (&yaml.Node{Kind: yaml.ScalarNode, Value: name}).Decode(&v); err != nil {
+		return "", false
+	}
+	switch v := v.(type) {
+	case string:
+		return "", false
+	case nil:
+		return "null", true
+	case bool:
+		return fmt.Sprintf("the boolean %v", v), fmt.Sprint(v) != name
+	case time.Time:
+		return "a timestamp", true
+	default:
+		return fmt.Sprintf("the number %v", v), fmt.Sprint(v) != name
+	}
+}
+
+// checkProjectKeys checks that the keys of the projects of a config, which mani
+// takes as the names of the projects, are what yaml.v3 reads as well, which an
+// edit of the config is checked with. A key that is written without quotes, and
+// that YAML reads as another value (1.0: is the number 1), is not a project
+// name, and the config can't be edited.
+func checkProjectKeys(projectsNode *yaml.Node) error {
+	if projectsNode == nil || projectsNode.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(projectsNode.Content); i += 2 {
+		key := projectsNode.Content[i]
+		if key.Kind != yaml.ScalarNode || key.Style&(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle) != 0 || key.Tag == "!!str" {
+			continue
+		}
+		if as, bad := yamlReadsAs(key.Value); bad {
+			return fmt.Errorf("YAML reads the name of the project `%s` as %s, and a project name must be read as itself: quote the name, or rename the project, and run again", key.Value, as)
+		}
+	}
+	return nil
+}
+
 // validateTag checks that a tag can be written to the list of tags of a
 // project (`tags: [a, b]`), and is read back as that tag.
 func validateTag(tag string) error {
@@ -210,6 +277,9 @@ func ProjectInConfig(configPath string, name string) (bool, error) {
 	if projectsNode == nil {
 		return false, nil
 	}
+	if err := checkProjectKeys(projectsNode); err != nil {
+		return false, fmt.Errorf("%s: %w", configPath, err)
+	}
 	projects, err := projectsFromNode(projectsNode)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", configPath, err)
@@ -241,6 +311,9 @@ func editableProjects(ydoc *yamledit.Document, raw []byte) (*yamledit.Mapping, e
 	}
 	if entry == nil {
 		return nil, unsupported
+	}
+	if err := checkProjectKeys(projectsNode); err != nil {
+		return nil, err
 	}
 
 	var names []string
@@ -366,10 +439,11 @@ func readConfigForEdit(configPath string) (string, []byte, error) {
 }
 
 // writeValidatedConfig writes edited atomically, but only if it is valid YAML
-// and differs from before in nothing but the added and removed projects. A
+// and differs from before in nothing but the added and removed projects, and
+// the added projects are read back as they are. A
 // latent yamledit bug therefore degrades to "refused to write", never to a
 // config that is corrupt or has silently lost content.
-func writeValidatedConfig(configPath string, before, edited []byte, added, removed []string) error {
+func writeValidatedConfig(configPath string, before, edited []byte, added []Project, removed []string) error {
 	if err := verifyProjectEdit(before, edited, added, removed); err != nil {
 		return fmt.Errorf("%s: %w", configPath, err)
 	}
@@ -378,8 +452,9 @@ func writeValidatedConfig(configPath string, before, edited []byte, added, remov
 
 // verifyProjectEdit checks, on the content of the two documents as yaml.v3
 // reads them, that after is before with the added projects added and the
-// removed projects removed, and that nothing else has changed.
-func verifyProjectEdit(before, after []byte, added, removed []string) error {
+// removed projects removed, and that nothing else has changed. An added
+// project must be read back with the fields that it is written with.
+func verifyProjectEdit(before, after []byte, added []Project, removed []string) error {
 	err := verifyEdit(before, after, added, removed)
 	if err == nil {
 		return nil
@@ -399,7 +474,12 @@ func verifyProjectEdit(before, after []byte, added, removed []string) error {
 	return err
 }
 
-func verifyEdit(before, after []byte, added, removed []string) error {
+func verifyEdit(before, after []byte, addedProjects []Project, removed []string) error {
+	added := make([]string, len(addedProjects))
+	for i, p := range addedProjects {
+		added[i] = p.Name
+	}
+
 	old, err := decodeConfig(before)
 	if err != nil {
 		// mani loads a config with a key that is defined twice outside of
@@ -466,13 +546,47 @@ func verifyEdit(before, after []byte, added, removed []string) error {
 			return changed("project `" + name + "`")
 		}
 	}
-	for _, name := range added {
-		if _, ok := editedProjects[name]; !ok {
-			return changed("project `" + name + "`, which should have been added")
+	for _, p := range addedProjects {
+		written, ok := editedProjects[p.Name]
+		if !ok {
+			return changed("project `" + p.Name + "`, which should have been added")
+		}
+		if !reflect.DeepEqual(written, writtenFields(p)) {
+			return fmt.Errorf("can't add project `%s` as it is: it would be read back with other fields. The config has not been modified", p.Name)
 		}
 	}
 
 	return nil
+}
+
+// writtenFields returns the value of an added project as yaml.v3 reads it, with
+// the fields that renderProjectLines writes: the path only when it is not the
+// name. A project without any is null (`name:`).
+func writtenFields(p Project) any {
+	fields := map[string]any{}
+	if p.Path != "" && p.Path != p.Name {
+		fields["path"] = p.Path
+	}
+	if p.URL != "" {
+		fields["url"] = p.URL
+	}
+	if p.Desc != "" {
+		fields["desc"] = p.Desc
+	}
+	if p.Clone != "" {
+		fields["clone"] = p.Clone
+	}
+	if len(p.Tags) > 0 {
+		tags := make([]any, len(p.Tags))
+		for i, tag := range p.Tags {
+			tags[i] = tag
+		}
+		fields["tags"] = tags
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	return fields
 }
 
 // decodeConfig decodes a config for comparison. Mappings with a key that isn't

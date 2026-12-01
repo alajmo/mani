@@ -1,0 +1,22 @@
+Index: 18
+Name: A repository that is cloned in another directory is reported when its own directory holds something else
+WantErr: false
+Cmd:
+mkdir -p other/beta && git -C other/beta init -q && git -C other/beta remote add origin git@github.com:acme/beta.git;
+echo notes > beta;
+mani init --source github-org/acme --auto-discovery --sync-gitignore=false --color=false;
+rm -rf other
+
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-18
+- Created mani.yaml
+
+Not added (1) — the name or the directory can't be used:
+  ! beta  git@github.com:acme/beta.git  (github-org/acme)
+      it is cloned in other/beta, and the directory beta holds something that is not a git repository
+
+To add one in the directory that it is cloned in:
+  mani project add git@github.com:acme/beta.git --name beta --path other/beta
+To leave one out, list its name under `exclude: repos:` of its source.

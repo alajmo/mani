@@ -83,16 +83,17 @@ var discoverLocal = FindVCSystems
 // confirmPrune is asked before projects are pruned, with the projects that are
 // gone upstream. It is asked once, and before anything is written. When it
 // returns false nothing is pruned, and the refresh goes on as it does without
-// prune: the projects are reported as stale. When nil, prune removes without
-// asking. A dry run writes nothing, and never asks.
+// prune: the projects are reported as stale. When it returns an error (there is
+// no one to ask), the refresh stops with it, and nothing is written. When nil,
+// prune removes without asking. A dry run writes nothing, and never asks.
 //
 // If configPath is empty, it's resolved via the standard ACCEPTABLE_FILE_NAMES
 // chain in the current directory.
-func RefreshMani(configPath string, prune, dryRun bool, autoDiscovery *bool, configured []Project, confirmPrune func(gone []Project) bool) (*RefreshResult, error) {
+func RefreshMani(configPath string, prune, dryRun bool, autoDiscovery *bool, configured []Project, confirmPrune func(gone []Project) (bool, error)) (*RefreshResult, error) {
 	return refreshMani(configPath, prune, dryRun, defaultFetch, autoDiscovery, configured, confirmPrune)
 }
 
-func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDiscovery *bool, configured []Project, confirmPrune func(gone []Project) bool) (*RefreshResult, error) {
+func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDiscovery *bool, configured []Project, confirmPrune func(gone []Project) (bool, error)) (*RefreshResult, error) {
 	// The paths of instances are learned from the listings of this refresh
 	resetInstancePaths()
 
@@ -148,6 +149,10 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 
 	var existing []Project
 	if projectsNode := findChild(doc, "projects"); projectsNode != nil {
+		// Before the sources are fetched: the config can't be edited
+		if err := checkProjectKeys(projectsNode); err != nil {
+			return nil, fmt.Errorf("%s: %w", configPath, err)
+		}
 		existing, err = projectsFromNode(projectsNode)
 		if err != nil {
 			return nil, fmt.Errorf("decoding projects: %w", err)
@@ -236,7 +241,10 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// follows (the directory and name a removed project leaves behind, and the
 	// edit itself) depends on the answer.
 	if prune && len(gone) > 0 && !dryRun && confirmPrune != nil {
-		prune = confirmPrune(gone)
+		prune, err = confirmPrune(gone)
+		if err != nil {
+			return nil, err
+		}
 	}
 	removed := map[string]bool{}
 	if prune {
@@ -505,14 +513,11 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// yamledit bug degrades to "refresh refused to write", never "refresh
 	// corrupted my config". A dry run goes through the same checks, so that it
 	// doesn't report changes that the real run would refuse.
-	names := func(projects []Project) []string {
-		out := make([]string, len(projects))
-		for i, p := range projects {
-			out[i] = p.Name
-		}
-		return out
+	removedNames := make([]string, len(result.Removed))
+	for i, p := range result.Removed {
+		removedNames[i] = p.Name
 	}
-	if err := verifyProjectEdit(raw, edited, names(result.Added), names(result.Removed)); err != nil {
+	if err := verifyProjectEdit(raw, edited, result.Added, removedNames); err != nil {
 		return nil, fmt.Errorf("%s: %w", configPath, err)
 	}
 	if dryRun {

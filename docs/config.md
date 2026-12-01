@@ -57,7 +57,8 @@ reload_tui_on_change: false
 # List of Projects
 projects:
   # Project name [required]. 'mani project add', 'mani init' and 'mani refresh'
-  # don't add a project whose name has a quote or a bracket (' " [ ] { })
+  # don't add a project whose name has a quote or a bracket (' " [ ] { }), or
+  # that YAML reads as another value (1.0, True, null, ~)
   pinto:
     # Determines if the project should be synchronized during 'mani sync'
     sync: true
@@ -545,7 +546,8 @@ be cloned. Nor is a new repository that is cloned in another directory than its
 own, as when the source has a `path:` and the clone is not under it: it would be
 cloned a second time. It is listed with the command that adds it in the
 directory that it is cloned in,
-`mani project add <url> --name <name> --path <directory>`.
+`mani project add <url> --name <name> --path <directory>`, also when its own
+directory or its name is in use.
 
 A clone is of a repository when it has its owner and name, on its host. The
 host of an ssh URL is the one that ssh connects to (`ssh -G <host>`), so a clone
@@ -560,6 +562,14 @@ mani can't edit the projects of a config with such a project in it. A clone in
 a directory with one in its name is listed as not added as well, to be added
 under another name, in its directory. `mani project add` doesn't write a tag
 with a `'` either.
+
+Nor can a project name be a name that YAML reads as another value, as a key
+without quotes: `1.0` is the number 1, `0x10` the number 16, `True` the boolean
+true, `null` and `~` are null, and `2024-01-01` is a timestamp. A name that is
+read back as it is written, such as `2048` or `true`, is a project name. A
+repository with such a name is listed as not added as well. mani doesn't edit a
+config that has such a project key without quotes (`1.0:`): quote it
+(`"1.0":`), or rename the project.
 
 A project that a config and a config that it imports both define is combined
 into one. `mani project rm` removes it from the config only, and says when

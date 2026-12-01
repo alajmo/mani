@@ -204,11 +204,13 @@ what is in its way: nothing is renamed to make it fit. That is a repository of
 the source whose directory holds something other than a clone of it (a clone
 of another repository, or a directory of the workspace), or a local repository
 with the name of another project: of two clones of one name, the first one
-found keeps it. A project name can't have a quote or a bracket (' " [ ] { }):
-a repository in a directory with one in its name is listed as well. With
+found keeps it. A project name can't have a quote or a bracket (' " [ ] { }),
+nor be a name that YAML reads as another value (1.0 is the number 1, True the
+boolean true, ~ null): a repository with such a name is listed as well. With
 --auto-discovery, a repository of the source that is cloned in another
 directory than its own (as with --source-path) is listed too, with the command
-that adds it in that directory: added, it would be cloned a second time.
+that adds it in that directory: added, it would be cloned a second time. It is,
+also when its own directory or its name is in use.
 
 Archived repositories are left out unless --exclude-archived=false is given,
 and forks are added unless --exclude-forks is given. --exclude-repos leaves
@@ -290,9 +292,10 @@ any local edits (renames, custom tags, env, etc.) are preserved.
 
 A project whose repository is gone upstream is reported as stale; use --prune
 to also remove it. The projects that would be removed are listed first, and you
-are asked to confirm, unless --force is given. Without a terminal to ask on,
-nothing is removed unless --force is given. When the projects are not removed,
-the refresh goes on as it does without --prune.
+are asked to confirm, unless --force is given. Without a terminal to ask on
+(in a script), the refresh stops with an error, and nothing is written: pass
+--force. When the removal is declined, the refresh goes on as it does without
+--prune.
 
 A repository is only known to be gone when its source lists everything there
 is: the repositories of the account that is logged in to the provider's CLI
@@ -323,15 +326,19 @@ sources have a repository of the same name (the first source in the config
 keeps the name), when a project has the name already, or when the directory
 holds something other than a clone of it: a clone of another repository, or
 files that are not a git repository. A project name can't have a quote or a
-bracket (' " [ ] { }), so a clone in a directory with one in its name is not
-added either. Add such a repository by hand under another name with 'mani
-project add', or leave it out with the 'exclude:' block of its source. It is
-listed on every refresh until then.
+bracket (' " [ ] { }), nor be a name that YAML reads as another value (1.0 is
+the number 1, True the boolean true, ~ null), so a repository with such a name
+is not added either. Add such a repository by hand under another name with
+'mani project add', or leave it out with the 'exclude:' block of its source. It
+is listed on every refresh until then. A config with a project key that YAML
+reads as another value (1.0:) is not refreshed: quote the key, or rename the
+project.
 
 A new repository of a source that is cloned in another directory than its own
 (as when the source has a 'path:') is not added either: it would be cloned a
 second time. It is listed with the 'mani project add' command that adds it in
-the directory that it is cloned in.
+the directory that it is cloned in, also when its own directory or its name is
+in use.
 
 A source leaves repositories out with its 'exclude:' block: its archived
 repositories (unless 'archived: false'), its forks ('forks: true'), and
@@ -450,8 +457,9 @@ A repository URL is required — either as the argument or via --url:
     name: write it as git@work:org/repo, or pass it with --url.
   - A plain name needs --url to supply the repository.
 
-A project name can't have a quote or a bracket (' " [ ] { }), and a tag can't
-have a '.
+A project name can't have a quote or a bracket (' " [ ] { }), nor be a name
+that YAML reads as another value (1.0 is the number 1, True the boolean true, ~
+null), and a tag can't have a '.
 
 The project is appended to the 'projects:' mapping and cloned on the next
 'mani sync'. Comments and formatting elsewhere in mani.yaml are preserved.

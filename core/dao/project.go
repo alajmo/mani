@@ -567,7 +567,8 @@ func (c Config) GetProjectsTree(dirs []string, tags []string) ([]TreeNode, error
 	return tree, nil
 }
 
-// IsGitWorktree checks if the given path is a git worktree (not the main repo).
+// IsGitWorktree checks if the given path is a linked git worktree (not the
+// main one).
 //
 // A worktree's .git is a FILE (not directory) containing:
 // "gitdir: /path/to/main-repo/.git/worktrees/worktree-name"
@@ -604,10 +605,10 @@ func IsGitWorktree(path string) (bool, error) {
 
 	// The git dir of a linked worktree is <git dir>/worktrees/<name>, of a repo
 	// (.git) or of a bare repo (repo.git), and has a commondir file that
-	// points to the git dir of that repo
-	if filepath.Base(filepath.Dir(gitDir)) == "worktrees" {
-		return true, nil
-	}
+	// points to the git dir of that repo. The name of the directory doesn't
+	// tell: the git dir of a repo may be anywhere (git init
+	// --separate-git-dir), in a directory named worktrees as well. A
+	// submodule's is <git dir>/modules/<name>, without a commondir.
 	if _, err := os.Stat(filepath.Join(gitDir, "commondir")); err == nil {
 		return true, nil
 	}

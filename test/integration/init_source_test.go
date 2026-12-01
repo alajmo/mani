@@ -178,6 +178,20 @@ func TestInitSource(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			// beta is cloned in other/beta, and its own directory holds a
+			// file: it is reported with the directory that it is cloned in
+			TestName:   "A repository that is cloned in another directory is reported when its own directory holds something else",
+			InputFiles: []string{},
+			TestCmd: `
+			mkdir -p other/beta && git -C other/beta init -q && git -C other/beta remote add origin git@github.com:acme/beta.git;
+			echo notes > beta;
+			mani init --source github-org/acme --auto-discovery --sync-gitignore=false --color=false;
+			rm -rf other
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

@@ -840,8 +840,8 @@ func keepValidNames(projects []Project, source string) ([]Project, []Conflict) {
 	var kept []Project
 	var conflicts []Conflict
 	for _, p := range projects {
-		if c, bad := forbiddenNameChar(p.Name); bad {
-			conflicts = append(conflicts, Conflict{Project: p, Source: source, Reason: invalidNameReason(p.Name, c), KeepPath: true})
+		if invalid := checkProjectName(p.Name); invalid != nil {
+			conflicts = append(conflicts, Conflict{Project: p, Source: source, Reason: invalidNameReason(invalid), KeepPath: true})
 			continue
 		}
 		kept = append(kept, p)

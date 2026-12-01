@@ -23,11 +23,6 @@ projects:
   vendored:
     url: git@github.com:other-org/vendored.git
 
-  beta:
-    url: git@github.com:mani-bot/beta.git
-    desc: Beta worker
-    tags: [private]
-
 tasks:
   hello:
     cmd: echo "Hello World"

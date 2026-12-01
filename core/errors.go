@@ -115,9 +115,16 @@ func (c *TagInvalid) Error() string {
 type ProjectNameInvalid struct {
 	Name string
 	Char rune // the character that a project name can't have
+
+	// ReadAs is what YAML reads the name as, when that is another value than
+	// the name: the number 1 for 1.0
+	ReadAs string
 }
 
 func (c *ProjectNameInvalid) Error() string {
+	if c.ReadAs != "" {
+		return fmt.Sprintf("invalid project name `%s`: YAML reads it as %s, and a project name must be read as itself", c.Name, c.ReadAs)
+	}
 	return fmt.Sprintf("invalid project name `%s`: it has a `%c`, and a project name can't have a quote or a bracket (' \" [ ] { })", c.Name, c.Char)
 }
 

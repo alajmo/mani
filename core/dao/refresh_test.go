@@ -2,6 +2,7 @@ package dao
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1184,11 +1185,11 @@ projects:
 
 func TestRefresh_ProjectNamesAndTagsThatNeedQuoting(t *testing.T) {
 	// The name of a project comes from a directory or a repo, and may be
-	// anything but a name with a quote or a bracket. It has to be written so
-	// that it's read back as that name.
+	// anything but a name with a quote or a bracket, or one that YAML reads as
+	// another value. It has to be written so that it's read back as that name.
 	path := writeConfig(t, "projects:\n  a:\n    url: x\n")
 
-	names := []string{"null", "we: ird", "@scope", "#archive", "&archive", "!old", "123", "2fa-tool", "plain"}
+	names := []string{"yes", "we: ird", "@scope", "#archive", "&archive", "!old", "123", "2fa-tool", "plain"}
 	withDiscoverLocal(t, func(string) ([]Project, error) {
 		var found []Project
 		for _, name := range names {
@@ -1529,13 +1530,13 @@ projects:
 	t.Run("confirmed", func(t *testing.T) {
 		path := writeConfig(t, input)
 		var asked [][]Project
-		res, err := refreshMani(path, true, false, fetch, nil, nil, func(gone []Project) bool {
+		res, err := refreshMani(path, true, false, fetch, nil, nil, func(gone []Project) (bool, error) {
 			// Nothing is written before the answer
 			if got := readConfig(t, path); got != input {
 				t.Fatalf("the config was written before the prune was confirmed:\n%s", got)
 			}
 			asked = append(asked, gone)
-			return true
+			return true, nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1558,9 +1559,9 @@ projects:
 	t.Run("declined", func(t *testing.T) {
 		path := writeConfig(t, input)
 		asked := 0
-		res, err := refreshMani(path, true, false, fetch, nil, nil, func([]Project) bool {
+		res, err := refreshMani(path, true, false, fetch, nil, nil, func([]Project) (bool, error) {
 			asked++
-			return false
+			return false, nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1588,9 +1589,9 @@ projects:
 
 	t.Run("dry run never asks", func(t *testing.T) {
 		path := writeConfig(t, input)
-		res, err := refreshMani(path, true, true, fetch, nil, nil, func([]Project) bool {
+		res, err := refreshMani(path, true, true, fetch, nil, nil, func([]Project) (bool, error) {
 			t.Fatal("a dry run must not ask")
-			return false
+			return false, nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1605,9 +1606,9 @@ projects:
 
 	t.Run("without prune never asks", func(t *testing.T) {
 		path := writeConfig(t, input)
-		res, err := refreshMani(path, false, false, fetch, nil, nil, func([]Project) bool {
+		res, err := refreshMani(path, false, false, fetch, nil, nil, func([]Project) (bool, error) {
 			t.Fatal("nothing is pruned, so there is nothing to ask")
-			return true
+			return true, nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1619,7 +1620,7 @@ projects:
 }
 
 func TestRefresh_PruneOnlyAsksAboutWhatIsGone(t *testing.T) {
-	never := func([]Project) bool {
+	never := func([]Project) (bool, error) {
 		panic("asked to confirm a prune that removes nothing")
 	}
 
@@ -1697,9 +1698,9 @@ projects:
 	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
 
 	var asked [][]Project
-	res, err := refreshMani(path, true, false, fetch, nil, nil, func(gone []Project) bool {
+	res, err := refreshMani(path, true, false, fetch, nil, nil, func(gone []Project) (bool, error) {
 		asked = append(asked, gone)
-		return true
+		return true, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1713,6 +1714,41 @@ projects:
 	out := readConfig(t, path)
 	if strings.Contains(out, "old:") || strings.Contains(out, "dropped:") || !strings.Contains(out, "keep:") || !strings.Contains(out, "there:") {
 		t.Fatalf("expected old and dropped to be removed:\n%s", out)
+	}
+}
+
+func TestRefresh_PruneThatCantBeConfirmed(t *testing.T) {
+	// There is no one to ask: the refresh stops, and nothing is written, also
+	// not the projects that are added
+	input := `sources:
+  - source: github/acme
+projects:
+  keep:
+    url: git@github.com:acme/keep.git
+  old:
+    url: git@github.com:acme/old.git
+`
+	path := writeConfig(t, input)
+	fetch := fixedFetch([]Project{
+		{Name: "keep", Path: "keep", URL: "git@github.com:acme/keep.git"},
+		{Name: "new", Path: "new", URL: "git@github.com:acme/new.git"},
+	})
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+
+	noTerminal := errors.New("there is no terminal to confirm on")
+	var asked []string
+	_, err := refreshMani(path, true, false, fetch, nil, nil, func(gone []Project) (bool, error) {
+		asked = names(gone)
+		return false, noTerminal
+	})
+	if !errors.Is(err, noTerminal) {
+		t.Fatalf("err = %v, want %v", err, noTerminal)
+	}
+	if !reflect.DeepEqual(asked, []string{"old"}) {
+		t.Fatalf("asked about %v, want [old]", asked)
+	}
+	if got := readConfig(t, path); got != input {
+		t.Fatalf("the config was modified:\n%s", got)
 	}
 }
 
@@ -1734,11 +1770,11 @@ projects:
 	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
 
 	edited := input + "  mine:\n    url: git@gitlab.com:me/mine.git\n"
-	_, err := refreshMani(path, true, false, fetch, nil, nil, func([]Project) bool {
+	_, err := refreshMani(path, true, false, fetch, nil, nil, func([]Project) (bool, error) {
 		if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		return true
+		return true, nil
 	})
 	if err == nil || !strings.Contains(err.Error(), "was changed while it was being refreshed") {
 		t.Fatalf("err = %v; expected the refresh to refuse to write", err)
@@ -1865,9 +1901,9 @@ func TestRefresh_SourceRepoWhoseDirectoryHoldsAnotherRepo(t *testing.T) {
 	}
 	before := readConfig(t, path)
 	for _, prune := range []bool{false, true} {
-		res, err = refreshMani(path, prune, false, fetch, nil, nil, func([]Project) bool {
+		res, err = refreshMani(path, prune, false, fetch, nil, nil, func([]Project) (bool, error) {
 			t.Fatal("nothing is gone")
-			return false
+			return false, nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -2189,9 +2225,9 @@ projects:
 	}
 
 	var asked []string
-	res, err = refreshMani(path, true, false, fetch, nil, nil, func(gone []Project) bool {
+	res, err = refreshMani(path, true, false, fetch, nil, nil, func(gone []Project) (bool, error) {
 		asked = names(gone)
-		return true
+		return true, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -2218,9 +2254,9 @@ func TestRefresh_CompleteListingThatIsPartial(t *testing.T) {
 	}
 	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
 
-	res, err := refreshMani(path, true, false, fetch, nil, nil, func([]Project) bool {
+	res, err := refreshMani(path, true, false, fetch, nil, nil, func([]Project) (bool, error) {
 		t.Fatal("nothing is known to be gone")
-		return false
+		return false, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -2388,6 +2424,58 @@ func TestRefresh_CloneInADirectoryWithAQuoteOrABracket(t *testing.T) {
 	}
 	if err := RemoveProject(path, "web"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRefresh_RepoWithANameThatYAMLReadsAsAnotherValue(t *testing.T) {
+	// A repo of a source, and a clone: they are reported, not renamed
+	path := writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n")
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{{Name: "True", Path: "True", URL: "git@github.com:joe/true.git"}}, nil
+	})
+	listed := []Project{
+		{Name: "1.0", Path: "1.0", URL: "git@github.com:acme/1.0.git"},
+		{Name: "web", Path: "web", URL: "git@github.com:acme/web.git"},
+	}
+
+	res, err := refreshMani(path, false, false, fixedFetch(listed), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"web"}) {
+		t.Fatalf("added = %v, want [web]", got)
+	}
+	var reasons []string
+	for _, c := range res.NotAdded {
+		if !c.KeepPath {
+			t.Errorf("conflict = %+v, want one that keeps its path", c)
+		}
+		reasons = append(reasons, c.Reason)
+	}
+	want := []string{
+		"the name 1.0 is read by YAML as the number 1, and a project name must be read as itself",
+		"the name True is read by YAML as the boolean true, and a project name must be read as itself",
+	}
+	if !reflect.DeepEqual(reasons, want) {
+		t.Fatalf("reasons = %q, want %q", reasons, want)
+	}
+}
+
+func TestRefresh_ConfigWithAProjectNameThatYAMLReadsAsAnotherValue(t *testing.T) {
+	// The config can't be edited: that is said before the sources are fetched
+	input := "sources:\n  - source: github/acme\nprojects:\n  True:\n    url: git@github.com:acme/true.git\n"
+	path := writeConfig(t, input)
+	fetch := func(context.Context, sources.Source) (sourceRepos, error) {
+		t.Fatal("the source is fetched")
+		return sourceRepos{}, nil
+	}
+
+	_, err := refreshMani(path, true, false, fetch, nil, nil, nil)
+	if want := "YAML reads the name of the project `True` as the boolean true"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want one containing %q", err, want)
+	}
+	if got := readConfig(t, path); got != input {
+		t.Fatalf("the config was modified: %q", got)
 	}
 }
 
@@ -2752,6 +2840,76 @@ func TestRefresh_RepoThatIsClonedInAnotherDirectory(t *testing.T) {
 	// Added where they are cloned, with the command that is printed
 	for _, c := range res.NotAdded {
 		if err := AddProject(path, Project{Name: c.Project.Name, Path: c.ClonedIn, URL: c.Project.URL}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err = refreshMani(path, false, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Added) != 0 || len(res.NotAdded) != 0 {
+		t.Fatalf("second run: added = %v, not added = %+v; want none", res.Added, res.NotAdded)
+	}
+}
+
+func TestRefresh_RepoThatIsClonedInAnotherDirectoryAndCantBeAddedInItsOwn(t *testing.T) {
+	// A new repo of a source is cloned in another directory, and its own
+	// directory or its name is in use as well. It is reported with the
+	// directory that it is cloned in, and what else is in its way: it is
+	// added where it is cloned, under another name if its own is not free.
+	path := writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  gamma:\n    path: joe-gamma\n    url: git@github.com:joe/gamma.git\n  d:\n    path: delta\n    url: git@github.com:joe/d.git\n")
+	ws := filepath.Dir(path)
+	if err := os.WriteFile(filepath.Join(ws, "beta"), []byte("notes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fetch := fixedFetch([]Project{
+		{Name: "beta", Path: "beta", URL: "git@github.com:acme/beta.git"},
+		{Name: "gamma", Path: "gamma", URL: "git@github.com:acme/gamma.git"},
+		{Name: "delta", Path: "delta", URL: "git@github.com:acme/delta.git"},
+		{Name: "1.0", Path: "1.0", URL: "git@github.com:acme/1.0.git"},
+	})
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "beta-clone", Path: "misc/beta-clone", URL: "git@github.com:acme/beta.git"},
+			{Name: "gamma", Path: "misc/gamma", URL: "git@github.com:acme/gamma.git"},
+			{Name: "delta", Path: "misc/delta", URL: "git@github.com:acme/delta.git"},
+			{Name: "one", Path: "misc/one", URL: "git@github.com:acme/1.0.git"},
+		}, nil
+	})
+
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Added) != 0 {
+		t.Fatalf("added = %v, want none", names(res.Added))
+	}
+	if want := map[string]string{
+		"git@github.com:acme/beta.git":  "it is cloned in misc/beta-clone, and the directory beta holds something that is not a git repository",
+		"git@github.com:acme/gamma.git": "it is cloned in misc/gamma, and the name gamma is taken by git@github.com:joe/gamma.git",
+		"git@github.com:acme/delta.git": "it is cloned in misc/delta, and the directory delta is the directory of the project d",
+		"git@github.com:acme/1.0.git":   "it is cloned in misc/one, and the name 1.0 is read by YAML as the number 1, and a project name must be read as itself",
+	}; !reflect.DeepEqual(notAdded(res), want) {
+		t.Fatalf("not added = %v\nwant %v", notAdded(res), want)
+	}
+	nameFree := map[string]bool{}
+	for _, c := range res.NotAdded {
+		if c.KeepPath {
+			t.Errorf("not added = %+v, want one that is added where it is cloned", c)
+		}
+		nameFree[c.Project.Name] = c.NameFree
+	}
+	if want := map[string]bool{"beta": true, "gamma": false, "delta": true, "1.0": false}; !reflect.DeepEqual(nameFree, want) {
+		t.Fatalf("name free = %v, want %v", nameFree, want)
+	}
+
+	// Added where they are cloned, the config is up to date
+	for _, c := range res.NotAdded {
+		name := c.Project.Name
+		if !c.NameFree {
+			name = "acme-" + filepath.Base(c.ClonedIn)
+		}
+		if err := AddProject(path, Project{Name: name, Path: c.ClonedIn, URL: c.Project.URL}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

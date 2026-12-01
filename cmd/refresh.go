@@ -39,9 +39,10 @@ any local edits (renames, custom tags, env, etc.) are preserved.
 
 A project whose repository is gone upstream is reported as stale; use --prune
 to also remove it. The projects that would be removed are listed first, and you
-are asked to confirm, unless --force is given. Without a terminal to ask on,
-nothing is removed unless --force is given. When the projects are not removed,
-the refresh goes on as it does without --prune.
+are asked to confirm, unless --force is given. Without a terminal to ask on
+(in a script), the refresh stops with an error, and nothing is written: pass
+--force. When the removal is declined, the refresh goes on as it does without
+--prune.
 
 A repository is only known to be gone when its source lists everything there
 is: the repositories of the account that is logged in to the provider's CLI
@@ -72,15 +73,19 @@ sources have a repository of the same name (the first source in the config
 keeps the name), when a project has the name already, or when the directory
 holds something other than a clone of it: a clone of another repository, or
 files that are not a git repository. A project name can't have a quote or a
-bracket (' " [ ] { }), so a clone in a directory with one in its name is not
-added either. Add such a repository by hand under another name with 'mani
-project add', or leave it out with the 'exclude:' block of its source. It is
-listed on every refresh until then.
+bracket (' " [ ] { }), nor be a name that YAML reads as another value (1.0 is
+the number 1, True the boolean true, ~ null), so a repository with such a name
+is not added either. Add such a repository by hand under another name with
+'mani project add', or leave it out with the 'exclude:' block of its source. It
+is listed on every refresh until then. A config with a project key that YAML
+reads as another value (1.0:) is not refreshed: quote the key, or rename the
+project.
 
 A new repository of a source that is cloned in another directory than its own
 (as when the source has a 'path:') is not added either: it would be cloned a
 second time. It is listed with the 'mani project add' command that adds it in
-the directory that it is cloned in.
+the directory that it is cloned in, also when its own directory or its name is
+in use.
 
 A source leaves repositories out with its 'exclude:' block: its archived
 repositories (unless 'archived: false'), its forks ('forks: true'), and
@@ -141,13 +146,18 @@ to be installed and authenticated:
 
 			// Asked with the projects that are gone upstream, before anything
 			// is removed
-			var confirmPrune func(gone []dao.Project) bool
+			var confirmPrune func(gone []dao.Project) (bool, error)
 			if prune && !force {
-				confirmPrune = func(gone []dao.Project) bool {
-					// The prompt is written to stdout, and answered on stdin
+				confirmPrune = func(gone []dao.Project) (bool, error) {
+					// The prompt is written to stdout, and answered on stdin.
+					// Without a terminal there is no one to answer it: a
+					// script passes --force
 					if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-						pruned = pruneNoTerminal
-						return false
+						names := make([]string, len(gone))
+						for i, p := range gone {
+							names[i] = "`" + p.Name + "`"
+						}
+						return false, fmt.Errorf("there is no terminal to confirm on: pass --force to remove the projects that are gone upstream (%s) without confirmation, or run without --prune. Nothing is written", strings.Join(names, ", "))
 					}
 
 					fmt.Printf("Gone upstream (%d):\n", len(gone))
@@ -164,7 +174,7 @@ to be installed and authenticated:
 					if !ok {
 						pruned = pruneDeclined
 					}
-					return ok
+					return ok, nil
 				}
 			}
 
@@ -193,7 +203,6 @@ const (
 	pruneNotRequested pruneOutcome = iota // no --prune: they are reported as stale
 	pruneConfirmed                        // removed (confirmed, --force, or reported by a dry run)
 	pruneDeclined                         // listed, and the answer to the prompt was no
-	pruneNoTerminal                       // there is no terminal to ask on
 )
 
 func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
@@ -232,11 +241,7 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 	}
 	// After a prompt that was declined they are listed already, above it
 	if len(res.Stale) > 0 && pruned != pruneDeclined {
-		if pruned == pruneNoTerminal {
-			fmt.Printf("\nGone upstream (%d) — not removed, there is no terminal to confirm on (pass --force to remove without confirmation):\n", len(res.Stale))
-		} else {
-			fmt.Printf("\nStale (%d) — upstream gone but not pruned (pass --prune to remove):\n", len(res.Stale))
-		}
+		fmt.Printf("\nStale (%d) — upstream gone but not pruned (pass --prune to remove):\n", len(res.Stale))
 		for _, p := range res.Stale {
 			fmt.Printf("  ? %s\n", p.Name)
 		}
