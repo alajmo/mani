@@ -64,9 +64,10 @@ host of the alias. A repository of a source that belongs in the directory of a
 project is that project, also when the URLs differ. A repository on disk is a
 project by its directory: a second clone of a remote, in another directory, is
 added as a project of its own. The clone of a repository that is gone upstream
-is not added again: it is listed, with the command that adds it. A repository
-that the token of the provider's CLI can't see (a fine-grained token, or
-GH_TOKEN in CI) is missing from the listing, and is taken for gone as well.
+is not added again: it is listed, with the command that adds it, until the
+clone is deleted or its name is excluded. A repository that the token of the
+provider's CLI can't see (a fine-grained token, or GH_TOKEN in CI) is missing
+from the listing, and is taken for gone as well.
 
 A project has a name and a directory of its own. A new repository whose name
 or directory is in use is not added, and nothing is renamed to make it fit: it
@@ -261,6 +262,7 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 			fmt.Printf("      %s\n", c.Reason)
 		}
 		fmt.Printf("\nA repository that the token of the provider's CLI can't see is missing from the listing as well. To add one that exists:\n  %s\n", addCommand(res.GoneClones[0]))
+		fmt.Println("To leave one out, delete the clone, or list its name under `exclude: repos:` of its source.")
 	}
 	printNotAdded(res.NotAdded, prefix)
 }

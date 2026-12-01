@@ -1308,9 +1308,17 @@ func atomicWrite(path string, data []byte) error {
 		return err
 	}
 	if owned {
-		if err := os.Chown(tmp.Name(), uid, gid); err != nil {
-			cleanup()
-			return fmt.Errorf("an edit replaces %s, and the new file can't have its owner and group (%s): nothing is written. Run mani as the owner of the file, or edit it by hand", path, describeOwner(uid, gid))
+		// Only when they differ: where ownership can't be set, as on some
+		// mounts, a change that changes nothing may fail as well
+		newUID, newGID := -1, -1
+		if fi, err := os.Stat(tmp.Name()); err == nil {
+			newUID, newGID, _, _ = fileOwner(fi)
+		}
+		if newUID != uid || newGID != gid {
+			if err := os.Chown(tmp.Name(), uid, gid); err != nil {
+				cleanup()
+				return fmt.Errorf("an edit replaces %s, and the new file can't have its owner and group (%s): nothing is written. Run mani as the owner of the file, or edit it by hand", path, describeOwner(uid, gid))
+			}
 		}
 	}
 	if err := os.Chmod(tmp.Name(), mode); err != nil {

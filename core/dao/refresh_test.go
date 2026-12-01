@@ -2986,4 +2986,19 @@ func TestRefresh_ProjectThroughAnSSHHostAliasInAnotherDirectory(t *testing.T) {
 	if len(res.Added) != 0 || len(res.NotAdded) != 0 {
 		t.Fatalf("clones: added = %v, not added = %+v; want none", names(res.Added), res.NotAdded)
 	}
+
+	// When ssh can't tell what a host is, any host of an ssh URL that the
+	// sources don't list from may be an alias: a project on it of the owner
+	// and name of a repo of a source is taken for that repo
+	fakeSSHConfig(t, nil, false)
+	path = writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  my-api:\n    path: services/api\n    url: git@git.example.com:acme/api.git\n  mirror:\n    url: https://git.example.com/acme/web\n")
+	withDiscoverLocal(t, noClones)
+	res, err = refreshMani(path, false, false, listed, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The host of an https URL is no alias
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"web"}) || len(res.NotAdded) != 0 {
+		t.Fatalf("without ssh: added = %v, not added = %+v; want [web]", got, res.NotAdded)
+	}
 }
