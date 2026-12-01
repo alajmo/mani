@@ -15,6 +15,7 @@
 
 - A config with a YAML document marker (`---` or `...`) is an error: a mani config is one YAML document. Remove the marker line.
 - `mani init` no longer renames repositories that have the same name to their path: the first one that is found keeps the name, and the others are listed as not added, with the command that adds them under another name.
+- A project name can't be a name that YAML reads as another value as a key without quotes (`1.0` is the number 1, `True` the boolean true, `null` and `~` are null, `2024-01-01` is a timestamp). `mani init` lists a repository with such a name as not added, where it wrote the key without quotes before. `mani project add`, `mani project rm` and `mani refresh` don't edit a config with such a key without quotes: quote the key (`"1.0":`) or rename the project.
 
 ### Fixes
 

@@ -173,9 +173,9 @@ found keeps it. A project name can't have a quote or a bracket (' " [ ] &#123; &
 nor be a name that YAML reads as another value (1.0 is the number 1, True the
 boolean true, ~ null): a repository with such a name is listed as well. With
 --auto-discovery, a repository of the source that is cloned in another
-directory than its own (as with --source-path) is listed too, with the command
-that adds it in that directory: added, it would be cloned a second time. It is,
-also when its own directory or its name is in use.
+directory than its own (as with --source-path) is listed too, also when its own
+directory or its name is in use, with the command that adds it in that
+directory: added, it would be cloned a second time.
 
 Archived repositories are left out unless --exclude-archived=false is given,
 and forks are added unless --exclude-forks is given. --exclude-repos leaves
