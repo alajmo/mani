@@ -1,0 +1,10 @@
+Index: 24
+Name: Add a project to a config of only comments
+WantErr: false
+Cmd:
+printf '# my workspace\n\n# more to come' > mani.yaml;
+mani project add git@github.com:org/new-repo.git --color=false
+
+
+---
+Added project `new-repo` to /home/test/test/tmp/golden/project/golden-24/mani.yaml

@@ -190,6 +190,53 @@ second line" --color=false
 			`,
 			WantErr: false,
 		},
+
+		{
+			// The byte order mark that some editors write is kept
+			TestName:   "Add a project to a config that starts with a byte order mark",
+			InputFiles: []string{},
+			TestCmd: `
+			printf '\357\273\277projects:\n  web:\n    url: git@github.com:org/web.git\n' > mani.yaml;
+			mani project add git@github.com:org/new-repo.git --color=false;
+			head -c 3 mani.yaml | od -An -c
+			`,
+			WantErr: false,
+		},
+
+		{
+			// A quote in a plain key is a character of it
+			TestName:   "Add and remove projects of a config with an apostrophe in a project name",
+			InputFiles: []string{},
+			TestCmd: `
+			printf "projects:\n  it's:\n    url: git@github.com:org/web.git\n  api:\n    url: git@github.com:org/api.git\n" > mani.yaml;
+			mani project add git@github.com:org/new-repo.git --color=false;
+			mani project rm api --force --color=false;
+			mani project rm "it's" --force --color=false
+			`,
+			WantErr: false,
+		},
+
+		{
+			// The project is indented as the projects in the config are
+			TestName:   "Add a project to a config that is indented by 4 spaces",
+			InputFiles: []string{},
+			TestCmd: `
+			printf 'projects:\n    web:\n        url: git@github.com:org/web.git\n' > mani.yaml;
+			mani project add git@github.com:org/new-repo.git --tags backend --color=false
+			`,
+			WantErr: false,
+		},
+
+		{
+			// The projects are added after the comments
+			TestName:   "Add a project to a config of only comments",
+			InputFiles: []string{},
+			TestCmd: `
+			printf '# my workspace\n\n# more to come' > mani.yaml;
+			mani project add git@github.com:org/new-repo.git --color=false
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

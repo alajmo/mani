@@ -1,0 +1,12 @@
+Index: 21
+Name: Add a project to a config that starts with a byte order mark
+WantErr: false
+Cmd:
+printf '\357\273\277projects:\n  web:\n    url: git@github.com:org/web.git\n' > mani.yaml;
+mani project add git@github.com:org/new-repo.git --color=false;
+head -c 3 mani.yaml | od -An -c
+
+
+---
+Added project `new-repo` to /home/test/test/tmp/golden/project/golden-21/mani.yaml
+ 357 273 277

@@ -2,8 +2,10 @@ package dao
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/alajmo/mani/core"
 )
@@ -20,6 +22,16 @@ type Conflict struct {
 	// KeepPath is set when the directory of the repository is free: only its
 	// name is in use, and it can be added under another name with its path.
 	KeepPath bool
+
+	// ClonedIn is the directory that a repository of a source is cloned in
+	// already, when that isn't its own directory: added, it would be cloned a
+	// second time. It is added where it is cloned by setting its path. The
+	// directory is relative to project_dir, as a path in a config is.
+	ClonedIn string
+
+	// NameFree is set when the name of a repository that is cloned in another
+	// directory is free: it can be added under its own name.
+	NameFree bool
 }
 
 // placer gives the repositories that are to be added to a config their place in
@@ -40,8 +52,14 @@ type placer struct {
 	names map[string]Project // what has a name
 	dirs  map[string]Project // what has a directory
 
-	// disk holds what is cloned in the directories that are not of a project
+	// disk holds what is cloned in the directories that are not of a project.
+	// The path of a clone is the one that it would be written with.
 	disk map[string]Project
+
+	// claimed holds the directories of disk with a clone of a repository of a
+	// source that is not added, because it is cloned there: the clone is that
+	// repository, and no project of its own
+	claimed map[string]bool
 
 	conflicts []Conflict
 }
@@ -54,6 +72,7 @@ func newPlacer(dirOf func(p Project) string, root string, knownHost func(host st
 		names:     map[string]Project{},
 		dirs:      map[string]Project{},
 		disk:      map[string]Project{},
+		claimed:   map[string]bool{},
 	}
 }
 
@@ -74,7 +93,8 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 	// is there would be taken for it. A clone of the repository itself is
 	// the repository, cloned already.
 	if !dirTaken {
-		if what, ok := pl.onDisk(dir); ok && (!what.repo || !sameRepository(what.url, p.URL, pl.knownHost)) {
+		what, held := pl.onDisk(dir)
+		if held && (!what.repo || !sameRepository(what.url, p.URL, pl.knownHost)) {
 			held := "something that is not a git repository"
 			switch {
 			case what.repo && what.url != "":
@@ -84,6 +104,21 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 			}
 			pl.conflict(p, source, fmt.Sprintf("the directory %s holds %s", displayPath(p), held), false)
 			return false
+		}
+
+		// It is cloned, in another directory: added, it would be cloned a
+		// second time, into its own
+		if !held {
+			if diskDir, clone, ok := pl.cloneElsewhere(p); ok {
+				pl.claimed[diskDir] = true
+				pl.conflicts = append(pl.conflicts, Conflict{
+					Project:  p,
+					Source:   source,
+					Reason:   fmt.Sprintf("it is cloned in %s, and would be cloned again into %s", displayPath(clone), displayPath(p)),
+					ClonedIn: displayPath(clone),
+				})
+				return false
+			}
 		}
 	}
 
@@ -116,6 +151,40 @@ func (pl *placer) placeClone(p Project) bool {
 
 	pl.take(p)
 	return true
+}
+
+// cloneElsewhere returns a clone of a repository that is found on disk, in a
+// directory that isn't its own, with the directory as a key of disk. Of two,
+// it is the one in the directory that sorts first.
+func (pl *placer) cloneElsewhere(p Project) (string, Project, bool) {
+	for _, dir := range slices.Sorted(maps.Keys(pl.disk)) {
+		if clone := pl.disk[dir]; !pl.claimed[dir] && sameRepository(clone.URL, p.URL, pl.knownHost) {
+			return dir, clone, true
+		}
+	}
+	return "", Project{}, false
+}
+
+// isClaimed reports whether the clone in a directory of disk is that of a
+// repository of a source that is reported as cloned there.
+func (pl *placer) isClaimed(diskDir string) bool {
+	return pl.claimed[diskDir]
+}
+
+// finish returns the conflicts, once every repository has its place: a
+// repository that is cloned in another directory can be added under its name
+// if nothing has it.
+func (pl *placer) finish() []Conflict {
+	for i := range pl.conflicts {
+		c := &pl.conflicts[i]
+		if c.ClonedIn == "" {
+			continue
+		}
+		_, taken := pl.names[c.Project.Name]
+		_, invalid := forbiddenNameChar(c.Project.Name)
+		c.NameFree = !taken && !invalid
+	}
+	return pl.conflicts
 }
 
 // nameInvalid records a repository whose name is not a valid project name, and

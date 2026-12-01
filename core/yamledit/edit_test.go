@@ -415,3 +415,84 @@ func TestRemoveEntry_RemovesSpacingOnly(t *testing.T) {
 		t.Fatalf("got %q; want %q", got, want)
 	}
 }
+
+func TestParse_ByteOrderMark(t *testing.T) {
+	// The byte order mark is no part of the first key, and is written in
+	// front of the document
+	src := "\ufeffprojects:\r\n  a:\r\n    url: x\r\n"
+	doc := mustParse(t, src)
+	if string(doc.Bytes()) != src {
+		t.Fatalf("round trip: %q", doc.Bytes())
+	}
+	projectsOf(t, doc).InsertEntry("b", []string{"  url: y"})
+	if got, want := string(doc.Bytes()), src+"  b:\r\n    url: y\r\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+
+	doc = mustParse(t, "\ufeff")
+	doc.Root().InsertEntry("projects", nil)
+	if got, want := string(doc.Bytes()), "\ufeffprojects:\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestParseKey_QuoteInAPlainKey(t *testing.T) {
+	for text, want := range map[string]string{
+		"  it's: x":            "it's",
+		"  it's:":              "it's",
+		`  say "hi": 'x'`:      `say "hi"`,
+		"  'quoted': x":        "quoted",
+		`  "a: b": x`:          "a: b",
+		"  a'b'c: 'd: e'":      "a'b'c",
+		"  [a, 'b: c']: x":     "[a, 'b: c']",
+		"  plain":              "plain",
+		"  url: git@h:o/r.git": "url",
+	} {
+		if got := parseKey(text); got != want {
+			t.Errorf("parseKey(%q) = %q, want %q", text, got, want)
+		}
+	}
+	for text, want := range map[string]string{
+		"  it's: 'x":      "'x",
+		"  it's: |":       "|",
+		`  say "hi": [a,`: "[a,",
+	} {
+		if got := valueOf(text); got != want {
+			t.Errorf("valueOf(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestMapping_NestedIndent(t *testing.T) {
+	doc := mustParse(t, "tasks:\n    hi:\n      cmd: x\nprojects:\n  a: {url: x}\n  b:\n        url: y\n")
+	if n, ok := doc.Root().NestedIndent(); n != 4 || !ok {
+		t.Errorf("root: %d, %v; want 4", n, ok)
+	}
+	if n, ok := doc.Root().Entry("projects").EnsureMapping(2).NestedIndent(); n != 6 || !ok {
+		t.Errorf("projects: %d, %v; want 6", n, ok)
+	}
+	if _, ok := mustParse(t, "a: 1\nb: [x]\n").Root().NestedIndent(); ok {
+		t.Error("a document without nested mappings has a nested indent")
+	}
+}
+
+func TestBytes_DocumentOfOnlyComments(t *testing.T) {
+	// What is added to it is added after the comments
+	for src, want := range map[string]string{
+		"# a\n":       "# a\nk:\n  v: 1\n",
+		"# a":         "# a\nk:\n  v: 1\n",
+		"# a\r\n\r\n": "# a\r\n\r\nk:\r\n  v: 1\r\n",
+		"":            "k:\n  v: 1\n",
+		"\n# a\n\n\n": "\n# a\n\n\nk:\n  v: 1\n",
+	} {
+		doc := mustParse(t, src)
+		if string(doc.Bytes()) != src {
+			t.Errorf("%q: round trip: %q", src, doc.Bytes())
+			continue
+		}
+		doc.Root().InsertEntry("k", []string{"  v: 1"})
+		if got := string(doc.Bytes()); got != want {
+			t.Errorf("%q:\n got %q\nwant %q", src, got, want)
+		}
+	}
+}

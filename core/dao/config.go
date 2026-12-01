@@ -631,7 +631,7 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		if err != nil {
 			return []Project{}, nil, fmt.Errorf("fetching repos for %s: %w", src.Label(), err)
 		}
-		addInstancePaths(listed.Paths)
+		learnInstances(listed)
 		// The protocol that the projects got is written to the source, so
 		// that a refresh gives new projects the same URLs on every machine
 		if src.Protocol == "" {
@@ -900,6 +900,11 @@ func reconcileDiscovered(collected, discovered []Project, fromSource bool, sourc
 		if _, ok := pl.dirs[pl.dirOf(p)]; ok {
 			continue
 		}
+		// The clone of a repo of the source that is reported, as it is cloned
+		// in another directory than its own
+		if pl.isClaimed(pl.dirOf(p)) {
+			continue
+		}
 		if p.URL != "" && urls[urlKey(p.URL)] {
 			continue
 		}
@@ -908,7 +913,7 @@ func reconcileDiscovered(collected, discovered []Project, fromSource bool, sourc
 		}
 	}
 
-	return projects, pl.conflicts
+	return projects, pl.finish()
 }
 
 func CheckUserColor(colorFlag bool) bool {

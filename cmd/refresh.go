@@ -56,11 +56,14 @@ that the source leaves out (archived, a fork, or beyond its limit) still exists
 and is not stale, and nothing is stale when a source returns no repositories.
 
 Projects are matched on their repository, whichever form the URL has: a project
-with an https URL is the same as the ssh URL that a source reports. A repository
-of a source that belongs in the directory of a project is that project, also
-when the URLs differ. A repository on disk is a project by its directory: a
-second clone of a remote, in another directory, is added as a project of its
-own. The clone of a repository that is gone upstream is not added again.
+with an https URL is the same as the ssh URL that a source reports. The host of
+an ssh URL is the one that ssh connects to ('ssh -G'): a clone through a host
+alias of the ssh config (git@work:acme/api.git) is of the repository on the
+host of the alias. A repository of a source that belongs in the directory of a
+project is that project, also when the URLs differ. A repository on disk is a
+project by its directory: a second clone of a remote, in another directory, is
+added as a project of its own. The clone of a repository that is gone upstream
+is not added again.
 
 A project has a name and a directory of its own. A new repository whose name
 or directory is in use is not added, and nothing is renamed to make it fit: it
@@ -73,6 +76,11 @@ bracket (' " [ ] { }), so a clone in a directory with one in its name is not
 added either. Add such a repository by hand under another name with 'mani
 project add', or leave it out with the 'exclude:' block of its source. It is
 listed on every refresh until then.
+
+A new repository of a source that is cloned in another directory than its own
+(as when the source has a 'path:') is not added either: it would be cloned a
+second time. It is listed with the 'mani project add' command that adds it in
+the directory that it is cloned in.
 
 A source leaves repositories out with its 'exclude:' block: its archived
 repositories (unless 'archived: false'), its forks ('forks: true'), and
@@ -243,8 +251,9 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 }
 
 // printNotAdded lists the repositories that are left out of a config because
-// their name or directory is in use, or their name can't be a project name, and
-// says what to do about them.
+// their name or directory is in use, their name can't be a project name, or
+// they are cloned in another directory than their own, and says what to do
+// about them.
 func printNotAdded(conflicts []dao.Conflict, prefix string) {
 	if len(conflicts) == 0 {
 		return
@@ -267,18 +276,29 @@ func printNotAdded(conflicts []dao.Conflict, prefix string) {
 		fmt.Printf("      %s\n", c.Reason)
 	}
 
-	// A repository without a remote can't be added with `mani project add`
-	example := -1
+	// A repository without a remote can't be added with `mani project add`.
+	// One that is cloned in another directory is added in that directory.
+	example, cloned, others := -1, -1, 0
 	for i, c := range conflicts {
-		if c.Project.URL != "" {
+		if c.ClonedIn != "" {
+			if cloned < 0 {
+				cloned = i
+			}
+			continue
+		}
+		others++
+		if example < 0 && c.Project.URL != "" {
 			example = i
-			break
 		}
 	}
+	fmt.Println()
 	if example >= 0 {
-		fmt.Printf("\nTo add one, give it a name that is free:\n  %s\n", addCommand(conflicts[example]))
-	} else {
-		fmt.Println("\nTo add one, add it to the config by hand, under a name that is free.")
+		fmt.Printf("To add one, give it a name that is free:\n  %s\n", addCommand(conflicts[example]))
+	} else if others > 0 {
+		fmt.Println("To add one, add it to the config by hand, under a name that is free.")
+	}
+	if cloned >= 0 {
+		fmt.Printf("To add one in the directory that it is cloned in:\n  %s\n", addCommand(conflicts[cloned]))
 	}
 	if fromSource {
 		fmt.Println("To leave one out, list its name under `exclude: repos:` of its source.")
@@ -289,6 +309,16 @@ func printNotAdded(conflicts []dao.Conflict, prefix string) {
 // in conflict under another name.
 func addCommand(c dao.Conflict) string {
 	p := c.Project
+
+	// A repository that is cloned in another directory is added there, under
+	// its own name if that is free
+	if c.ClonedIn != "" {
+		name := "<name>"
+		if c.NameFree {
+			name = shellQuote(p.Name)
+		}
+		return "mani project add " + shellQuote(p.URL) + " --name " + name + " --path " + shellQuote(c.ClonedIn)
+	}
 
 	// The path defaults to the name. A repository whose directory is free
 	// stays in it, any other goes to a directory of the new name, next to

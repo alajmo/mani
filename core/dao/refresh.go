@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/alajmo/mani/core"
 	"github.com/alajmo/mani/core/sources"
@@ -189,7 +191,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			return nil, fmt.Errorf("refreshing %s: %w", src.Label(), err)
 		}
 		// Before any key is made of a URL of the host of the source
-		addInstancePaths(listed.Paths)
+		learnInstances(listed)
 		listing := newSourceListing(src, listed, fetch)
 		listings = append(listings, listing)
 
@@ -368,6 +370,15 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		return false, nil
 	}
 
+	// The path of a directory as it is written to the config: relative to
+	// project_dir
+	writtenPath := func(dir string) string {
+		if relPath, err := filepath.Rel(projectDir, dir); err == nil {
+			return filepath.ToSlash(relPath)
+		}
+		return filepath.ToSlash(dir)
+	}
+
 	// Local discovery: the git repos on disk, under the directory of the
 	// config. The directory that a repo of a source is to be cloned into may
 	// hold a clone of another repo, which is known before the repos of the
@@ -383,7 +394,9 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		for _, p := range found {
 			dir := filepath.Clean(filepath.Join(configDir, p.Path))
 			if _, kept := pl.dirs[dir]; !kept {
-				pl.disk[dir] = p
+				clone := p
+				clone.Path = writtenPath(dir)
+				pl.disk[dir] = clone
 			}
 		}
 	}
@@ -433,6 +446,11 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		if _, ok := pl.dirs[dir]; ok {
 			continue
 		}
+		// The clone of a repo of a source that is reported, as it is cloned in
+		// another directory than its own
+		if pl.isClaimed(dir) {
+			continue
+		}
 		if p.URL != "" {
 			if knownURL[urlKey(p.URL)] {
 				continue
@@ -456,11 +474,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		}
 
 		// The path is relative to project_dir, as it's written to the config
-		if relPath, err := filepath.Rel(projectDir, dir); err == nil {
-			p.Path = filepath.ToSlash(relPath)
-		} else {
-			p.Path = filepath.ToSlash(dir)
-		}
+		p.Path = writtenPath(dir)
 		// Worktrees discovered on disk aren't emitted by renderProjectLines,
 		// so drop them to keep the returned project in step with what's
 		// actually written to mani.yaml.
@@ -470,7 +484,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			result.Added = append(result.Added, p)
 		}
 	}
-	result.NotAdded = pl.conflicts
+	result.NotAdded = pl.finish()
 
 	result.Kept = keptProjects(existing, result.Added, result.Removed, result.Stale, result.Unconfirmed)
 
@@ -537,6 +551,7 @@ func applyProjectEdits(raw []byte, added, removed []Project, prune bool) ([]byte
 
 	// No `projects:` block at all — create one at the root, as `mani project
 	// add` does. There is nothing to remove in that case.
+	block, fields := indentSteps(ydoc, projects)
 	if projects == nil {
 		if len(added) == 0 {
 			return raw, nil
@@ -546,7 +561,7 @@ func applyProjectEdits(raw []byte, added, removed []Project, prune bool) ([]byte
 			if i > 0 {
 				lines = append(lines, "")
 			}
-			lines = append(lines, renderProjectBlock(p, ydoc.Root().Indent()+2)...)
+			lines = append(lines, renderProjectBlock(p, block, fields)...)
 		}
 		ydoc.Root().InsertEntry("projects", lines)
 		return ydoc.Bytes(), nil
@@ -558,34 +573,35 @@ func applyProjectEdits(raw []byte, added, removed []Project, prune bool) ([]byte
 		}
 	}
 	for _, p := range added {
-		projects.InsertEntrySpaced(yamlQuote(p.Name), renderProjectLines(p))
+		projects.InsertEntrySpaced(yamlQuote(p.Name), renderProjectLines(p, fields))
 	}
 	return ydoc.Bytes(), nil
 }
 
 // renderProjectLines renders project p's value as YAML lines, each indented
-// two spaces relative to the project key. Mirrors the field set the diff
+// `step` spaces relative to the project key. Mirrors the field set the diff
 // produces: path is emitted only when it differs from the name.
-func renderProjectLines(p Project) []string {
+func renderProjectLines(p Project, step int) []string {
+	pad := strings.Repeat(" ", step)
 	var lines []string
 	if p.Path != "" && p.Path != p.Name {
-		lines = append(lines, "  path: "+yamlQuote(p.Path))
+		lines = append(lines, pad+"path: "+yamlQuote(p.Path))
 	}
 	if p.URL != "" {
-		lines = append(lines, "  url: "+yamlQuote(p.URL))
+		lines = append(lines, pad+"url: "+yamlQuote(p.URL))
 	}
 	if p.Desc != "" {
-		lines = append(lines, "  desc: "+yamlQuote(p.Desc))
+		lines = append(lines, pad+"desc: "+yamlQuote(p.Desc))
 	}
 	if p.Clone != "" {
-		lines = append(lines, "  clone: "+yamlQuote(p.Clone))
+		lines = append(lines, pad+"clone: "+yamlQuote(p.Clone))
 	}
 	if len(p.Tags) > 0 {
 		quoted := make([]string, len(p.Tags))
 		for i, t := range p.Tags {
 			quoted[i] = yamlQuoteFlow(t)
 		}
-		lines = append(lines, "  tags: ["+strings.Join(quoted, ", ")+"]")
+		lines = append(lines, pad+"tags: ["+strings.Join(quoted, ", ")+"]")
 	}
 	return lines
 }
@@ -672,7 +688,7 @@ func (l *sourceListing) fetchComplete() error {
 	// The complete listing may itself be one that can't show every repo, when
 	// the first one could: what is missing from it is then not known to be gone
 	l.partial = l.partial || listed.Partial
-	addInstancePaths(listed.Paths)
+	learnInstances(listed)
 	l.complete = make(map[string]bool, len(listed.Projects))
 	for key := range listed.leftOut(l.src) {
 		l.leftOut[key] = true
@@ -853,16 +869,47 @@ func parseGitURL(rawURL string) (host, repo string, ok bool) {
 // https://host/gitea/<owner>/<name>, and at git@host:<owner>/<name> over ssh.
 // It is learned from the listings of the sources, and taken off the http(s)
 // URLs of the host, so that both URLs are of one repository, of its owner.
+//
+// It holds the hosts that instances are reached on over ssh as well, when that
+// is another host than the one of the instance (git@ssh.gitea.example.com):
+// the host of the instance, by its ssh host.
 var instancePaths = struct {
 	sync.Mutex
-	paths map[string]string
-}{paths: map[string]string{}}
+	paths    map[string]string
+	sshHosts map[string]string
+}{paths: map[string]string{}, sshHosts: map[string]string{}}
 
-// resetInstancePaths forgets the paths of instances, of an earlier refresh.
+// resetInstancePaths forgets the paths and ssh hosts of instances, of an
+// earlier refresh.
 func resetInstancePaths() {
 	instancePaths.Lock()
 	defer instancePaths.Unlock()
 	instancePaths.paths = map[string]string{}
+	instancePaths.sshHosts = map[string]string{}
+}
+
+// learnInstances records what a listing tells of the instances of its repos:
+// the paths that they are served under, and the hosts that they are reached on
+// over ssh.
+func learnInstances(listed sourceRepos) {
+	addInstancePaths(listed.Paths)
+
+	instancePaths.Lock()
+	defer instancePaths.Unlock()
+	for sshHost, host := range listed.SSHHosts {
+		instancePaths.sshHosts[sshHost] = host
+	}
+}
+
+// instanceHost returns the host of the instance that is reached on host over
+// ssh: host itself, unless a listing showed that it is the ssh host of another.
+func instanceHost(host string) string {
+	instancePaths.Lock()
+	defer instancePaths.Unlock()
+	if h, ok := instancePaths.sshHosts[host]; ok {
+		return h
+	}
+	return host
 }
 
 // addInstancePaths records the paths of instances, by host.
@@ -907,28 +954,141 @@ var publicHosts = map[string]bool{
 }
 
 // sameRepository reports whether two git URLs are of one repository: the same
-// owner and name, on one host. Two hosts are only taken for two instances when
-// both are known: public hosts, or hosts that sources list from (known). Any
-// other host may be an ssh host alias of the other one. A clone that is made
-// through an alias (git@work:acme/api.git) is a clone of the repository that a
-// source lists as git@github.com:acme/api.git, and acme/api of github.com is
-// not acme/api of codeberg.org, nor of gitlab.com. A repo without a remote is
-// no clone of anything.
+// owner and name, on one host. A repo without a remote is no clone of anything.
+//
+// The host is the one that is connected to. The host of an ssh URL may be a
+// host alias of the ssh config: a clone that is made through one
+// (git@work:acme/api.git) is a clone of the repository that a source lists as
+// git@github.com:acme/api.git when ssh connects to github.com for work. An
+// instance may be reached on another host over ssh than over https
+// (git@ssh.gitea.example.com), which its listing shows.
+//
+// When ssh can't tell what a host is, as when it isn't installed, two hosts are
+// only taken for two instances when both are known: public hosts, or hosts
+// that sources list from (known). Any other host may be an alias of the other
+// one.
 func sameRepository(a, b string, known func(host string) bool) bool {
 	if a == "" || b == "" {
 		return false
 	}
 
+	hostA, repoA, okA := parseGitURL(a)
+	hostB, repoB, okB := parseGitURL(b)
+	if !okA || !okB {
+		return strings.TrimSpace(a) == strings.TrimSpace(b)
+	}
+	if repoA != repoB {
+		return false
+	}
+	if hostA == hostB {
+		return true
+	}
+
+	connectedA, okA := connectedHost(a, hostA)
+	connectedB, okB := connectedHost(b, hostB)
+	if okA && okB {
+		return connectedA == connectedB
+	}
+
 	isHost := func(host string) bool {
 		return publicHosts[host] || known != nil && known(host)
 	}
-	hostA, repoA, okA := parseGitURL(a)
-	hostB, repoB, okB := parseGitURL(b)
-	if okA && okB {
-		return repoA == repoB && (hostA == hostB || !isHost(hostA) || !isHost(hostB))
+	return instanceHost(hostA) == instanceHost(hostB) || !isHost(hostA) || !isHost(hostB)
+}
+
+// connectedHost returns the host of the instance that a git URL is of, with the
+// host that it names: for an ssh URL, the host that ssh connects to. ok is
+// false when ssh can't tell.
+func connectedHost(rawURL, host string) (string, bool) {
+	if isSSHURL(rawURL) {
+		var ok bool
+		if host, ok = sshHostName(host); !ok {
+			return "", false
+		}
+	}
+	return instanceHost(host), true
+}
+
+// isSSHURL reports whether a git URL is one that git reaches over ssh: an
+// scp-like URL (git@host:owner/repo) or an ssh:// one.
+func isSSHURL(rawURL string) bool {
+	scheme, _, found := strings.Cut(strings.TrimSpace(rawURL), "://")
+	if !found {
+		return true
+	}
+	switch strings.ToLower(scheme) {
+	case "ssh", "git+ssh", "ssh+git":
+		return true
+	}
+	return false
+}
+
+// sshHostNames holds what ssh connects to, by the host that it is asked for.
+var sshHostNames = struct {
+	sync.Mutex
+	names map[string]sshHostNameResult
+}{names: map[string]sshHostNameResult{}}
+
+type sshHostNameResult struct {
+	name string
+	ok   bool
+}
+
+// lookupSSHHostName asks ssh what it connects to for a host. It is a variable,
+// so that tests don't depend on the ssh config of the machine they run on.
+var lookupSSHHostName = sshConfigHostName
+
+// sshHostName returns the host that ssh connects to for host: the HostName of
+// an alias in the ssh config, else host itself. ok is false when ssh can't
+// tell. ssh is asked once for a host.
+func sshHostName(host string) (string, bool) {
+	// What isn't a host name is no alias either, and isn't passed to ssh
+	if !validSSHHost(host) {
+		return host, true
 	}
 
-	return strings.TrimSpace(a) == strings.TrimSpace(b)
+	sshHostNames.Lock()
+	defer sshHostNames.Unlock()
+	if r, ok := sshHostNames.names[host]; ok {
+		return r.name, r.ok
+	}
+	name, ok := lookupSSHHostName(host)
+	sshHostNames.names[host] = sshHostNameResult{name: name, ok: ok}
+	return name, ok
+}
+
+// validSSHHost reports whether host can be a host name or an alias of the ssh
+// config. One that starts with a - would be read by ssh as an option.
+func validSSHHost(host string) bool {
+	if host == "" || host[0] == '-' || host[0] == '.' {
+		return false
+	}
+	for _, c := range host {
+		letter := c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
+		if !letter && c != '.' && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// sshConfigHostName runs `ssh -G`, which prints the configuration that ssh
+// would connect to host with, without connecting.
+func sshConfigHostName(host string) (string, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ssh", "-G", "--", host).Output()
+	if err != nil {
+		return "", false
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if name, found := strings.CutPrefix(strings.TrimSpace(line), "hostname "); found {
+			if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
+				return name, true
+			}
+		}
+	}
+	return "", false
 }
 
 // urlOwnedBy reports whether a git URL is a repository of owner on one of

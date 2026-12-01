@@ -170,7 +170,10 @@ the source whose directory holds something other than a clone of it (a clone
 of another repository, or a directory of the workspace), or a local repository
 with the name of another project: of two clones of one name, the first one
 found keeps it. A project name can't have a quote or a bracket (' " [ ] { }):
-a repository in a directory with one in its name is listed as well.
+a repository in a directory with one in its name is listed as well. With
+--auto-discovery, a repository of the source that is cloned in another
+directory than its own (as with --source-path) is listed too, with the command
+that adds it in that directory: added, it would be cloned a second time.
 
 Archived repositories are left out unless --exclude-archived=false is given,
 and forks are added unless --exclude-forks is given. --exclude-repos leaves
@@ -292,11 +295,14 @@ that the source leaves out (archived, a fork, or beyond its limit) still exists
 and is not stale, and nothing is stale when a source returns no repositories.
 
 Projects are matched on their repository, whichever form the URL has: a project
-with an https URL is the same as the ssh URL that a source reports. A repository
-of a source that belongs in the directory of a project is that project, also
-when the URLs differ. A repository on disk is a project by its directory: a
-second clone of a remote, in another directory, is added as a project of its
-own. The clone of a repository that is gone upstream is not added again.
+with an https URL is the same as the ssh URL that a source reports. The host of
+an ssh URL is the one that ssh connects to ('ssh -G'): a clone through a host
+alias of the ssh config (git@work:acme/api.git) is of the repository on the
+host of the alias. A repository of a source that belongs in the directory of a
+project is that project, also when the URLs differ. A repository on disk is a
+project by its directory: a second clone of a remote, in another directory, is
+added as a project of its own. The clone of a repository that is gone upstream
+is not added again.
 
 A project has a name and a directory of its own. A new repository whose name
 or directory is in use is not added, and nothing is renamed to make it fit: it
@@ -309,6 +315,11 @@ bracket (' " [ ] { }), so a clone in a directory with one in its name is not
 added either. Add such a repository by hand under another name with 'mani
 project add', or leave it out with the 'exclude:' block of its source. It is
 listed on every refresh until then.
+
+A new repository of a source that is cloned in another directory than its own
+(as when the source has a 'path:') is not added either: it would be cloned a
+second time. It is listed with the 'mani project add' command that adds it in
+the directory that it is cloned in.
 
 A source leaves repositories out with its 'exclude:' block: its archived
 repositories (unless 'archived: false'), its forks ('forks: true'), and

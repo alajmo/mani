@@ -9,14 +9,20 @@ import (
 // Bytes renders the document. For an unmodified Document the result is
 // byte-identical to the source passed to Parse.
 func (d *Document) Bytes() []byte {
-	if d.root == nil || len(d.root.entries) == 0 {
-		return d.src
+	var out []byte
+	if d.bom {
+		out = append(out, bom...)
 	}
+	if d.root == nil || len(d.root.entries) == 0 {
+		return append(out, d.src...)
+	}
+
 	w := &writer{doc: d}
 	w.b.Grow(len(d.src) + 256)
+	w.source(0, d.headEnd)
 	d.root.write(w)
 	w.source(d.tailStart, len(d.src))
-	return w.b.Bytes()
+	return append(out, w.b.Bytes()...)
 }
 
 func (m *Mapping) write(w *writer) {

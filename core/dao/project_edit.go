@@ -66,11 +66,12 @@ func AddProject(configPath string, p Project, configured []Project) error {
 		return inUse
 	}
 
+	block, fields := indentSteps(ydoc, projects)
 	if projects != nil {
-		projects.InsertEntrySpaced(yamlQuote(p.Name), renderProjectLines(p))
+		projects.InsertEntrySpaced(yamlQuote(p.Name), renderProjectLines(p, fields))
 	} else {
 		// No `projects:` block at all — create one at the root.
-		ydoc.Root().InsertEntry("projects", renderProjectBlock(p, ydoc.Root().Indent()+2))
+		ydoc.Root().InsertEntry("projects", renderProjectBlock(p, block, fields))
 	}
 
 	return writeValidatedConfig(configPath, raw, ydoc.Bytes(), []string{p.Name}, nil)
@@ -255,7 +256,7 @@ func editableProjects(ydoc *yamledit.Document, raw []byte) (*yamledit.Mapping, e
 		return nil, unsupported
 	}
 
-	projects := entry.EnsureMapping(ydoc.Root().Indent() + 2)
+	projects := entry.EnsureMapping(ydoc.Root().Indent() + rootIndentStep(ydoc))
 	if !slices.Equal(projects.Keys(), names) {
 		return nil, unsupported
 	}
@@ -271,6 +272,12 @@ func editableProjects(ydoc *yamledit.Document, raw []byte) (*yamledit.Mapping, e
 // It is what is edited: the config as it was read is what the edit is checked
 // against.
 func openFlowProjects(raw []byte) []byte {
+	// The lines and columns of yaml.v3 are of the config without the byte
+	// order mark that it may start with
+	if body, ok := bytes.CutPrefix(raw, utf8BOM); ok {
+		return append(append([]byte{}, utf8BOM...), openFlowProjects(body)...)
+	}
+
 	var root yaml.Node
 	if err := yaml.Unmarshal(raw, &root); err != nil {
 		return raw
@@ -306,6 +313,10 @@ func openFlowProjects(raw []byte) []byte {
 	out := append([]byte{}, raw[:from]...)
 	return append(out, raw[open+end+1:]...)
 }
+
+// utf8BOM is the byte order mark of UTF-8, which some editors write at the start
+// of a file.
+var utf8BOM = []byte("\xef\xbb\xbf")
 
 // IsRemoteURL reports whether s looks like a git remote URL rather than a bare
 // project name. It recognizes scheme URLs (https://, http://, ssh://, git://)
@@ -516,13 +527,37 @@ func projectsOf(config map[string]any) (projects map[string]any, ok bool) {
 }
 
 // renderProjectBlock renders a full `name:`-rooted project block: the project
-// key at `indent` spaces and its fields nested two further. Used only when the
+// key at `indent` spaces and its fields `step` further. Used only when the
 // config has no `projects:` block yet and one must be created from scratch.
-func renderProjectBlock(p Project, indent int) []string {
+func renderProjectBlock(p Project, indent, step int) []string {
 	pad := strings.Repeat(" ", indent)
 	lines := []string{pad + yamlQuote(p.Name) + ":"}
-	for _, l := range renderProjectLines(p) {
+	for _, l := range renderProjectLines(p, step) {
 		lines = append(lines, pad+l)
 	}
 	return lines
+}
+
+// indentSteps returns how much deeper than its key a value is indented, as in
+// the config: the projects under `projects:` (as the mappings at the root
+// are), and the fields of a project (as in the projects there are). A config
+// without mappings to go by is indented by two spaces.
+func indentSteps(ydoc *yamledit.Document, projects *yamledit.Mapping) (block, fields int) {
+	block = rootIndentStep(ydoc)
+	fields = block
+	if projects != nil {
+		if n, ok := projects.NestedIndent(); ok {
+			fields = n
+		}
+	}
+	return block, fields
+}
+
+// rootIndentStep returns how much deeper than the keys at the root the keys of
+// their mappings are indented, two spaces if there are none.
+func rootIndentStep(ydoc *yamledit.Document) int {
+	if n, ok := ydoc.Root().NestedIndent(); ok {
+		return n
+	}
+	return 2
 }

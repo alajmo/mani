@@ -36,6 +36,11 @@ type sourceRepos struct {
 	// is not at the root of its host (https://host/gitea)
 	Paths map[string]string
 
+	// SSHHosts holds the host of an instance (of its https URLs), by the host
+	// that it is reached on over ssh, when that is another one
+	// (git@ssh.gitea.example.com)
+	SSHHosts map[string]string
+
 	// Protocol is the one of the URLs of the projects, ssh or https: the
 	// `protocol` of the source, else the one of the provider's CLI. It is
 	// empty when nothing is listed and the source has no `protocol`.
@@ -71,6 +76,20 @@ func (l *sourceRepos) add(s sources.Source, p Project, archived, fork bool, topi
 	if fork {
 		l.Forks = append(l.Forks, p)
 	}
+}
+
+// addSSHHost records the host that an instance is reached on over ssh, from
+// the URLs of one of its repos, when it isn't the host of the instance.
+func (l *sourceRepos) addSSHHost(sshURL, cloneURL string) {
+	sshHost, _, okSSH := parseGitURL(sshURL)
+	webHost, _, okWeb := parseGitURL(cloneURL)
+	if !okSSH || !okWeb || sshHost == webHost {
+		return
+	}
+	if l.SSHHosts == nil {
+		l.SSHHosts = map[string]string{}
+	}
+	l.SSHHosts[sshHost] = webHost
 }
 
 // leftOut returns the keys of the listed repos that the source s leaves out:
@@ -117,6 +136,7 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 		}
 		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial, Protocol: mapOpts.Protocol}
 		for _, r := range repos {
+			listed.addSSHHost(r.SSHURL, r.CloneURL)
 			p := applySourcePath(s, ProjectFromGitHubRepo(r, mapOpts))
 			listed.add(s, p, r.Archived, r.Fork, r.Topics)
 		}
@@ -142,6 +162,7 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 				}
 				listed.Paths[host] = path
 			}
+			listed.addSSHHost(r.SSHURL, r.CloneURL)
 			p := applySourcePath(s, ProjectFromGiteaRepo(r, mapOpts))
 			listed.add(s, p, r.Archived, r.Fork, r.Topics)
 		}

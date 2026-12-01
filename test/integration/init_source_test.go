@@ -162,6 +162,22 @@ func TestInitSource(t *testing.T) {
 			TestCmd:    "mani init --source github-org/acme --limit 1 --exclude-repos alpha --sync-gitignore=false --color=false",
 			WantErr:    false,
 		},
+
+		{
+			// beta is cloned in other/beta: added, it would be cloned a second
+			// time, into beta. It is reported, and is added where it is cloned
+			// with the command that is printed. The config is up to date then.
+			TestName:   "A repository that is cloned in another directory is reported, and added where it is cloned",
+			InputFiles: []string{},
+			TestCmd: `
+			mkdir -p other/beta && git -C other/beta init -q && git -C other/beta remote add origin git@github.com:acme/beta.git;
+			mani init --source github-org/acme --auto-discovery --sync-gitignore=false --color=false;
+			mani project add git@github.com:acme/beta.git --name beta --path other/beta --color=false;
+			mani refresh --color=false;
+			rm -rf other
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

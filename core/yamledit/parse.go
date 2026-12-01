@@ -14,8 +14,12 @@ import (
 // A Document that doesn't reproduce src byte for byte is rejected as well, so
 // that a layout the parser doesn't understand results in an error and never in
 // an edit that loses content.
+//
+// A byte order mark at the start of src, which some editors write, is kept: it
+// is written in front of the document.
 func Parse(src []byte) (*Document, error) {
-	sc, err := scanLines(src)
+	body, hasBOM := bytes.CutPrefix(src, bom)
+	sc, err := scanLines(body)
 	if err != nil {
 		return nil, err
 	}
@@ -23,13 +27,17 @@ func Parse(src []byte) (*Document, error) {
 		return nil, err
 	}
 
-	doc := parseDocument(src, sc)
+	doc := parseDocument(body, sc)
+	doc.bom = hasBOM
 	if !bytes.Equal(doc.Bytes(), src) {
 		return nil, errors.New("yamledit: the layout of the document is not supported")
 	}
 
 	return doc, nil
 }
+
+// bom is the byte order mark of UTF-8.
+var bom = []byte("\xef\xbb\xbf")
 
 // rejectDocumentMarkers returns an error for a document marker (`---`, `...`).
 // Content after a marker is a second document, and an edit of a document that
@@ -60,9 +68,12 @@ func parseDocument(src []byte, sc *scanned) *Document {
 			break
 		}
 	}
+	// A document of only blank and comment lines: what is added to it is
+	// added after them
 	if rootIndent < 0 {
 		doc.root = &Mapping{doc: doc}
-		doc.tailStart = 0
+		doc.headEnd = len(src)
+		doc.tailStart = len(src)
 		return doc
 	}
 
@@ -207,21 +218,38 @@ func parseKey(text string) string {
 		}
 		return s
 	}
+	if i := keyEnd(s); i >= 0 {
+		return strings.TrimRight(s[:i], " ")
+	}
+	return strings.TrimRight(s, " ")
+}
+
+// keyEnd returns the index of the ":" that ends the plain key that s starts
+// with, or -1 if there is none. A quote in a plain key (it's) is a character of
+// it. Only in a flow collection (a complex key such as [a, 'b: c']) does one
+// start a quoted scalar, where a scalar starts: after one of [ { , : ?.
+func keyEnd(s string) int {
 	depth := 0
 	inq := false
 	var qc byte
+	var prev byte // the last character outside a quoted scalar that is not a blank
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if inq {
 			if c == qc {
 				inq = false
+				prev = c
 			}
 			continue
 		}
 		switch c {
+		case ' ', '\t':
+			continue
 		case '\'', '"':
-			inq = true
-			qc = c
+			if depth > 0 && strings.IndexByte("[{,:?", prev) >= 0 {
+				inq = true
+				qc = c
+			}
 		case '[', '{':
 			depth++
 		case ']', '}':
@@ -230,11 +258,12 @@ func parseKey(text string) string {
 			}
 		case ':':
 			if depth == 0 && (i+1 >= len(s) || s[i+1] == ' ') {
-				return strings.TrimRight(s[:i], " ")
+				return i
 			}
 		}
+		prev = c
 	}
-	return strings.TrimRight(s, " ")
+	return -1
 }
 
 func unquoteKey(tok string) string {

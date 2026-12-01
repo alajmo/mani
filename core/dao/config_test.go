@@ -76,7 +76,8 @@ func TestReconcileDiscovered(t *testing.T) {
 		{Name: "beta", Path: "acme/beta", URL: "git@github.com:acme/beta.git"},
 	}
 	discovered := []Project{
-		// Same repo as a source repo by URL (cloned flat at ./alpha) — dropped.
+		// Same repo as a source repo by URL, cloned flat at ./alpha: added, it
+		// would be cloned a second time into acme/alpha. It is reported.
 		{Name: "alpha", Path: "alpha", URL: "git@github.com:acme/alpha.git"},
 		// Genuinely new on-disk repo — kept verbatim.
 		{Name: "gamma", Path: "gamma", URL: "git@github.com:acme/gamma.git"},
@@ -86,16 +87,24 @@ func TestReconcileDiscovered(t *testing.T) {
 
 	got, conflicts := reconcileDiscovered(collected, discovered, true, "github/acme", noDisk(t), nil)
 
-	want := []string{"alpha", "beta", "gamma"}
+	want := []string{"beta", "gamma"}
 	if g := names(got); !equalStrings(g, want) {
 		t.Fatalf("reconcileDiscovered names = %v, want %v", g, want)
 	}
 
-	// Nothing is renamed: the repo is reported, with what is in its way
-	if len(conflicts) != 1 {
-		t.Fatalf("conflicts = %+v, want one", conflicts)
+	// Nothing is renamed or moved: the repos are reported, with what is in
+	// their way
+	if len(conflicts) != 2 {
+		t.Fatalf("conflicts = %+v, want two", conflicts)
 	}
 	c := conflicts[0]
+	if c.Project.Path != "acme/alpha" || c.Source != "github/acme" || c.ClonedIn != "alpha" || !c.NameFree || c.KeepPath {
+		t.Fatalf("conflict = %+v", c)
+	}
+	if c.Reason != "it is cloned in alpha, and would be cloned again into acme/alpha" {
+		t.Fatalf("conflict = %+v", c)
+	}
+	c = conflicts[1]
 	if c.Project.Path != "vendor/beta" || c.Project.URL != "git@example.com:other/beta.git" || c.Source != "" {
 		t.Fatalf("conflict = %+v", c)
 	}
@@ -185,6 +194,34 @@ func TestYamlQuote(t *testing.T) {
 	}
 }
 
+func TestReconcileDiscovered_RepoThatIsClonedInAnotherDirectory(t *testing.T) {
+	// `mani init --source … --auto-discovery`: a repo of the source is cloned
+	// through an ssh host alias, in another directory than its own. Added, it
+	// would be cloned a second time: it is reported, and its clone is no
+	// project of its own.
+	fakeSSHConfig(t, map[string]string{"work": "github.com"}, true)
+	collected := []Project{
+		{Name: "api", Path: "acme/api", URL: "git@github.com:acme/api.git"},
+		{Name: "web", Path: "acme/web", URL: "git@github.com:acme/web.git"},
+	}
+	discovered := []Project{{Name: "api", Path: "api", URL: "git@work:acme/api.git"}}
+
+	got, conflicts := reconcileDiscovered(collected, discovered, true, "github/acme", noDisk(t), nil)
+	if g := names(got); !equalStrings(g, []string{"web"}) {
+		t.Fatalf("names = %v, want [web]", g)
+	}
+	if len(conflicts) != 1 || conflicts[0].ClonedIn != "api" || !conflicts[0].NameFree || conflicts[0].Project.URL != "git@github.com:acme/api.git" {
+		t.Fatalf("conflicts = %+v", conflicts)
+	}
+
+	// A name that a clone of another repo takes is not free
+	discovered = append(discovered, Project{Name: "api", Path: "vendor/api", URL: "git@github.com:other/api.git"})
+	_, conflicts = reconcileDiscovered(collected, discovered, true, "github/acme", noDisk(t), nil)
+	if len(conflicts) != 1 || conflicts[0].ClonedIn != "api" || conflicts[0].NameFree {
+		t.Fatalf("conflicts = %+v", conflicts)
+	}
+}
+
 func TestReconcileDiscovered_SecondCloneOfTheRootRemote(t *testing.T) {
 	// Plain `mani init`: the root repo is the only collected project. A clone
 	// of the same remote in a sub-directory is a project of its own, and must
@@ -199,10 +236,14 @@ func TestReconcileDiscovered_SecondCloneOfTheRootRemote(t *testing.T) {
 		t.Fatalf("names = %v, want [root copy other]", g)
 	}
 
-	// With a source, a clone of one of its repos is that repo
-	got, _ = reconcileDiscovered(collected, discovered, true, "github/me", noDisk(t), nil)
-	if g := names(got); !equalStrings(g, []string{"root", "other"}) {
-		t.Fatalf("names = %v, want [root other]", g)
+	// With a source, a clone of one of its repos is that repo, cloned in
+	// another directory than its own: it is reported, and not added twice
+	got, conflicts := reconcileDiscovered(collected, discovered, true, "github/me", noDisk(t), nil)
+	if g := names(got); !equalStrings(g, []string{"other"}) {
+		t.Fatalf("names = %v, want [other]", g)
+	}
+	if len(conflicts) != 1 || conflicts[0].Project.Name != "root" || conflicts[0].ClonedIn != "copy" {
+		t.Fatalf("conflicts = %+v", conflicts)
 	}
 }
 
@@ -225,6 +266,7 @@ func TestReconcileDiscovered_SourcePathHoldsAnotherRepo(t *testing.T) {
 	// `mani init --source … --auto-discovery`: the path of a repo of the source
 	// holds a clone of another repo. The clone is the project. The repo of the
 	// source is not moved out of its way: it is not added, and is reported.
+	fakeSSHConfig(t, map[string]string{"work": "github.com"}, true)
 	collected := []Project{
 		{Name: "alpha", Path: "acme/alpha", URL: "git@github.com:acme/alpha.git"},
 		{Name: "beta", Path: "acme/beta", URL: "git@github.com:acme/beta.git"},

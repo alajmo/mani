@@ -29,6 +29,23 @@ func (m *Mapping) Keys() []string {
 // Indent returns the indentation column shared by the mapping's keys.
 func (m *Mapping) Indent() int { return m.indent }
 
+// NestedIndent returns how much deeper than the keys of the mapping the keys of
+// a mapping in one of its values are indented, as written in the source, and
+// whether one of its values is such a mapping.
+func (m *Mapping) NestedIndent() (int, bool) {
+	for _, e := range m.entries {
+		if e.inserted || e.child == nil {
+			continue
+		}
+		for _, c := range e.child.entries {
+			if !c.inserted {
+				return e.child.indent - m.indent, true
+			}
+		}
+	}
+	return 0, false
+}
+
 // EnsureMapping returns the nested block mapping that is this entry's
 // value, creating an empty one (with keys at childIndent) when the value
 // is currently empty. childIndent is ignored if a mapping already exists.

@@ -34,6 +34,15 @@ func TestAddCommand(t *testing.T) {
 			dao.Conflict{Project: dao.Project{Name: "x", Path: "my dir/x", URL: "https://h.example.com/o/x"}},
 			"mani project add https://h.example.com/o/x --name <name> --path 'my dir'/<name>",
 		},
+		// Cloned in another directory: added there, under its name if it is free
+		{
+			dao.Conflict{Project: dao.Project{Name: "api", Path: "acme/api", URL: "git@github.com:acme/api.git"}, ClonedIn: "old dir/api", NameFree: true},
+			"mani project add git@github.com:acme/api.git --name api --path 'old dir/api'",
+		},
+		{
+			dao.Conflict{Project: dao.Project{Name: "api", Path: "acme/api", URL: "git@github.com:acme/api.git"}, ClonedIn: "api"},
+			"mani project add git@github.com:acme/api.git --name <name> --path api",
+		},
 	} {
 		if got := addCommand(tt.conflict); got != tt.want {
 			t.Errorf("addCommand(%+v)\n got: %s\nwant: %s", tt.conflict.Project, got, tt.want)
@@ -63,6 +72,10 @@ func TestAddCommand_PowerShell(t *testing.T) {
 		{
 			dao.Conflict{Project: dao.Project{Name: "x", Path: "libs\\x", URL: "https://h.example.com/o/x"}, KeepPath: true},
 			`mani project add https://h.example.com/o/x --name <name> --path libs\x`,
+		},
+		{
+			dao.Conflict{Project: dao.Project{Name: "api", Path: "acme/api", URL: "git@github.com:acme/api.git"}, ClonedIn: "old dir/api", NameFree: true},
+			"mani project add 'git@github.com:acme/api.git' --name api --path 'old dir/api'",
 		},
 	} {
 		if got := addCommand(tt.conflict); got != tt.want {

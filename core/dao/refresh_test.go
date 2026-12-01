@@ -1443,7 +1443,8 @@ func TestRefresh_PruneBySourceFreesDirectoryForAnotherSource(t *testing.T) {
 func TestRefresh_SecondCloneOfARemote(t *testing.T) {
 	// Two clones of one remote are two projects, as for `mani init`. A clone of
 	// a repo of a source is that repo, which the source lists in its own
-	// directory.
+	// directory: one that is a project is cloned a second time, and one that
+	// is new is not added, as it would be cloned a second time.
 	input := `sources:
   - source: github/acme
     path: acme
@@ -1463,7 +1464,7 @@ projects:
 	withDiscoverLocal(t, func(string) ([]Project, error) {
 		return []Project{
 			{Name: "api", Path: "api", URL: "https://github.com/acme/api.git"},   // the repo of the source, in the config
-			{Name: "web", Path: "web", URL: "git@github.com:acme/web.git"},       // the repo of the source, added in this run
+			{Name: "web", Path: "web", URL: "git@github.com:acme/web.git"},       // the repo of the source, new in this run
 			{Name: "mine", Path: "mine", URL: "git@gitlab.com:me/mine.git"},      // the project
 			{Name: "mine", Path: "copy/mine", URL: "git@gitlab.com:me/mine.git"}, // a second clone of it
 		}, nil
@@ -1477,13 +1478,20 @@ projects:
 	for _, p := range res.Added {
 		got[p.Name] = p.Path
 	}
-	if want := map[string]string{"web": "acme/web"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("added = %v; expected %v", got, want)
+	if len(got) != 0 {
+		t.Fatalf("added = %v; expected none", got)
 	}
 
-	// The second clone is a project of its own, and its name is taken
-	if len(res.NotAdded) != 1 || res.NotAdded[0].Project.Path != "copy/mine" || !res.NotAdded[0].KeepPath {
-		t.Fatalf("not added = %+v; expected the second clone of mine", res.NotAdded)
+	// web is cloned in web, and would be cloned again into acme/web. The
+	// second clone of mine is a project of its own, and its name is taken.
+	if len(res.NotAdded) != 2 {
+		t.Fatalf("not added = %+v; expected web and the second clone of mine", res.NotAdded)
+	}
+	if c := res.NotAdded[0]; c.Project.Name != "web" || c.ClonedIn != "web" || !c.NameFree {
+		t.Fatalf("not added = %+v; expected web, cloned in web", c)
+	}
+	if c := res.NotAdded[1]; c.Project.Path != "copy/mine" || !c.KeepPath {
+		t.Fatalf("not added = %+v; expected the second clone of mine", c)
 	}
 }
 
@@ -1781,6 +1789,7 @@ func TestRefresh_SourceRepoWhoseDirectoryHoldsAnotherRepo(t *testing.T) {
 	// clone of something else. That clone is not the repo of the source, which
 	// would never be cloned: the repo is not added. The clone is a project as
 	// any other clone on disk.
+	fakeSSHConfig(t, map[string]string{"work": "github.com"}, true)
 	input := "sources:\n  - source: github/acme\nprojects:\n"
 	fetch := fixedFetch([]Project{
 		{Name: "alpha", Path: "alpha", URL: "git@github.com:acme/alpha.git"},
@@ -1876,36 +1885,92 @@ func TestRefresh_SourceRepoWhoseDirectoryHoldsAnotherRepo(t *testing.T) {
 }
 
 func TestSameRepository(t *testing.T) {
+	// ssh connects to github.com for the aliases work and github.com-work, and
+	// the listing of gitea.example.com shows that it is reached on
+	// ssh.gitea.example.com over ssh
+	fakeSSHConfig(t, map[string]string{"work": "github.com", "github.com-work": "github.com"}, true)
+	resetInstancePaths()
+	t.Cleanup(resetInstancePaths)
+	learnInstances(sourceRepos{SSHHosts: map[string]string{"ssh.gitea.example.com": "gitea.example.com"}})
+
 	cases := []struct {
 		a, b string
 		want bool
+		// what it is when ssh can't tell what a host is, if that is another
+		// answer: two hosts that sources list from are two instances, and any
+		// other host may be an alias of the one of the source
+		withoutSSH *bool
 	}{
-		{"git@github.com:acme/api.git", "git@github.com:acme/api.git", true},
-		{"git@github.com:acme/api.git", "https://github.com/Acme/API", true},
-		{"git@work:acme/api.git", "git@github.com:acme/api.git", true}, // an ssh host alias
-		{"git@github.com:me/api.git", "git@github.com:acme/api.git", false},
-		{"git@github.com:acme/api-2.git", "git@github.com:acme/api.git", false},
-		{"", "git@github.com:acme/api.git", false},
-		{"", "", false},
-		{"/srv/git/api", "/srv/git/api", true},
-		{"/srv/git/api", "git@github.com:acme/api.git", false},
+		{"git@github.com:acme/api.git", "git@github.com:acme/api.git", true, nil},
+		{"git@github.com:acme/api.git", "https://github.com/Acme/API", true, nil},
+		{"git@github.com:me/api.git", "git@github.com:acme/api.git", false, nil},
+		{"git@github.com:acme/api-2.git", "git@github.com:acme/api.git", false, nil},
+		{"", "git@github.com:acme/api.git", false, nil},
+		{"", "", false, nil},
+		{"/srv/git/api", "/srv/git/api", true, nil},
+		{"/srv/git/api", "git@github.com:acme/api.git", false, nil},
+		{"git@github.com:acme/api.git", "git@codeberg.org:acme/api.git", false, nil},
+		{"https://github.com/acme/api", "https://codeberg.org/acme/api.git", false, nil},
+		{"git@gitlab.com:acme/api.git", "git@github.com:acme/api.git", false, nil},
 
-		// Two hosts that sources list from are two instances. Any other host
-		// may be an alias of the one of the source.
-		{"git@github.com:acme/api.git", "git@codeberg.org:acme/api.git", false},
-		{"https://github.com/acme/api", "https://codeberg.org/acme/api.git", false},
-		{"git@github.com-work:acme/api.git", "git@github.com:acme/api.git", true},
-		{"git@ssh.gitea.example.com:acme/api.git", "https://gitea.example.com/acme/api", true},
+		// ssh host aliases of github.com
+		{"git@work:acme/api.git", "git@github.com:acme/api.git", true, nil},
+		{"git@github.com-work:acme/api.git", "git@github.com:acme/api.git", true, nil},
+		{"ssh://git@work/acme/api.git", "https://github.com/acme/api", true, nil},
+		{"git@work:acme/api.git", "https://git.example.com/acme/api", false, ptrTrue},
+		// The ssh host of an instance
+		{"git@ssh.gitea.example.com:acme/api.git", "https://gitea.example.com/acme/api", true, nil},
 
-		// A public host is no alias, also when no source lists from it
-		{"git@gitlab.com:acme/api.git", "git@github.com:acme/api.git", false},
-		{"git@work:acme/api.git", "https://git.example.com/acme/api", true},
+		// A host that is no alias: another instance
+		{"git@gitlab.example.com:acme/api.git", "git@github.com:acme/api.git", false, ptrTrue},
+		{"https://gitlab.example.com/acme/api", "git@github.com:acme/api.git", false, ptrTrue},
+		// An https URL names no alias
+		{"https://work/acme/api", "git@github.com:acme/api.git", false, ptrTrue},
 	}
 	hosts := map[string]bool{"github.com": true, "codeberg.org": true, "gitea.example.com": true}
+	known := func(host string) bool { return hosts[host] }
 	for _, c := range cases {
-		if got := sameRepository(c.a, c.b, func(host string) bool { return hosts[host] }); got != c.want {
+		if got := sameRepository(c.a, c.b, known); got != c.want {
 			t.Errorf("sameRepository(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
 		}
+	}
+
+	fakeSSHConfig(t, nil, false)
+	for _, c := range cases {
+		want := c.want
+		if c.withoutSSH != nil {
+			want = *c.withoutSSH
+		}
+		if got := sameRepository(c.a, c.b, known); got != want {
+			t.Errorf("without ssh: sameRepository(%q, %q) = %v, want %v", c.a, c.b, got, want)
+		}
+	}
+}
+
+var ptrTrue = func() *bool { b := true; return &b }()
+
+func TestSSHHostName(t *testing.T) {
+	// ssh is asked once for a host, and never for what isn't a host name
+	var asked []string
+	prev := lookupSSHHostName
+	resetSSHHostNames()
+	lookupSSHHostName = func(host string) (string, bool) {
+		asked = append(asked, host)
+		return "github.com", true
+	}
+	t.Cleanup(func() {
+		lookupSSHHostName = prev
+		resetSSHHostNames()
+	})
+
+	for _, host := range []string{"work", "work", "-oproxycommand=x", "a b", ".work"} {
+		sshHostName(host)
+	}
+	if !reflect.DeepEqual(asked, []string{"work"}) {
+		t.Errorf("ssh is asked for %q, want [work]", asked)
+	}
+	if name, ok := sshHostName("-oproxycommand=x"); name != "-oproxycommand=x" || !ok {
+		t.Errorf("sshHostName(-oproxycommand=x) = %q, %v", name, ok)
 	}
 }
 
@@ -2389,7 +2454,13 @@ func TestRefresh_SSHHostThatIsNotTheWebHost(t *testing.T) {
 	input := "sources:\n  - source: gitea/acme\n    protocol: https\nprojects:\n  api:\n    url: git@ssh.gitea.example.com:acme/api.git\n"
 	path := writeConfig(t, input)
 	off := false
-	fetch := fixedFetch([]Project{{Name: "api", Path: "api", URL: "https://gitea.example.com/acme/api.git"}})
+	// The listing has the ssh URLs of the repos as well
+	fetch := func(context.Context, sources.Source) (sourceRepos, error) {
+		return sourceRepos{
+			Projects: []Project{{Name: "api", Path: "api", URL: "https://gitea.example.com/acme/api.git"}},
+			SSHHosts: map[string]string{"ssh.gitea.example.com": "gitea.example.com"},
+		}, nil
+	}
 
 	res, err := refreshMani(path, true, true, fetch, &off, nil, nil)
 	if err != nil {
@@ -2480,6 +2551,7 @@ func TestRefresh_ARepoOfAnotherHostWithATakenName(t *testing.T) {
 	}
 
 	// A project of the repo through an ssh host alias is that repo
+	fakeSSHConfig(t, map[string]string{"github.com-work": "github.com"}, true)
 	path = writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  api:\n    url: git@github.com-work:acme/api.git\n")
 	res, err := refreshMani(path, false, false, fetch, &off, nil, nil)
 	if err != nil {
@@ -2617,5 +2689,66 @@ func TestRefresh_PruneOfAProjectThatAnImportDefines(t *testing.T) {
 	}
 	if got := names(res.Added); !reflect.DeepEqual(got, []string{"web", "api"}) {
 		t.Fatalf("added = %v, want [web api]", got)
+	}
+}
+
+func TestRefresh_RepoThatIsClonedInAnotherDirectory(t *testing.T) {
+	// A new repo of a source that is cloned, but not in its own directory:
+	// added, it would be cloned a second time. It is reported with the
+	// directory that it is cloned in, relative to project_dir as a path in the
+	// config is. A clone through an ssh host alias is a clone of it, and of
+	// two clones, the one in the directory that sorts first is reported. Added
+	// as reported, the config is up to date.
+	fakeSSHConfig(t, map[string]string{"work": "github.com"}, true)
+	path := writeConfig(t, "project_dir: repos\nsources:\n  - source: github/acme\n    path: acme\nprojects:\n")
+	fetch := fixedFetch([]Project{
+		{Name: "api", Path: "acme/api", URL: "git@github.com:acme/api.git"},
+		{Name: "web", Path: "acme/web", URL: "git@github.com:acme/web.git"},
+		{Name: "new", Path: "acme/new", URL: "git@github.com:acme/new.git"},
+	})
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "api", Path: "repos/old/api", URL: "https://github.com/acme/api"},
+			{Name: "api", Path: "repos/b/api", URL: "git@github.com:acme/api.git"},
+			{Name: "web", Path: "repos/web", URL: "git@work:acme/web.git"},
+		}, nil
+	})
+
+	res, err := refreshMani(path, false, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"new"}) {
+		t.Fatalf("added = %v, want [new]", got)
+	}
+	cloned := map[string]string{}
+	for _, c := range res.NotAdded {
+		if !c.NameFree || c.KeepPath || c.Source != "github/acme" {
+			t.Errorf("not added = %+v", c)
+		}
+		cloned[c.Project.Name] = c.ClonedIn
+	}
+	if want := map[string]string{"api": "b/api", "web": "web"}; !reflect.DeepEqual(cloned, want) {
+		t.Fatalf("cloned in = %v, want %v", cloned, want)
+	}
+	if want := map[string]string{
+		"git@github.com:acme/api.git": "it is cloned in b/api, and would be cloned again into acme/api",
+		"git@github.com:acme/web.git": "it is cloned in web, and would be cloned again into acme/web",
+	}; !reflect.DeepEqual(notAdded(res), want) {
+		t.Fatalf("not added = %v\nwant %v", notAdded(res), want)
+	}
+
+	// Added where they are cloned, with the command that is printed
+	for _, c := range res.NotAdded {
+		if err := AddProject(path, Project{Name: c.Project.Name, Path: c.ClonedIn, URL: c.Project.URL}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err = refreshMani(path, false, false, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Added) != 0 || len(res.NotAdded) != 0 {
+		t.Fatalf("second run: added = %v, not added = %+v; want none", res.Added, res.NotAdded)
 	}
 }

@@ -937,3 +937,127 @@ func TestAddProject_TagWithAnApostrophe(t *testing.T) {
 		t.Fatalf("the config was modified: %q", got)
 	}
 }
+
+func TestEdit_ByteOrderMark(t *testing.T) {
+	// A config that starts with a byte order mark, as some editors write it,
+	// is edited, and keeps it
+	const bom = "\ufeff"
+	for in, want := range map[string]string{
+		bom + "projects:\n  a:\n    url: x\n":    bom + "projects:\n  a:\n    url: x\n\n  b:\n    url: u\n",
+		bom + "projects: {}\r\ntasks: {}\r\n":    bom + "projects:\r\n  b:\r\n    url: u\r\ntasks: {}\r\n",
+		bom + "projects: {} # none\ntasks: {}\n": bom + "projects: # none\n  b:\n    url: u\ntasks: {}\n",
+		bom + "# ws\n":                           bom + "# ws\nprojects:\n  b:\n    url: u\n",
+		bom:                                      bom + "projects:\n  b:\n    url: u\n",
+	} {
+		path := writeConfig(t, in)
+		if err := AddProject(path, Project{Name: "b", Path: "b", URL: "u"}, nil); err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		got := readConfig(t, path)
+		if got != want {
+			t.Errorf("%q:\n got %q\nwant %q", in, got, want)
+			continue
+		}
+		if err := RemoveProject(path, "b"); err != nil {
+			t.Errorf("%q: remove: %v", in, err)
+			continue
+		}
+		if got := readConfig(t, path); !strings.HasPrefix(got, bom) {
+			t.Errorf("%q: the byte order mark is lost: %q", in, got)
+		}
+	}
+
+	// And by refresh
+	edited, err := applyProjectEdits([]byte(bom+"projects:\n  a:\n    url: x\n"), []Project{{Name: "b", Path: "b", URL: "u"}}, []Project{{Name: "a"}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(edited), bom+"projects:\n  b:\n    url: u\n"; got != want {
+		t.Fatalf("refresh:\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestEdit_ProjectNameWithAQuote(t *testing.T) {
+	// A quote in a plain key is a character of it: the projects of a config
+	// with one, written by hand, can be edited
+	input := "projects:\n  it's:\n    url: x\n  say \"hi\":\n    url: y\n  'quoted':\n    url: z\n"
+	path := writeConfig(t, input)
+	if err := AddProject(path, Project{Name: "b", Path: "b", URL: "u"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"it's", `say "hi"`, "quoted", "b"} {
+		if err := RemoveProject(path, name); err != nil {
+			t.Fatalf("remove %s: %v", name, err)
+		}
+	}
+	if got, want := readConfig(t, path), "projects:\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+
+	// And by refresh
+	edited, err := applyProjectEdits([]byte(input), []Project{{Name: "b", Path: "b", URL: "u"}}, []Project{{Name: "it's"}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(edited), "projects:\n  say \"hi\":\n    url: y\n  'quoted':\n    url: z\n\n  b:\n    url: u\n"; got != want {
+		t.Fatalf("refresh:\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestAddProject_IndentationOfTheConfig(t *testing.T) {
+	// A project is indented as the projects in the config are, else as its
+	// other mappings are, else by two spaces
+	p := Project{Name: "b", Path: "b", URL: "u", Tags: []string{"t"}}
+	for in, want := range map[string]string{
+		"projects:\n  a:\n    url: x\n":                       "projects:\n  a:\n    url: x\n\n  b:\n    url: u\n    tags: [t]\n",
+		"projects:\n    a:\n        url: x\n":                 "projects:\n    a:\n        url: x\n\n    b:\n        url: u\n        tags: [t]\n",
+		"projects:\n  a:\n      url: x\n":                     "projects:\n  a:\n      url: x\n\n  b:\n      url: u\n      tags: [t]\n",
+		"tasks:\n    hi:\n        cmd: x\nprojects:\n":        "tasks:\n    hi:\n        cmd: x\nprojects:\n    b:\n        url: u\n        tags: [t]\n",
+		"tasks:\n    hi:\n        cmd: x\n":                   "tasks:\n    hi:\n        cmd: x\nprojects:\n    b:\n        url: u\n        tags: [t]\n",
+		"projects: {}\ntasks:\n    hi:\n        cmd: x\n":     "projects:\n    b:\n        url: u\n        tags: [t]\ntasks:\n    hi:\n        cmd: x\n",
+		"projects:\n  a:\n    url: x\ntasks:\n    hi: {}\n":   "projects:\n  a:\n    url: x\n\n  b:\n    url: u\n    tags: [t]\ntasks:\n    hi: {}\n",
+		"projects:\n    a: {url: x}\n":                        "projects:\n    a: {url: x}\n\n    b:\n        url: u\n        tags: [t]\n",
+		"tasks:\n   hi:\n      cmd: x\nprojects:\n   a: {}\n": "tasks:\n   hi:\n      cmd: x\nprojects:\n   a: {}\n\n   b:\n      url: u\n      tags: [t]\n",
+	} {
+		path := writeConfig(t, in)
+		if err := AddProject(path, p, nil); err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		if got := readConfig(t, path); got != want {
+			t.Errorf("%q:\n got %q\nwant %q", in, got, want)
+		}
+	}
+
+	// And by refresh, also when it makes the `projects:` block
+	edited, err := applyProjectEdits([]byte("tasks:\n    hi:\n        cmd: x\n"), []Project{{Name: "a", Path: "a", URL: "u"}, {Name: "b", Path: "b", URL: "v"}}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(edited), "tasks:\n    hi:\n        cmd: x\nprojects:\n    a:\n        url: u\n\n    b:\n        url: v\n"; got != want {
+		t.Fatalf("refresh:\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestAddProject_ConfigOfOnlyComments(t *testing.T) {
+	// The projects are added after the comments, which are about the config
+	for in, want := range map[string]string{
+		"# ws\n":         "# ws\nprojects:\n  b:\n    url: u\n",
+		"# ws":           "# ws\nprojects:\n  b:\n    url: u\n",
+		"# ws\n\n# x\n":  "# ws\n\n# x\nprojects:\n  b:\n    url: u\n",
+		"# ws\r\n\r\n":   "# ws\r\n\r\nprojects:\r\n  b:\r\n    url: u\r\n",
+		"\n":             "\nprojects:\n  b:\n    url: u\n",
+		"":               "projects:\n  b:\n    url: u\n",
+		"  # indented\n": "  # indented\nprojects:\n  b:\n    url: u\n",
+	} {
+		path := writeConfig(t, in)
+		if err := AddProject(path, Project{Name: "b", Path: "b", URL: "u"}, nil); err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		if got := readConfig(t, path); got != want {
+			t.Errorf("%q:\n got %q\nwant %q", in, got, want)
+		}
+	}
+}

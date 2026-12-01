@@ -197,32 +197,8 @@ func valueOf(text string) string {
 		}
 		return s
 	}
-	depth := 0
-	inq := false
-	var qc byte
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if inq {
-			if c == qc {
-				inq = false
-			}
-			continue
-		}
-		switch c {
-		case '\'', '"':
-			inq = true
-			qc = c
-		case '[', '{':
-			depth++
-		case ']', '}':
-			if depth > 0 {
-				depth--
-			}
-		case ':':
-			if depth == 0 && (i+1 >= len(s) || s[i+1] == ' ') {
-				return strings.TrimLeft(s[i+1:], " ")
-			}
-		}
+	if i := keyEnd(s); i >= 0 {
+		return strings.TrimLeft(s[i+1:], " ")
 	}
 	return s
 }

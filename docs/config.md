@@ -541,7 +541,19 @@ or leave it out with `exclude:`. When two sources have a repository of the same
 name, the first source in the list keeps the name. A repository whose directory
 holds something other than a clone of it (a clone of another repository, or a
 directory of the workspace such as `docs`) is not added either: it would never
-be cloned.
+be cloned. Nor is a new repository that is cloned in another directory than its
+own, as when the source has a `path:` and the clone is not under it: it would be
+cloned a second time. It is listed with the command that adds it in the
+directory that it is cloned in,
+`mani project add <url> --name <name> --path <directory>`.
+
+A clone is of a repository when it has its owner and name, on its host. The
+host of an ssh URL is the one that ssh connects to (`ssh -G <host>`), so a clone
+through a host alias of the ssh config (`git@work:acme/api.git`, with `work` an
+alias of github.com) is a clone of `git@github.com:acme/api.git`. When ssh
+isn't installed, any host that is not github.com, gitlab.com, bitbucket.org,
+codeberg.org, gitea.com, or a host that a source lists from, is taken for a
+possible alias.
 
 A project name can't have a quote or a bracket (`'`, `"`, `[`, `]`, `{`, `}`):
 mani can't edit the projects of a config with such a project in it. A clone in

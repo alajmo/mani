@@ -10,7 +10,12 @@ type Document struct {
 	lines     []srcLine // the lines of src
 	eol       string    // newline used when rendering inserted lines
 	root      *Mapping
+	headEnd   int // src[:headEnd] is a document of only blank and comment lines, written before the root mapping
 	tailStart int // src[tailStart:] is trailing trivia after the root mapping
+
+	// bom is set when the source starts with a byte order mark, which is not
+	// part of src and is written in front of it
+	bom bool
 }
 
 // Mapping is an ordered set of block-mapping entries sharing one

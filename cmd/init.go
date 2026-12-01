@@ -53,7 +53,10 @@ the source whose directory holds something other than a clone of it (a clone
 of another repository, or a directory of the workspace), or a local repository
 with the name of another project: of two clones of one name, the first one
 found keeps it. A project name can't have a quote or a bracket (' " [ ] { }):
-a repository in a directory with one in its name is listed as well.
+a repository in a directory with one in its name is listed as well. With
+--auto-discovery, a repository of the source that is cloned in another
+directory than its own (as with --source-path) is listed too, with the command
+that adds it in that directory: added, it would be cloned a second time.
 
 Archived repositories are left out unless --exclude-archived=false is given,
 and forks are added unless --exclude-forks is given. --exclude-repos leaves
