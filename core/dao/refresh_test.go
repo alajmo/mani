@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alajmo/mani/core"
 	"github.com/alajmo/mani/core/sources"
 	"gopkg.in/yaml.v3"
 )
@@ -3001,8 +3002,8 @@ func TestRefresh_ProjectThroughAnSSHHostAliasInAnotherDirectory(t *testing.T) {
 	}
 
 	// When ssh can't tell what a host is, any host of an ssh URL that the
-	// sources don't list from may be an alias: a project on it of the owner
-	// and name of a repo of a source is taken for that repo
+	// sources don't list from may be an alias: a repo of a source that a
+	// project on it may be is not added on a guess, and is reported
 	fakeSSHConfig(t, nil, false)
 	path = writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  my-api:\n    path: services/api\n    url: git@git.example.com:acme/api.git\n  mirror:\n    url: https://git.example.com/acme/web\n")
 	withDiscoverLocal(t, noClones)
@@ -3011,8 +3012,12 @@ func TestRefresh_ProjectThroughAnSSHHostAliasInAnotherDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The host of an https URL is no alias
-	if got := names(res.Added); !reflect.DeepEqual(got, []string{"web"}) || len(res.NotAdded) != 0 {
-		t.Fatalf("without ssh: added = %v, not added = %+v; want [web]", got, res.NotAdded)
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"web"}) {
+		t.Fatalf("without ssh: added = %v, want [web]", got)
+	}
+	want := "it may be the project my-api, git@git.example.com:acme/api.git: ssh can't tell whether git.example.com is an alias of github.com"
+	if len(res.NotAdded) != 1 || res.NotAdded[0].Reason != want || !res.NotAdded[0].KeepPath {
+		t.Fatalf("without ssh: not added = %+v, want api with %q", res.NotAdded, want)
 	}
 }
 
@@ -3228,5 +3233,77 @@ func TestRefresh_PruneOfAConfigThatCantBeEdited(t *testing.T) {
 	}
 	if got := readConfig(t, path); got != input {
 		t.Fatalf("the config was modified:\n%s", got)
+	}
+}
+
+func TestReconcileDiscovered_CloneOnAHostThatSSHCantTell(t *testing.T) {
+	// A clone on a host that may be an alias of the host of the source is not
+	// taken for the repo of the source on a guess: it is a repo of its own
+	fakeSSHConfig(t, nil, false)
+	collected := []Project{{Name: "beta", Path: "beta", URL: "git@github.com:acme/beta.git"}}
+	discovered := []Project{{Name: "corp-beta", Path: "corp-beta", URL: "git@git.corp.example:acme/beta.git"}}
+	known := func(host string) bool { return host == "github.com" }
+
+	got, conflicts := reconcileDiscovered(collected, discovered, true, "github-org/acme", noDisk(t), known)
+	if g := names(got); !equalStrings(g, []string{"beta", "corp-beta"}) || len(conflicts) != 0 {
+		t.Fatalf("projects = %v, conflicts = %+v; want beta and corp-beta", g, conflicts)
+	}
+}
+
+func TestCaseInsensitiveFileSystem(t *testing.T) {
+	// On macOS and Windows, Foo and foo are one directory: two projects can't
+	// have it
+	prev := caseInsensitiveFS
+	caseInsensitiveFS = true
+	t.Cleanup(func() { caseInsensitiveFS = prev })
+
+	path := writeConfig(t, "projects:\n  foo:\n    url: git@github.com:acme/foo.git\n")
+	err := AddProject(path, Project{Name: "Foo", Path: "Foo", URL: "git@github.com:other/Foo.git"}, nil)
+	if !errors.As(err, new(*core.ProjectPathInUse)) {
+		t.Fatalf("add Foo: err = %v, want ProjectPathInUse", err)
+	}
+
+	// Two sources with a repo of a name in other cases
+	path = writeConfig(t, "sources:\n  - source: github/acme\n  - source: github/other\nprojects:\n")
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+	fetch := projectsFetch(func(_ context.Context, src sources.Source) ([]Project, error) {
+		name := map[string]string{"acme": "Tools", "other": "tools"}[src.Name()]
+		return []Project{{Name: name, Path: name, URL: "git@github.com:" + src.Name() + "/" + name + ".git"}}, nil
+	})
+	res, err := refreshMani(path, false, true, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"Tools"}) || len(res.NotAdded) != 1 {
+		t.Fatalf("added = %v, not added = %+v; want Tools, and tools not added", got, res.NotAdded)
+	}
+}
+
+func TestRefresh_WikiOfARepoThatIsLeftOut(t *testing.T) {
+	// The clone of the wiki of a repo that the source leaves out (archived,
+	// excluded) is left out with it
+	listing := []Project{{Name: "alpha", Path: "alpha", URL: "git@github.com:acme/alpha.git"}}
+	archived := Project{Name: "gamma", Path: "gamma", URL: "git@github.com:acme/gamma.git"}
+	excluded := Project{Name: "beta", Path: "beta", URL: "git@github.com:acme/beta.git"}
+	fetch := func(_ context.Context, src sources.Source) (sourceRepos, error) {
+		if !src.Filtered() {
+			return sourceRepos{Projects: append([]Project{archived, excluded}, listing...), Archived: []Project{archived}}, nil
+		}
+		return sourceRepos{Projects: listing}, nil
+	}
+	path := writeConfig(t, "sources:\n  - source: github/acme\n    exclude:\n      repos: [beta]\nprojects:\n  alpha:\n    url: git@github.com:acme/alpha.git\n")
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "gamma.wiki", Path: "gamma.wiki", URL: "git@github.com:acme/gamma.wiki.git"},
+			{Name: "beta.wiki", Path: "beta.wiki", URL: "git@github.com:acme/beta.wiki.git"},
+			{Name: "alpha.wiki", Path: "alpha.wiki", URL: "git@github.com:acme/alpha.wiki.git"},
+		}, nil
+	})
+	res, err := refreshMani(path, false, true, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"alpha.wiki"}) {
+		t.Fatalf("added = %v, want [alpha.wiki]", got)
 	}
 }

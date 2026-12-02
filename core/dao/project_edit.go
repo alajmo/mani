@@ -116,14 +116,14 @@ func projectAtPath(configPath string, raw []byte, p Project, configured []Projec
 	if projectsNode := findChild(doc, "projects"); projectsNode != nil {
 		if existing, err := projectsFromNode(projectsNode); err == nil {
 			for _, e := range existing {
-				if dirOf(e) == dir {
+				if dirKey(dirOf(e)) == dirKey(dir) {
 					return e, true
 				}
 			}
 		}
 	}
 	for _, c := range configured {
-		if c.Path != "" && filepath.Clean(c.Path) == dir {
+		if c.Path != "" && dirKey(c.Path) == dirKey(dir) {
 			return c, true
 		}
 	}
@@ -445,16 +445,30 @@ func readConfigForEdit(configPath string) (string, []byte, error) {
 	return configPath, raw, nil
 }
 
-// checkWritable returns an error when the config at path can't be written to,
-// as a write to it would. An edit replaces the file with a new one, which
-// only takes its directory to be writable: a config that is read-only would
-// be edited all the same.
+// checkWritable returns an error when the config at path can't be edited: when
+// it can't be written to, as a write to it would fail, or when the new file
+// that replaces it can't be made in its directory. Replacing it only takes the
+// directory to be writable: a config that is read-only would be edited all
+// the same.
 func checkWritable(path string) error {
 	f, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if err != nil {
 		return fmt.Errorf("the config can't be written (%w): nothing is written", err)
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+
+	// The new file is made next to the file that a symlink points to
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-")
+	if err != nil {
+		return fmt.Errorf("the directory of the config can't be written to (%w): nothing is written", err)
+	}
+	_ = tmp.Close()
+	return os.Remove(tmp.Name())
 }
 
 // writeValidatedConfig writes edited atomically, but only if it is valid YAML

@@ -843,11 +843,18 @@ tasks:
 				continue
 			}
 
-			if project.Path == "." {
+			// Only a directory in the repo, relative to it: one outside of it
+			// (--source-path ~/code) is not of the repo
+			abs, err := core.GetAbsolutePath(configDir, project.Path, project.Name)
+			if err != nil {
+				continue
+			}
+			rel, err := filepath.Rel(configDir, abs)
+			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				continue
 			}
 
-			projectNames = append(projectNames, project.Path)
+			projectNames = append(projectNames, filepath.ToSlash(rel))
 		}
 
 		// Add projects to gitignore file
@@ -950,7 +957,7 @@ func reconcileDiscovered(collected, discovered []Project, fromSource bool, sourc
 	}
 	pl := newPlacer(dirOf, "", knownHost)
 	for _, p := range discovered {
-		pl.disk[diskDir(p)] = p
+		pl.addDisk(diskDir(p), p)
 	}
 
 	var projects []Project
@@ -971,7 +978,7 @@ func reconcileDiscovered(collected, discovered []Project, fromSource bool, sourc
 
 	for _, p := range discovered {
 		// The collected project itself, on disk
-		if _, ok := pl.dirs[diskDir(p)]; ok {
+		if _, ok := pl.owner(diskDir(p)); ok {
 			continue
 		}
 		// The clone of a repo of the source that is reported, as it is cloned
@@ -981,7 +988,7 @@ func reconcileDiscovered(collected, discovered []Project, fromSource bool, sourc
 		}
 		// Another clone of a repo of the source, also through an ssh host
 		// alias
-		if p.URL != "" && slices.ContainsFunc(urls, func(u string) bool { return sameRepository(u, p.URL, knownHost) }) {
+		if p.URL != "" && slices.ContainsFunc(urls, func(u string) bool { return knownSameRepository(u, p.URL, knownHost) }) {
 			continue
 		}
 		if pl.placeClone(p) {

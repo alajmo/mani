@@ -612,6 +612,11 @@ func IsGitWorktree(path string) (bool, error) {
 	if _, err := os.Stat(filepath.Join(gitDir, "commondir")); err == nil {
 		return true, nil
 	}
+	// A worktree of a repo that is moved or removed: its git dir is gone, and
+	// git can't use it
+	if _, err := os.Stat(gitDir); errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
 
 	return false, nil
 }

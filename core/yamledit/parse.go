@@ -260,7 +260,8 @@ func keyEnd(s string) int {
 				depth--
 			}
 		case ':':
-			if depth == 0 && (i+1 >= len(s) || s[i+1] == ' ') {
+			// A blank ends the key: a space or a tab
+			if depth == 0 && (i+1 >= len(s) || s[i+1] == ' ' || s[i+1] == '\t') {
 				return i
 			}
 		}

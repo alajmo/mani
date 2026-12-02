@@ -5,7 +5,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/alajmo/mani/core"
 )
@@ -52,7 +54,7 @@ type placer struct {
 
 	// knownHost reports whether a host is one that the sources list from: two
 	// repos of one owner and name on two of them are two repos (see
-	// sameRepository)
+	// repositoryMatch)
 	knownHost func(host string) bool
 
 	names map[string]Project // what has a name
@@ -85,14 +87,25 @@ func newPlacer(dirOf func(p Project) string, root string, knownHost func(host st
 // take records a project that is in the config already.
 func (pl *placer) take(p Project) {
 	pl.names[p.Name] = p
-	pl.dirs[pl.dirOf(p)] = p
+	pl.dirs[dirKey(pl.dirOf(p))] = p
+}
+
+// owner returns the project whose directory is dir.
+func (pl *placer) owner(dir string) (Project, bool) {
+	p, ok := pl.dirs[dirKey(dir)]
+	return p, ok
+}
+
+// addDisk records a clone that is found on disk, in dir.
+func (pl *placer) addDisk(dir string, clone Project) {
+	pl.disk[dirKey(dir)] = clone
 }
 
 // placeRepo places a repository of a source, which is cloned into its
 // directory on the next sync. It reports whether the repository can be added.
 func (pl *placer) placeRepo(p Project, source string) bool {
 	dir := pl.dirOf(p)
-	owner, dirTaken := pl.dirs[dir]
+	owner, dirTaken := pl.owner(dir)
 
 	// A clone of the repository itself in its directory is the repository,
 	// cloned already
@@ -101,7 +114,7 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 	if !dirTaken {
 		what, held = pl.onDisk(dir)
 	}
-	clonedThere := held && what.repo && sameRepository(what.url, p.URL, pl.knownHost)
+	clonedThere := held && what.repo && knownSameRepository(what.url, p.URL, pl.knownHost)
 
 	// What is in the way of the repository, in its directory or of its name
 	invalid := checkProjectName(p.Name)
@@ -179,7 +192,7 @@ func (pl *placer) placeClone(p Project) bool {
 // it is the one in the directory that sorts first.
 func (pl *placer) cloneElsewhere(p Project) (string, Project, bool) {
 	for _, dir := range slices.Sorted(maps.Keys(pl.disk)) {
-		if clone := pl.disk[dir]; !pl.claimed[dir] && sameRepository(clone.URL, p.URL, pl.knownHost) {
+		if clone := pl.disk[dir]; !pl.claimed[dir] && knownSameRepository(clone.URL, p.URL, pl.knownHost) {
 			return dir, clone, true
 		}
 	}
@@ -189,7 +202,7 @@ func (pl *placer) cloneElsewhere(p Project) (string, Project, bool) {
 // isClaimed reports whether the clone in a directory of disk is that of a
 // repository of a source that is reported as cloned there.
 func (pl *placer) isClaimed(diskDir string) bool {
-	return pl.claimed[diskDir]
+	return pl.claimed[dirKey(diskDir)]
 }
 
 // finish returns the conflicts, once every repository has its place: a
@@ -217,7 +230,7 @@ type diskEntry struct {
 // onDisk returns what is in a directory, and whether there is anything: a
 // clone that was found on disk, or else what is there now.
 func (pl *placer) onDisk(dir string) (diskEntry, bool) {
-	if clone, ok := pl.disk[dir]; ok {
+	if clone, ok := pl.disk[dirKey(dir)]; ok {
 		return diskEntry{repo: true, url: clone.URL}, true
 	}
 
@@ -256,6 +269,21 @@ func describeProject(p Project) string {
 		return p.URL
 	}
 	return "a project without a url"
+}
+
+// caseInsensitiveFS is set where the file systems ignore the case of names by
+// default: Foo and foo are one directory on macOS and Windows.
+var caseInsensitiveFS = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+
+// dirKey returns what tells a directory apart from another one: its path, in
+// lower case where the file systems ignore case. Two projects can't have one
+// directory.
+func dirKey(path string) string {
+	path = filepath.Clean(path)
+	if caseInsensitiveFS {
+		return strings.ToLower(path)
+	}
+	return path
 }
 
 // displayPath is the path of a project as it is written in a config.

@@ -170,3 +170,10 @@ func resetSSHHostNames() {
 	defer sshHostNames.Unlock()
 	sshHostNames.names = map[string]sshHostNameResult{}
 }
+
+// sameRepository reports whether two git URLs are of one repository, also on a
+// guess (see repositoryMatch).
+func sameRepository(a, b string, known func(host string) bool) bool {
+	same, _ := repositoryMatch(a, b, known)
+	return same
+}

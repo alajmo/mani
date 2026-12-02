@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -570,5 +571,33 @@ func TestInitMani_TagsFromWithBlanks(t *testing.T) {
 	}
 	if !strings.Contains(string(config), "tags_from: [fork, topics]") {
 		t.Fatalf("tags_from is not written trimmed:\n%s", config)
+	}
+}
+
+func TestInitMani_GitignoreOfPathsOutsideTheRepo(t *testing.T) {
+	// Only the directories of projects in the repo are written to its
+	// .gitignore, relative to it
+	fakeGH(t)
+	for sourcePath, want := range map[string][]string{
+		filepath.Join(t.TempDir(), "code"): nil,
+		"../code":                          nil,
+		"libs":                             {"libs/alpha", "libs/beta"},
+	} {
+		dir := t.TempDir()
+		gitIn(t, dir, "init", "-q")
+		if _, _, err := InitMani([]string{dir}, core.InitFlags{Source: "github-org/acme", SourcePath: sourcePath, ExcludeArchived: true, SyncGitignore: true}); err != nil {
+			t.Fatal(err)
+		}
+		gitignore, _ := os.ReadFile(filepath.Join(dir, ".gitignore"))
+		var got []string
+		for _, line := range strings.Split(string(gitignore), "\n") {
+			if line != "" && !strings.HasPrefix(line, "#") {
+				got = append(got, line)
+			}
+		}
+		slices.Sort(got)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("--source-path %s: .gitignore has %q, want %q", sourcePath, got, want)
+		}
 	}
 }

@@ -533,11 +533,24 @@ func TestIsGitWorktree(t *testing.T) {
 	}
 	gitIn(t, separate, "init", "-q", "--separate-git-dir="+filepath.Join(dir, "store", "worktrees", "separate.git"))
 
+	// A worktree of a repo that is removed
+	gone := filepath.Join(dir, "gone")
+	if err := os.Mkdir(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, gone, "init", "-q")
+	gitIn(t, gone, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+	gitIn(t, gone, "worktree", "add", "-q", filepath.Join(dir, "orphan"))
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+
 	for path, want := range map[string]bool{
 		repo:                          false,
 		filepath.Join(dir, "linked"):  true,
 		filepath.Join(dir, "of-bare"): true,
 		separate:                      false,
+		filepath.Join(dir, "orphan"):  true,
 	} {
 		got, err := IsGitWorktree(path)
 		if err != nil || got != want {

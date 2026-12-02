@@ -201,12 +201,12 @@ func valueOf(text string) string {
 		}
 		rest := strings.TrimLeft(s[end+1:], " ")
 		if strings.HasPrefix(rest, ":") {
-			return strings.TrimLeft(rest[1:], " ")
+			return strings.TrimLeft(rest[1:], " \t")
 		}
 		return s
 	}
 	if i := keyEnd(s); i >= 0 {
-		return strings.TrimLeft(s[i+1:], " ")
+		return strings.TrimLeft(s[i+1:], " \t")
 	}
 	return s
 }
@@ -257,7 +257,7 @@ type opener struct {
 // classifyValue inspects an inline value and reports whether it opens a
 // multi-line construct that the following lines continue.
 func classifyValue(val string) opener {
-	v := strings.TrimLeft(val, " ")
+	v := strings.TrimLeft(val, " \t")
 	if v == "" {
 		return opener{}
 	}

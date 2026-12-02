@@ -535,9 +535,11 @@ listing of the source is looked up in a listing of all its repositories. A
 repository beyond the `limit` of a source is not left out, only not listed: its
 clone is added. A project that is in the config already is kept.
 
-Every project has a name and a directory of its own. A new repository whose
-name or directory is in use is not added, and is not renamed to make it fit:
-`mani refresh` lists it as not added, with what is in its way, on every run.
+Every project has a name and a directory of its own. On macOS and Windows,
+whose file systems ignore case, `Foo` and `foo` are one directory. A new
+repository whose name or directory is in use is not added, and is not renamed
+to make it fit: `mani refresh` lists it as not added, with what is in its way,
+on every run.
 Add it by hand under another name with `mani project add <name> --url <url>`,
 or leave it out with `exclude:`. When two sources have a repository of the same
 name, the first source in the list keeps the name. A repository whose directory
@@ -558,9 +560,11 @@ isn't installed, the host of an ssh URL that is not github.com, gitlab.com,
 bitbucket.org, codeberg.org, gitea.com, or a host that a source lists from, is
 taken for a possible alias. The host of an https URL is never an alias. A
 project on a possible alias is never taken for gone upstream: when its source
-doesn't list it, it is listed as possibly gone, and is not pruned. A
-project and a repository of a source are matched in the same way, so a project
-through an alias is the repository, whatever its name and directory. A clone
+doesn't list it, it is listed as possibly gone, and is not pruned. Nor is it
+taken for a repository of the source, which is listed as not added, and a
+clone on a possible alias is a repository of its own. A project and a
+repository of a source are matched in the same way, so a project through an
+alias is the repository, whatever its name and directory. A clone
 through an alias is looked up in the listing of its source as well: what the
 source leaves out is not added, and a repository that is gone is reported.
 

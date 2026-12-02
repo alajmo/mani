@@ -241,20 +241,25 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 
 		// A project through an ssh host alias is of the repo on the host of
 		// the source
-		// When ssh can't tell, it may be: a project that is not listed is
-		// possibly gone, and never pruned
+		// When ssh can't tell, it may be: such a project is not the repo on
+		// a guess. When the source doesn't list the repo, it is possibly
+		// gone, and is never pruned. When it does, the repo is reported
+		// when it is new (see ofProject).
 		onHost := map[string]string{}
-		guessed := map[string]bool{}
+		guessedURL := map[string]string{}
 		for _, p := range existing {
 			if p.URL == "" {
 				continue
 			}
-			url, guess, err := listing.onHost(p.URL, knownHost)
+			url, guessed, err := listing.onHost(p.URL, knownHost)
 			if err != nil {
 				return nil, err
 			}
-			onHost[p.URL] = url
-			guessed[p.URL] = guess
+			if guessed {
+				guessedURL[p.URL] = url
+			} else {
+				onHost[p.URL] = url
+			}
 		}
 		hostOf := func(url string) string {
 			if u, ok := onHost[url]; ok {
@@ -291,13 +296,25 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			}
 			staleSeen[p.Name] = true
 
-			switch {
-			case state == upstreamUnknown:
+			if state == upstreamUnknown {
 				result.Unconfirmed = append(result.Unconfirmed, p)
-			case guessed[p.URL]:
-				result.Unresolved = append(result.Unresolved, p)
-			default:
+			} else {
 				gone = append(gone, p)
+			}
+		}
+
+		for _, p := range existing {
+			url, ok := guessedURL[p.URL]
+			if !ok || staleSeen[p.Name] {
+				continue
+			}
+			state, err := listing.state(existenceKey(url))
+			if err != nil {
+				return nil, err
+			}
+			if state != upstreamExists {
+				staleSeen[p.Name] = true
+				result.Unresolved = append(result.Unresolved, p)
 			}
 		}
 	}
@@ -365,33 +382,37 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// imports. A repo is a project when the URL of one is of the repo, in
 	// whichever form: through an ssh host alias as well. They are matched now
 	// that the paths and ssh hosts of the instances of the sources are known.
-	var projectURLs []string
+	var withURL []Project
 	for _, set := range [][]Project{existing, configured} {
 		for _, p := range set {
 			if p.URL != "" {
-				projectURLs = append(projectURLs, p.URL)
+				withURL = append(withURL, p)
 			}
 		}
 	}
-	ofProject := func(url string) []string {
-		var of []string
-		for _, u := range projectURLs {
-			if sameRepository(u, url, knownHost) {
-				of = append(of, u)
+	// ofProject returns the URLs of the projects that are of the repo of a
+	// URL, and a project that may be of it, when ssh can't tell
+	ofProject := func(url string) (of []string, maybe *Project) {
+		for i, p := range withURL {
+			switch same, guessed := repositoryMatch(p.URL, url, knownHost); {
+			case same && !guessed:
+				of = append(of, p.URL)
+			case same && maybe == nil:
+				maybe = &withURL[i]
 			}
 		}
-		return of
+		return of, maybe
 	}
 	knownDir := map[string]bool{}
 	for _, p := range existing {
-		knownDir[dirOf(p)] = true
+		knownDir[dirKey(dirOf(p))] = true
 		if !removed[p.Name] {
 			pl.take(p)
 		}
 	}
 	for _, p := range configured {
 		// The paths of the loaded config are absolute
-		knownDir[filepath.Clean(p.Path)] = true
+		knownDir[dirKey(p.Path)] = true
 		// A project that another config defines as well is a project still
 		// when it is removed from this one: it keeps its name and directory
 		if !removed[p.Name] || len(p.DefinedElsewhere(configPath)) > 0 {
@@ -410,7 +431,8 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			// Already a project, with the URL of the repo in another form
 			// than the one of the source (an ssh host alias), in this config
 			// or in an imported one
-			if len(ofProject(p.URL)) > 0 {
+			of, maybe := ofProject(p.URL)
+			if len(of) > 0 {
 				continue
 			}
 			if addedSeen[projectKey(p)] {
@@ -418,8 +440,18 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			}
 			addedSeen[projectKey(p)] = true
 
+			// A project that may be the repo: it is not added on a guess,
+			// and is reported
+			if maybe != nil {
+				host, _, _ := parseGitURL(maybe.URL)
+				sourceHost, _, _ := parseGitURL(p.URL)
+				_, dirTaken := pl.owner(dirOf(p))
+				pl.conflict(p, srcs[i].Label(), fmt.Sprintf("it may be the project %s, %s: ssh can't tell whether %s is an alias of %s", maybe.Name, maybe.URL, host, sourceHost), !dirTaken)
+				continue
+			}
+
 			// Already a project, without a URL, in the directory of the repo
-			if owner, ok := pl.dirs[dirOf(p)]; ok && owner.URL == "" {
+			if owner, ok := pl.owner(dirOf(p)); ok && owner.URL == "" {
 				continue
 			}
 
@@ -484,10 +516,10 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		// The directory of a project that is removed still holds its clone
 		for _, p := range found {
 			dir := foundDir(p)
-			if _, kept := pl.dirs[dir]; !kept {
+			if _, kept := pl.owner(dir); !kept {
 				clone := p
 				clone.Path = writtenPath(dir)
-				pl.disk[dir] = clone
+				pl.addDisk(dir, clone)
 			}
 		}
 	}
@@ -506,13 +538,14 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// directory, is a project of its own, as it is for `mani init`.
 	isKnown := func(url string) (bool, error) {
 		for _, c := range candidates {
-			if sameRepository(c.project.URL, url, knownHost) {
+			if knownSameRepository(c.project.URL, url, knownHost) {
 				return true, nil
 			}
 		}
 		// Knowing a repo of a source may take a listing to be fetched, which
 		// is only needed for a clone of the repo of a project
-		for _, u := range ofProject(url) {
+		of, _ := ofProject(url)
+		for _, u := range of {
 			for _, of := range []string{u, url} {
 				if owned, err := ofSource(of); err != nil || owned {
 					return owned, err
@@ -523,13 +556,13 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	}
 	for _, p := range found {
 		dir := foundDir(p)
-		if knownDir[dir] {
+		if knownDir[dirKey(dir)] {
 			continue
 		}
-		knownDir[dir] = true // guard against the same directory twice
+		knownDir[dirKey(dir)] = true // guard against the same directory twice
 
 		// The clone of a repo of a source that is added
-		if _, ok := pl.dirs[dir]; ok {
+		if _, ok := pl.owner(dir); ok {
 			continue
 		}
 		// The clone of a repo of a source that is reported, as it is cloned in
@@ -935,11 +968,9 @@ func (l *sourceListing) onHost(rawURL string, known func(host string) bool) (url
 	}
 	for _, h := range slices.Sorted(maps.Keys(l.hosts)) {
 		listed := "https://" + h + "/" + repo
-		if !sameRepository(rawURL, listed, known) {
-			continue
+		if same, guessed := repositoryMatch(rawURL, listed, known); same {
+			return listed, guessed, nil
 		}
-		_, told := connectedHost(rawURL, host)
-		return listed, !told && instanceHost(host) != instanceHost(h), nil
 	}
 	return rawURL, false, nil
 }
@@ -951,8 +982,10 @@ func (l *sourceListing) onHost(rawURL string, known func(host string) bool) (url
 //
 // What a repo is, is only known from a listing. A repo that the listing leaves
 // out is looked up in the complete listing, which is fetched once.
+//
+// The wiki of a repo (owner/name.wiki.git) is left out with the repo.
 func (l *sourceListing) leavesOut(rawURL string) (bool, error) {
-	key := "url:" + urlKey(rawURL)
+	key := existenceKey(rawURL)
 	if l.leftOut[key] {
 		return true, nil
 	}
@@ -960,7 +993,7 @@ func (l *sourceListing) leavesOut(rawURL string) (bool, error) {
 		return false, err
 	}
 	_, repo, _ := parseGitURL(rawURL)
-	if l.src.ExcludesRepo(path.Base(repo)) {
+	if l.src.ExcludesRepo(path.Base(strings.TrimSuffix(repo, ".wiki"))) {
 		return true, nil
 	}
 
@@ -1229,7 +1262,15 @@ var publicHosts = map[string]bool{
 	"gitea.com":     true,
 }
 
-// sameRepository reports whether two git URLs are of one repository: the same
+// knownSameRepository reports whether two git URLs are of one repository, and
+// not on a guess (see repositoryMatch). Nothing is skipped or taken for a repo
+// on a guess.
+func knownSameRepository(a, b string, known func(host string) bool) bool {
+	same, guessed := repositoryMatch(a, b, known)
+	return same && !guessed
+}
+
+// repositoryMatch reports whether two git URLs are of one repository: the same
 // owner and name, on one host. A repo without a remote is no clone of anything.
 //
 // The host is the one that is connected to. The host of an ssh URL may be a
@@ -1241,35 +1282,42 @@ var publicHosts = map[string]bool{
 //
 // When ssh can't tell what a host is, as when it isn't installed, the host of
 // an ssh URL that is not known (a public host, or a host that a source lists
-// from) may be an alias of the other one. The host of an https URL is never an
-// alias: it is the host that is connected to.
-func sameRepository(a, b string, known func(host string) bool) bool {
+// from) may be an alias of the other one: they are the same repository on a
+// guess, and guessed is set. The host of an https URL is never an alias: it is
+// the host that is connected to.
+func repositoryMatch(a, b string, known func(host string) bool) (same, guessed bool) {
 	if a == "" || b == "" {
-		return false
+		return false, false
 	}
 
 	hostA, repoA, okA := parseGitURL(a)
 	hostB, repoB, okB := parseGitURL(b)
 	if !okA || !okB {
-		return strings.TrimSpace(a) == strings.TrimSpace(b)
+		return strings.TrimSpace(a) == strings.TrimSpace(b), false
 	}
 	if repoA != repoB {
-		return false
+		return false, false
 	}
 	if hostA == hostB {
-		return true
+		return true, false
 	}
 
 	connectedA, okA := connectedHost(a, hostA)
 	connectedB, okB := connectedHost(b, hostB)
 	if okA && okB {
-		return connectedA == connectedB
+		return connectedA == connectedB, false
+	}
+	if instanceHost(hostA) == instanceHost(hostB) {
+		return true, false
 	}
 
 	mayBeAlias := func(rawURL, host string) bool {
 		return isSSHURL(rawURL) && !publicHosts[instanceHost(host)] && (known == nil || !known(host))
 	}
-	return instanceHost(hostA) == instanceHost(hostB) || mayBeAlias(a, hostA) || mayBeAlias(b, hostB)
+	if mayBeAlias(a, hostA) || mayBeAlias(b, hostB) {
+		return true, true
+	}
+	return false, false
 }
 
 // connectedHost returns the host of the instance that a git URL is of, with the

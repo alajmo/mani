@@ -557,6 +557,51 @@ func TestEdit_ReadOnlyConfig(t *testing.T) {
 	}
 }
 
+func TestEdit_ConfigInADirectoryThatIsReadOnly(t *testing.T) {
+	// The new file that replaces the config can't be made: that is said
+	// before anything is asked
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to any directory")
+	}
+	input := "projects:\n  a:\n    url: x\n"
+	path := writeConfig(t, input)
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+	_, inConfig := ProjectInConfig(path, "a")
+	for what, err := range map[string]error{
+		"add":       AddProject(path, Project{Name: "b", Path: "b", URL: "y"}, nil),
+		"in config": inConfig,
+	} {
+		if want := "the directory of the config can't be written to"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want one containing %q", what, err, want)
+		}
+	}
+	if got := readConfig(t, path); got != input {
+		t.Fatalf("the config was modified: %q", got)
+	}
+}
+
+func TestEdit_TabAfterTheColonOfAKey(t *testing.T) {
+	// A tab is a blank after the colon of a key, as a space is
+	for _, input := range []string{
+		"projects:\t# managed\n  a:\n    url: x\n",
+		"projects:\n  a:\t\n    url: x\n    desc:\t|\n      text\n\n      more\n  b:\n    url: y\n",
+	} {
+		path := writeConfig(t, input)
+		if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}, nil); err != nil {
+			t.Errorf("%q: add: %v", input, err)
+			continue
+		}
+		if err := RemoveProject(path, "new"); err != nil {
+			t.Errorf("%q: rm: %v", input, err)
+		}
+	}
+}
+
 func TestAddRemoveProject_NameThatNeedsQuoting(t *testing.T) {
 	input := "projects:\n  a:\n    url: x\n"
 	path := writeConfig(t, input)
