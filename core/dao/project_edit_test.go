@@ -309,6 +309,9 @@ func TestYamlQuote_SingleLine(t *testing.T) {
 		strings.Repeat("a long description ", 20) + "\nwith a second line",
 		"tab\there and \"quotes\" and 'single' and \\ backslash",
 		"unicode ü → ✓\nsecond",
+		"🚀: launch",
+		"x\u0085y",
+		"bell\a",
 	} {
 		quoted := yamlQuote(s)
 		if strings.Contains(quoted, "\n") {
@@ -599,6 +602,56 @@ func TestEdit_TabAfterTheColonOfAKey(t *testing.T) {
 		if err := RemoveProject(path, "new"); err != nil {
 			t.Errorf("%q: rm: %v", input, err)
 		}
+	}
+}
+
+func TestYamlQuote_PrintableCharactersAsTheyAre(t *testing.T) {
+	// yaml.Marshal escapes an emoji (\U0001F680), which YAML writes as it is
+	for s, want := range map[string]string{
+		"rocket🚀":          "rocket🚀",
+		"café":             "café",
+		"launch 🚀 at noon": "launch 🚀 at noon",
+		"🚀: launch":        `"🚀: launch"`,
+		"yes":              `"yes"`,
+		"- 🚀":              `"- 🚀"`,
+	} {
+		if got := yamlQuote(s); got != want {
+			t.Errorf("yamlQuote(%q) = %s, want %s", s, got, want)
+		}
+	}
+}
+
+func TestEdit_ProjectNamesWithEmojiAndEscapes(t *testing.T) {
+	// A project with an emoji in its name is written as it is, and a key with
+	// escapes (written by mani before) is read as YAML reads it: the config
+	// can be edited
+	for _, input := range []string{
+		"projects:\n  \"rocket\\U0001F680\":\n    url: x\n",
+		"projects:\n  \"x\\Ny\":\n    url: x\n",
+		"projects:\n  rocket🚀:\n    url: x\n",
+	} {
+		path := writeConfig(t, input)
+		if err := AddProject(path, Project{Name: "new", Path: "new", URL: "u"}, nil); err != nil {
+			t.Errorf("%q: add: %v", input, err)
+			continue
+		}
+		if err := RemoveProject(path, "new"); err != nil {
+			t.Errorf("%q: rm: %v", input, err)
+		}
+		if got := readConfig(t, path); got != input {
+			t.Errorf("%q: adding and removing changed the config: %q", input, got)
+		}
+	}
+
+	path := writeConfig(t, "projects:\n")
+	if err := AddProject(path, Project{Name: "rocket🚀", Path: "rocket🚀", URL: "u", Desc: "Launch 🚀"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := readConfig(t, path), "projects:\n  rocket🚀:\n    url: u\n    desc: Launch 🚀\n"; got != want {
+		t.Fatalf("config = %q, want %q", got, want)
+	}
+	if err := RemoveProject(path, "rocket🚀"); err != nil {
+		t.Fatal(err)
 	}
 }
 

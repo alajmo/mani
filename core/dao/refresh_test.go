@@ -3420,3 +3420,25 @@ func TestRefresh_ConfigOfOnlyComments(t *testing.T) {
 		t.Fatalf("config:\n%q\nwant:\n%q", got, want)
 	}
 }
+
+func TestRefresh_HostThatSSHCantTellOfARepoThatAnotherSourceLists(t *testing.T) {
+	// Two sources have an owner of one name. The project through a host that
+	// ssh can't tell may be of the repo of either: one lists it, and it is
+	// not possibly gone.
+	fakeSSHConfig(t, nil, false)
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+	path := writeConfig(t, "sources:\n  - source: codeberg/acme\n  - source: github/acme\nprojects:\n  api:\n    url: git@work:acme/api.git\n  old:\n    url: git@work:acme/old.git\n")
+	fetch := projectsFetch(func(_ context.Context, src sources.Source) ([]Project, error) {
+		if src.Label() == "github/acme" {
+			return []Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}}, nil
+		}
+		return []Project{{Name: "web", Path: "web", URL: "git@codeberg.org:acme/web.git"}}, nil
+	})
+	res, err := refreshMani(path, false, true, fetch, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Unresolved); !reflect.DeepEqual(got, []string{"old"}) {
+		t.Fatalf("possibly gone = %v, want [old]", got)
+	}
+}

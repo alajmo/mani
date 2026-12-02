@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+	"unicode"
 
 	"github.com/alajmo/mani/core"
 	"github.com/alajmo/mani/core/sources"
@@ -462,16 +463,33 @@ func (c Config) EditProject(name string) error {
 // line since it's written after a key that is on a line of its own.
 // We use yaml.Marshal so anything with special characters (colons, leading
 // hyphens, quotes) is properly escaped.
+//
+// yaml.Marshal escapes the characters that it takes for not printable, an
+// emoji among them (\U0001F680), which YAML writes as they are. Whether s is
+// quoted is decided with those characters taken for a letter, and they are
+// written as they are.
 func yamlQuote(s string) string {
-	out, err := yaml.Marshal(s)
+	probe := strings.Map(func(r rune) rune {
+		if r > unicode.MaxASCII && unicode.IsPrint(r) {
+			return 'x'
+		}
+		return r
+	}, s)
+	out, err := yaml.Marshal(probe)
 	if quoted := strings.TrimRight(string(out), "\n"); err == nil && !strings.Contains(quoted, "\n") {
-		return quoted
+		switch {
+		case quoted == probe:
+			// Plain, with the characters that it has
+			return s
+		case probe == s && !strings.Contains(quoted, `\`):
+			return quoted
+		}
 	}
 
 	// A string with newlines is marshaled as a block scalar, which spans
 	// several lines and has to be indented relative to its key. A double
 	// quoted scalar holds the same string on one line. Go's quoting only uses
-	// escapes that YAML has as well.
+	// escapes that YAML has as well, and keeps what can be printed.
 	return strconv.Quote(s)
 }
 

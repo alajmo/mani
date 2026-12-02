@@ -220,6 +220,11 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// have the URL of one repo, and both are stale when it is gone.
 	addedSeen := make(map[string]bool)
 	staleSeen := make(map[string]bool)
+
+	// The projects through a host that ssh can't tell, which may be of a repo
+	// of a source: those that a source lists, and those that one doesn't
+	guessedListed := map[string]bool{}
+	var guessedGone []Project
 	var listings []*sourceListing
 	var addedBySource [][]Project
 
@@ -312,19 +317,28 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			}
 		}
 
+		// Possibly gone when no source lists it: which is known when all
+		// of them are read
 		for _, p := range existing {
 			url, ok := guessedURL[p.URL]
-			if !ok || staleSeen[p.Name] {
+			if !ok || guessedListed[p.Name] {
 				continue
 			}
 			state, err := listing.state(existenceKey(url))
 			if err != nil {
 				return nil, err
 			}
-			if state != upstreamExists {
-				staleSeen[p.Name] = true
-				result.Unresolved = append(result.Unresolved, p)
+			if state == upstreamExists {
+				guessedListed[p.Name] = true
+			} else if !slices.ContainsFunc(guessedGone, func(g Project) bool { return g.Name == p.Name }) {
+				guessedGone = append(guessedGone, p)
 			}
+		}
+	}
+	for _, p := range guessedGone {
+		if !guessedListed[p.Name] && !staleSeen[p.Name] {
+			staleSeen[p.Name] = true
+			result.Unresolved = append(result.Unresolved, p)
 		}
 	}
 

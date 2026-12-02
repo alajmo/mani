@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Parse reads src into a Document. The top level is expected to be a block
@@ -270,9 +272,15 @@ func keyEnd(s string) int {
 	return -1
 }
 
+// unquoteKey returns the key that a quoted scalar is, with its escapes
+// (\U0001F680, \N, \x85) as YAML reads them.
 func unquoteKey(tok string) string {
 	if len(tok) < 2 {
 		return tok
+	}
+	var key string
+	if err := yaml.Unmarshal([]byte(tok), &key); err == nil {
+		return key
 	}
 	inner := tok[1 : len(tok)-1]
 	if tok[0] == '\'' {
