@@ -45,7 +45,8 @@ to also remove it. The projects that would be removed are listed first, and you
 are asked to confirm, unless --force is given. Without a terminal to ask on
 (in a script), the refresh stops with an error, and nothing is written: pass
 --force. When the removal is declined, the refresh goes on as it does without
---prune.
+--prune. A project that a target or a task names is not removed: the refresh
+stops with an error, also with --dry-run, and nothing is written.
 
 A repository is only known to be gone when its source lists everything there
 is: the repositories of the account that is logged in to the provider's CLI
@@ -186,7 +187,7 @@ to be installed and authenticated:
 
 			// The projects of the loaded config, to know which repositories
 			// are projects already, including those of imported configs
-			res, err := dao.RefreshMani(config.Path, prune, dryRun, autoDiscoveryOverride, config.ProjectList, confirmPrune)
+			res, err := dao.RefreshMani(config.Path, prune, dryRun, autoDiscoveryOverride, config, confirmPrune)
 			core.CheckIfError(err)
 
 			printRefreshSummary(res, pruned)

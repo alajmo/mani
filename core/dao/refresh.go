@@ -101,12 +101,13 @@ var discoverLocal = FindVCSystems
 // (used to plumb the --auto-discovery CLI flag); nil falls back to the field,
 // which itself defaults to true.
 //
-// configured holds the projects of the loaded config: those of configPath and
-// of every config it imports, with resolved (absolute) paths. They tell refresh
+// loaded is the loaded config. Its projects are those of configPath and of
+// every config it imports, with resolved (absolute) paths. They tell refresh
 // which repositories are projects already, so that a project defined in an
 // imported config isn't added to configPath as well. Only the projects in
-// configPath itself are ever edited or pruned. When nil, only the projects in
-// configPath are known.
+// configPath itself are ever edited or pruned. A project that targets or tasks
+// name is not pruned: the refresh stops with an error. When nil, only the
+// projects in configPath are known.
 //
 // confirmPrune is asked before projects are pruned, with the projects that are
 // gone upstream. It is asked once, and before anything is written. When it
@@ -117,11 +118,15 @@ var discoverLocal = FindVCSystems
 //
 // If configPath is empty, it's resolved via the standard ACCEPTABLE_FILE_NAMES
 // chain in the current directory.
-func RefreshMani(configPath string, prune, dryRun bool, autoDiscovery *bool, configured []Project, confirmPrune func(gone []Project) (bool, error)) (*RefreshResult, error) {
-	return refreshMani(configPath, prune, dryRun, defaultFetch, autoDiscovery, configured, confirmPrune)
+func RefreshMani(configPath string, prune, dryRun bool, autoDiscovery *bool, loaded *Config, confirmPrune func(gone []Project) (bool, error)) (*RefreshResult, error) {
+	return refreshMani(configPath, prune, dryRun, defaultFetch, autoDiscovery, loaded, confirmPrune)
 }
 
-func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDiscovery *bool, configured []Project, confirmPrune func(gone []Project) (bool, error)) (*RefreshResult, error) {
+func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDiscovery *bool, loaded *Config, confirmPrune func(gone []Project) (bool, error)) (*RefreshResult, error) {
+	var configured []Project
+	if loaded != nil {
+		configured = loaded.ProjectList
+	}
 	// The paths of instances are learned from the listings of this refresh
 	resetInstancePaths()
 
@@ -143,7 +148,11 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		return nil, fmt.Errorf("parsing %s: %w", configPath, err)
 	}
 	doc := documentNode(&root)
-	if doc == nil || doc.Kind != yaml.MappingNode {
+	if doc.Kind == 0 || doc.Kind == yaml.DocumentNode && len(doc.Content) == 0 {
+		// A config of only comments, or empty: it has nothing yet
+		doc = &yaml.Node{Kind: yaml.MappingNode}
+	}
+	if doc.Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("%s: top-level is not a YAML mapping", configPath)
 	}
 
@@ -323,6 +332,13 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// confirmed. The question is asked once for all sources, and here: what
 	// follows (the directory and name a removed project leaves behind, and the
 	// edit itself) depends on the answer.
+	// A project that targets or tasks name would then not exist: nothing is
+	// pruned, also not in a dry run
+	if prune && len(gone) > 0 && loaded != nil {
+		if err := loaded.CheckRemovable(projectNames(gone), configPath); err != nil {
+			return nil, fmt.Errorf("%s: %w", configPath, err)
+		}
+	}
 	if prune && len(gone) > 0 && !dryRun && confirmPrune != nil {
 		// Not asked about a config that can't be edited: one that can't be
 		// written to, or whose projects can't be removed from it
@@ -499,7 +515,14 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			if _, err := os.Stat(root); root != configDir && errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			clones, err := discoverLocal(root)
+			// A walk doesn't follow a project_dir that is a symlink
+			walked := root
+			if root != configDir {
+				if resolved, err := filepath.EvalSymlinks(root); err == nil {
+					walked = resolved
+				}
+			}
+			clones, err := discoverLocal(walked)
 			if err != nil {
 				return nil, fmt.Errorf("discovering local repositories in %s: %w", root, err)
 			}
@@ -849,12 +872,23 @@ func (l *sourceListing) owns(rawURL string) (bool, error) {
 // the directory of the config, and project_dir when it is outside of it
 // (project_dir: ../repos). Not a project_dir that holds the directory of the
 // config (.., ~): its other repos are not of the workspace.
+//
+// The directories are compared as they are, with symlinks resolved: a
+// project_dir that is a symlink to a directory elsewhere is walked, as a walk
+// doesn't follow one.
 func discoveryRoots(configDir, projectDir string) []string {
 	within := func(dir, parent string) bool {
 		rel, err := filepath.Rel(parent, dir)
 		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 	}
-	if within(projectDir, configDir) || within(configDir, projectDir) {
+	resolve := func(dir string) string {
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			return resolved
+		}
+		return dir
+	}
+	config, project := resolve(configDir), resolve(projectDir)
+	if within(project, config) || within(config, project) {
 		return []string{configDir}
 	}
 	return []string{configDir, projectDir}

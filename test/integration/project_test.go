@@ -272,6 +272,17 @@ second line" --color=false
 			`,
 			WantErr: true,
 		},
+
+		{
+			// The target and the task would name a project that doesn't exist
+			TestName:   "Error when removing a project that a target and a task name",
+			InputFiles: []string{},
+			TestCmd: `
+			printf 'projects:\n  alpha:\n    url: git@github.com:acme/alpha.git\n  delta:\n    url: git@github.com:acme/delta.git\ntargets:\n  backend:\n    projects: [delta, alpha]\ntasks:\n  hi:\n    cmd: echo hi\n    target:\n      projects: [delta]\n' > mani.yaml;
+			mani project rm delta --force --color=false
+			`,
+			WantErr: true,
+		},
 	}
 
 	for i, tt := range cases {

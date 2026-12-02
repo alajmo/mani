@@ -369,6 +369,8 @@ func TestCheckDocumentMarkers(t *testing.T) {
 		"projects: {}\n...\n":                       "line 2: a mani config can't have the YAML document marker `...`",
 		"projects: {}\n---\ntasks: {}\n":            "line 2: a mani config can't have the YAML document marker `---`",
 		"projects: {}\n---\t\n":                     "line 2: a mani config can't have the YAML document marker `---`",
+		// After a byte order mark
+		"\xef\xbb\xbf---\nprojects: {}\n": "line 1: a mani config can't have the YAML document marker `---`",
 	} {
 		err := checkDocumentMarkers([]byte(dat))
 		if want == "" {

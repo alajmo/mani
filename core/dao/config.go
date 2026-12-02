@@ -150,6 +150,9 @@ func getUserConfigFile(userConfigPath string) *string {
 // tab. It can't be part of a value: YAML takes such a line for a marker wherever
 // it is.
 func checkDocumentMarkers(dat []byte) error {
+	// Before the byte order mark that some editors write at the start of a
+	// file
+	dat = bytes.TrimPrefix(dat, utf8BOM)
 	for i, line := range strings.Split(string(dat), "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		for _, marker := range []string{"---", "..."} {

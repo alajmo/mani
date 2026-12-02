@@ -1336,3 +1336,23 @@ func TestAddProject_ConfigOfOnlyComments(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectInConfig_ReadOnlyConfig(t *testing.T) {
+	// A project that only an imported config defines is not removed from
+	// the config, which isn't edited: that it can't be written to is no
+	// reason. One that the config defines is removed from it, which must be
+	// writable.
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to any file")
+	}
+	path := writeConfig(t, "import:\n  - shared.yaml\nprojects:\n  a:\n    url: x\n")
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if defined, err := ProjectInConfig(path, "lib"); defined || err != nil {
+		t.Fatalf("lib: defined = %v, err = %v; want not defined", defined, err)
+	}
+	if _, err := ProjectInConfig(path, "a"); err == nil || !strings.Contains(err.Error(), "the config can't be written") {
+		t.Fatalf("a: err = %v, want the config can't be written", err)
+	}
+}

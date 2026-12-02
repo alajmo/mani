@@ -3,6 +3,7 @@ package dao
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -723,7 +724,7 @@ func TestRefresh_DiscoverySkipsProjectsOfImportedConfigs(t *testing.T) {
 		}, nil
 	})
 
-	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, configured, nil)
+	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, &Config{ProjectList: configured}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -767,7 +768,7 @@ func TestRefresh_SourceSkipsProjectsOfImportedConfigs(t *testing.T) {
 	})
 	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
 
-	res, err := refreshMani(path, true, false, fetch, nil, configured, nil)
+	res, err := refreshMani(path, true, false, fetch, nil, &Config{ProjectList: configured}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2788,7 +2789,7 @@ func TestRefresh_PruneOfAProjectThatAnImportDefines(t *testing.T) {
 		return sourceRepos{Projects: []Project{{Name: "web", Path: "web", URL: "git@github.com:acme/web.git"}}}, nil
 	}
 	off := false
-	res, err := refreshMani(path, true, true, fetch, &off, configured, nil)
+	res, err := refreshMani(path, true, true, fetch, &off, &Config{ProjectList: configured}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2807,7 +2808,7 @@ func TestRefresh_PruneOfAProjectThatAnImportDefines(t *testing.T) {
 
 	// Defined in the config only, the name is free
 	configured[0].definedIn = []string{path}
-	res, err = refreshMani(path, true, true, fetch, &off, configured, nil)
+	res, err = refreshMani(path, true, true, fetch, &off, &Config{ProjectList: configured}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2975,7 +2976,7 @@ func TestRefresh_ProjectThroughAnSSHHostAliasInAnotherDirectory(t *testing.T) {
 	// A project of an imported config
 	path = writeConfig(t, "sources:\n  - source: github/acme\nprojects:\n  web:\n    url: git@github.com:acme/web.git\n")
 	imported := []Project{{Name: "my-api", Path: filepath.Join(filepath.Dir(path), "lib", "api"), URL: "ssh://git@work/acme/api.git"}}
-	res, err = refreshMani(path, false, false, listed, nil, imported, nil)
+	res, err = refreshMani(path, false, false, listed, nil, &Config{ProjectList: imported}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3305,5 +3306,117 @@ func TestRefresh_WikiOfARepoThatIsLeftOut(t *testing.T) {
 	}
 	if got := names(res.Added); !reflect.DeepEqual(got, []string{"alpha.wiki"}) {
 		t.Fatalf("added = %v, want [alpha.wiki]", got)
+	}
+}
+
+func TestRefresh_PruneOfAProjectThatTargetsAndTasksName(t *testing.T) {
+	// A target and a task name delta: removed, they would name a project that
+	// doesn't exist. Nothing is pruned, also not in a dry run, and nothing is
+	// asked. A project that an imported config defines as well stays a
+	// project, and is pruned.
+	input := `import:
+  - shared.yaml
+sources:
+  - source: github/acme
+projects:
+  alpha:
+    url: git@github.com:acme/alpha.git
+  delta:
+    url: git@github.com:acme/delta.git
+  lib:
+    url: git@github.com:acme/lib.git
+targets:
+  backend:
+    projects: [delta, lib, alpha]
+tasks:
+  hi:
+    cmd: echo hi
+    target:
+      projects: [delta]
+  ho:
+    cmd: echo ho
+    target: backend
+`
+	config, dir, err := readTestConfig(t, map[string]string{
+		"mani.yaml":   input,
+		"shared.yaml": "projects:\n  lib:\n    url: git@github.com:acme/lib.git\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "mani.yaml")
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+	listed := fixedFetch([]Project{{Name: "alpha", Path: "alpha", URL: "git@github.com:acme/alpha.git"}})
+
+	asked := false
+	confirm := func([]Project) (bool, error) { asked = true; return true, nil }
+	for _, dryRun := range []bool{true, false} {
+		_, err := refreshMani(path, true, dryRun, listed, nil, &config, confirm)
+		want := "project `delta` is named by target `backend`, task `hi`: remove it from there first. Nothing is removed"
+		if !strings.HasSuffix(fmt.Sprint(err), want) {
+			t.Fatalf("dry run %v: err = %v, want %q", dryRun, err, want)
+		}
+	}
+	if asked {
+		t.Fatal("asked to confirm a prune that can't be made")
+	}
+	if got := readConfig(t, path); got != input {
+		t.Fatalf("the config was modified:\n%s", got)
+	}
+
+	// Not named, lib is pruned from the config
+	if err := config.CheckRemovable([]string{"lib"}, path); err != nil {
+		t.Fatalf("lib: %v", err)
+	}
+}
+
+func TestRefresh_ClonesInAProjectDirThatIsASymlink(t *testing.T) {
+	// project_dir is a symlink, in the directory of the config, to a
+	// directory elsewhere: a walk of the directory of the config doesn't
+	// follow it, and it is walked on its own
+	path := writeConfig(t, "project_dir: repos\nprojects:\n")
+	configDir := filepath.Dir(path)
+	data := filepath.Join(t.TempDir(), "repos")
+	if err := os.Mkdir(data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(data, filepath.Join(configDir, "repos")); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+	resolved, err := filepath.EvalSymlinks(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withDiscoverLocal(t, func(root string) ([]Project, error) {
+		if root == resolved {
+			return []Project{{Name: "zeta", Path: "zeta", URL: "git@github.com:me/zeta.git"}}, nil
+		}
+		return nil, nil
+	})
+
+	res, err := refreshMani(path, false, true, fixedFetch(nil), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Added) != 1 || res.Added[0].Name != "zeta" || res.Added[0].Path != "zeta" {
+		t.Fatalf("added = %+v, want zeta in zeta", res.Added)
+	}
+}
+
+func TestRefresh_ConfigOfOnlyComments(t *testing.T) {
+	// A config that has nothing yet is refreshed as one without projects
+	path := writeConfig(t, "# my workspace\n")
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{{Name: "api", Path: "api", URL: "git@github.com:me/api.git"}}, nil
+	})
+	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"api"}) {
+		t.Fatalf("added = %v, want [api]", got)
+	}
+	if got, want := readConfig(t, path), "# my workspace\nprojects:\n  api:\n    url: git@github.com:me/api.git\n"; got != want {
+		t.Fatalf("config:\n%q\nwant:\n%q", got, want)
 	}
 }

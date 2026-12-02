@@ -1,0 +1,13 @@
+projects:
+  alpha:
+    url: git@github.com:acme/alpha.git
+  delta:
+    url: git@github.com:acme/delta.git
+targets:
+  backend:
+    projects: [delta, alpha]
+tasks:
+  hi:
+    cmd: echo hi
+    target:
+      projects: [delta]

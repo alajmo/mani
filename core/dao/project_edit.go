@@ -264,11 +264,42 @@ func RemoveProject(configPath string, name string) error {
 	return writeValidatedConfig(configPath, raw, ydoc.Bytes(), nil, []string{name})
 }
 
+// CheckRemovable returns an error when targets or tasks of the config name a
+// project of names, which would then not exist: a project that is removed
+// from the config at configPath, and that no other config defines. A task
+// that names a target is that target's.
+func (c *Config) CheckRemovable(names []string, configPath string) error {
+	by := map[string][]string{}
+	for _, name := range names {
+		if p, err := c.GetProject(name); err == nil && len(p.DefinedElsewhere(configPath)) > 0 {
+			continue
+		}
+		for _, t := range c.TargetList {
+			if slices.Contains(t.Projects, name) {
+				by[name] = append(by[name], "target `"+t.Name+"`")
+			}
+		}
+		for _, t := range c.TaskList {
+			if len(t.Target.Content) > 0 && slices.Contains(t.TargetData.Projects, name) {
+				by[name] = append(by[name], "task `"+t.Name+"`")
+			}
+		}
+	}
+	if len(by) > 0 {
+		return &core.ProjectsReferenced{By: by}
+	}
+	return nil
+}
+
 // ProjectInConfig reports whether the config at configPath defines the project
 // itself. A project of the loaded config may also come from a config that
 // configPath imports, and those can't be edited through configPath.
+//
+// It is asked before a project is removed: when the config defines it, the
+// config must be one that can be edited. One that defines it only in a config
+// that it imports is not edited.
 func ProjectInConfig(configPath string, name string) (bool, error) {
-	configPath, raw, err := readConfigForEdit(configPath)
+	configPath, raw, err := readConfigFile(configPath)
 	if err != nil {
 		return false, err
 	}
@@ -289,7 +320,13 @@ func ProjectInConfig(configPath string, name string) (bool, error) {
 		return false, fmt.Errorf("%s: %w", configPath, err)
 	}
 
-	return slices.ContainsFunc(projects, func(p Project) bool { return p.Name == name }), nil
+	if !slices.ContainsFunc(projects, func(p Project) bool { return p.Name == name }) {
+		return false, nil
+	}
+	if err := checkWritable(configPath); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // editableProjects returns the `projects:` mapping of a config for editing, or
@@ -425,9 +462,22 @@ func ProjectNameFromURL(url string) string {
 	return strings.TrimSuffix(s, ".git")
 }
 
-// readConfigForEdit resolves an empty configPath via the standard search and
-// reads the file.
+// readConfigForEdit reads the config at configPath, or the one that the
+// standard search finds, which must be one that can be edited.
 func readConfigForEdit(configPath string) (string, []byte, error) {
+	configPath, raw, err := readConfigFile(configPath)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := checkWritable(configPath); err != nil {
+		return "", nil, err
+	}
+	return configPath, raw, nil
+}
+
+// readConfigFile resolves an empty configPath via the standard search and
+// reads the file.
+func readConfigFile(configPath string) (string, []byte, error) {
 	if configPath == "" {
 		resolved, err := findManiConfig()
 		if err != nil {
@@ -438,9 +488,6 @@ func readConfigForEdit(configPath string) (string, []byte, error) {
 	raw, err := os.ReadFile(configPath)
 	if err != nil {
 		return "", nil, fmt.Errorf("reading %s: %w", configPath, err)
-	}
-	if err := checkWritable(configPath); err != nil {
-		return "", nil, err
 	}
 	return configPath, raw, nil
 }

@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/gookit/color"
@@ -126,6 +127,28 @@ func (c *ProjectNameInvalid) Error() string {
 		return fmt.Sprintf("invalid project name `%s`: YAML reads it as %s, and a project name must be read as itself", c.Name, c.ReadAs)
 	}
 	return fmt.Sprintf("invalid project name `%s`: it has a `%c`, and a project name can't have a quote or a bracket (' \" [ ] { })", c.Name, c.Char)
+}
+
+// ProjectsReferenced are projects that would be removed, and that targets and
+// tasks name: they would name projects that don't exist.
+type ProjectsReferenced struct {
+	By map[string][]string // the targets and tasks that name a project, by its name
+}
+
+func (c *ProjectsReferenced) Error() string {
+	names := make([]string, 0, len(c.By))
+	for name := range c.By {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	if len(names) == 1 {
+		return fmt.Sprintf("project `%s` is named by %s: remove it from there first. Nothing is removed", names[0], strings.Join(c.By[names[0]], ", "))
+	}
+	msg := "projects are named by targets or tasks: remove them from there first. Nothing is removed:"
+	for _, name := range names {
+		msg += fmt.Sprintf("\n  %s: %s", name, strings.Join(c.By[name], ", "))
+	}
+	return msg
 }
 
 type ProjectAlreadyExists struct {

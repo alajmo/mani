@@ -25,7 +25,11 @@ func projectRemoveCmd(config *dao.Config, configErr *error) *cobra.Command {
 Only the project entry is removed. Comments above it are kept, as is all other
 formatting. The project's files on disk are NOT deleted. You are prompted for confirmation unless --force is
 given. Without a terminal to confirm on (in a script, or with input from a
-pipe), it is an error unless --force is given.`,
+pipe), it is an error unless --force is given.
+
+A project that a target or a task names is not removed, as they would name a
+project that doesn't exist: remove it from them first. One that another
+config defines as well stays a project, and is removed.`,
 
 		Example: `  # Remove a project (prompts for confirmation)
   mani project rm my-repo
@@ -50,6 +54,9 @@ pipe), it is an error unless --force is given.`,
 			if !defined {
 				core.CheckIfError(&core.ProjectInImportedConfig{Name: name, Config: config.Path, DefinedIn: project.GetContext()})
 			}
+			// Targets and tasks that name it would name a project that
+			// doesn't exist
+			core.CheckIfError(config.CheckRemovable([]string{name}, config.Path))
 
 			if !force {
 				// The prompt is written to stdout, and answered on stdin. Without

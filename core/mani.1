@@ -301,7 +301,8 @@ to also remove it. The projects that would be removed are listed first, and you
 are asked to confirm, unless --force is given. Without a terminal to ask on
 (in a script), the refresh stops with an error, and nothing is written: pass
 --force. When the removal is declined, the refresh goes on as it does without
---prune.
+--prune. A project that a target or a task names is not removed: the refresh
+stops with an error, also with --dry-run, and nothing is written.
 
 A repository is only known to be gone when its source lists everything there
 is: the repositories of the account that is logged in to the provider's CLI
@@ -502,6 +503,10 @@ Only the project entry is removed. Comments above it are kept, as is all other
 formatting. The project's files on disk are NOT deleted. You are prompted for confirmation unless --force is
 given. Without a terminal to confirm on (in a script, or with input from a
 pipe), it is an error unless --force is given.
+
+A project that a target or a task names is not removed, as they would name a
+project that doesn't exist: remove it from them first. One that another
+config defines as well stays a project, and is removed.
 
 
 .B Available Options:
