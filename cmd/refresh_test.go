@@ -50,7 +50,7 @@ func TestAddCommand(t *testing.T) {
 			"mani project add <name> --url git@github.com:acme/api.git --path api",
 		},
 	} {
-		if got := addCommand(tt.conflict); got != tt.want {
+		if got := addCommand(tt.conflict, ""); got != tt.want {
 			t.Errorf("addCommand(%+v)\n got: %s\nwant: %s", tt.conflict.Project, got, tt.want)
 		}
 	}
@@ -84,7 +84,32 @@ func TestAddCommand_PowerShell(t *testing.T) {
 			"mani project add api --url 'git@github.com:acme/api.git' --path 'old dir/api'",
 		},
 	} {
-		if got := addCommand(tt.conflict); got != tt.want {
+		if got := addCommand(tt.conflict, ""); got != tt.want {
+			t.Errorf("addCommand(%+v)\n got: %s\nwant: %s", tt.conflict.Project, got, tt.want)
+		}
+	}
+}
+
+func TestAddCommand_Config(t *testing.T) {
+	// A config that is not found from the current directory, as of `mani
+	// init <dir>`, is given to the command
+	for _, tt := range []struct {
+		conflict dao.Conflict
+		config   string
+		want     string
+	}{
+		{
+			dao.Conflict{Project: dao.Project{Name: "api", Path: "libs/api", URL: "git@github.com:acme/api.git"}, KeepPath: true},
+			"my ws/mani.yaml",
+			"mani project add <name> --url git@github.com:acme/api.git --path libs/api -c 'my ws/mani.yaml'",
+		},
+		{
+			dao.Conflict{Project: dao.Project{Name: "api", Path: "acme/api", URL: "git@github.com:acme/api.git"}, ClonedIn: "other/api", NameFree: true},
+			"ws/mani.yaml",
+			"mani project add api --url git@github.com:acme/api.git --path other/api -c ws/mani.yaml",
+		},
+	} {
+		if got := addCommand(tt.conflict, tt.config); got != tt.want {
 			t.Errorf("addCommand(%+v)\n got: %s\nwant: %s", tt.conflict.Project, got, tt.want)
 		}
 	}

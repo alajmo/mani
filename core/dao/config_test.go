@@ -557,3 +557,18 @@ func TestInitMani_ExcludesWithBlanks(t *testing.T) {
 		t.Fatalf("the exclusions are not written trimmed:\n%s", config)
 	}
 }
+
+func TestInitMani_TagsFromWithBlanks(t *testing.T) {
+	fakeGH(t)
+	dir := t.TempDir()
+	if _, _, err := InitMani([]string{dir}, core.InitFlags{Source: "github-org/acme", ExcludeArchived: true, TagsFrom: []string{"topics", " fork "}}); err != nil {
+		t.Fatal(err)
+	}
+	config, err := os.ReadFile(filepath.Join(dir, "mani.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(config), "tags_from: [fork, topics]") {
+		t.Fatalf("tags_from is not written trimmed:\n%s", config)
+	}
+}

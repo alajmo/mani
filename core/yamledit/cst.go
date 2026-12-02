@@ -24,6 +24,9 @@ type Mapping struct {
 	doc     *Document
 	indent  int
 	entries []*Entry
+
+	// first is the first entry of the source, which may be removed
+	first *Entry
 }
 
 // Entry is one `key: value` pair together with the trivia (blank and

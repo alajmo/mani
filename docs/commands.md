@@ -269,7 +269,8 @@ Update the 'projects:' mapping in mani.yaml from two places:
 
   1. Remote sources — re-query each entry in the 'sources:' block and append
      any new upstream repositories.
-  2. Local clones — unless --auto-discovery=false, walk the config directory
+  2. Local clones — when auto-discovery is on (the config's 'auto_discovery',
+     true when it is not set, or --auto-discovery), walk the config directory
      for git repositories that aren't listed yet and append them (the same
      discovery 'mani init' performs). This is how a repo you 'git clone' into
      the workspace by hand gets picked up. A 'project_dir' outside the config
@@ -385,7 +386,7 @@ refresh [flags]
 ### Options
 
 ```
-      --auto-discovery   discover locally-cloned git repositories and add them to mani.yaml (default true)
+      --auto-discovery   discover locally-cloned git repositories and add them to mani.yaml (default: the config's auto_discovery, which is true when it is not set)
       --dry-run          show what would change but do not modify mani.yaml
   -f, --force            skip the confirmation prompt of --prune
   -h, --help             help for refresh

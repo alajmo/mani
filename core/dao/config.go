@@ -616,7 +616,8 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		src.Limit = initFlags.Limit
 		src.Protocol = initFlags.Protocol
 		if initFlags.TagsFrom != nil {
-			src.TagsFrom = &initFlags.TagsFrom
+			tagsFrom := trimAll(initFlags.TagsFrom)
+			src.TagsFrom = &tagsFrom
 		}
 		src.Exclude = sources.Exclude{
 			Archived: &initFlags.ExcludeArchived,
@@ -868,9 +869,13 @@ tasks:
 
 // trimAll trims the blanks around each of values, which are given
 // comma-separated: --exclude-repos 'a, b' is a and b. An empty one is left
-// empty, for the source to refuse.
+// empty, for the source to refuse. A list that is given empty (--tags-from '')
+// stays empty, and nil when it is not given.
 func trimAll(values []string) []string {
-	var out []string
+	if values == nil {
+		return nil
+	}
+	out := []string{}
 	for _, v := range values {
 		out = append(out, strings.TrimSpace(v))
 	}

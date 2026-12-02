@@ -25,7 +25,8 @@ func refreshCmd(config *dao.Config, configErr *error) *cobra.Command {
 
   1. Remote sources — re-query each entry in the 'sources:' block and append
      any new upstream repositories.
-  2. Local clones — unless --auto-discovery=false, walk the config directory
+  2. Local clones — when auto-discovery is on (the config's 'auto_discovery',
+     true when it is not set, or --auto-discovery), walk the config directory
      for git repositories that aren't listed yet and append them (the same
      discovery 'mani init' performs). This is how a repo you 'git clone' into
      the workspace by hand gets picked up. A 'project_dir' outside the config
@@ -196,7 +197,9 @@ to be installed and authenticated:
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change but do not modify mani.yaml")
 	cmd.Flags().BoolVar(&prune, "prune", false, "remove projects whose upstream repository no longer exists, after confirmation")
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "skip the confirmation prompt of --prune")
-	cmd.Flags().BoolVar(&autoDiscovery, "auto-discovery", true, "discover locally-cloned git repositories and add them to mani.yaml")
+	// Its default is the auto_discovery of the config: the value of the flag
+	// is only used when it is given
+	cmd.Flags().BoolVar(&autoDiscovery, "auto-discovery", false, "discover locally-cloned git repositories and add them to mani.yaml (default: the config's auto_discovery, which is true when it is not set)")
 
 	return &cmd
 }
@@ -225,7 +228,7 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 	switch {
 	case len(res.Added) > 0 || len(res.Removed) > 0:
 		fmt.Printf("%sRefreshed %s\n", prefix, res.ConfigPath)
-	case len(res.Stale) == 0 && len(res.Unconfirmed) == 0 && len(res.NotAdded) == 0 && len(res.GoneClones) == 0:
+	case len(res.Stale) == 0 && len(res.Unconfirmed) == 0 && len(res.Unresolved) == 0 && len(res.NotAdded) == 0 && len(res.GoneClones) == 0:
 		fmt.Printf("%s%s is up to date.\n", prefix, name)
 	default:
 		// Nothing could be added, and what is gone upstream is kept
@@ -263,13 +266,22 @@ func printRefreshSummary(res *dao.RefreshResult, pruned pruneOutcome) {
 			fmt.Printf("  ? %s\n", p.Name)
 		}
 	}
-	printGoneClones(res.GoneClones, prefix)
-	printNotAdded(res.NotAdded, prefix)
+	if len(res.Unresolved) > 0 {
+		fmt.Printf("\nPossibly gone (%d) — not listed by their source, and ssh can't tell whether their host is an alias of the host of the source ('ssh -G' fails), or of another server.\nThey are kept. If they are gone, remove them with `mani project rm`:\n", len(res.Unresolved))
+		for _, p := range res.Unresolved {
+			fmt.Printf("  ? %s  %s\n", p.Name, p.URL)
+		}
+	}
+	printGoneClones(res.GoneClones, prefix, "")
+	printNotAdded(res.NotAdded, prefix, "")
 }
 
 // printGoneClones lists the clones of repositories that their source takes for
 // gone upstream, which are not added, and says what to do about them.
-func printGoneClones(clones []dao.Conflict, prefix string) {
+//
+// config is the config that the commands that are printed add to, when it is
+// not the one that is found from the current directory.
+func printGoneClones(clones []dao.Conflict, prefix, config string) {
 	if len(clones) == 0 {
 		return
 	}
@@ -278,7 +290,7 @@ func printGoneClones(clones []dao.Conflict, prefix string) {
 		fmt.Printf("  ? %s  %s  (in %s)\n", c.Project.Name, c.Project.URL, c.ClonedIn)
 		fmt.Printf("      %s\n", c.Reason)
 	}
-	fmt.Printf("\nA repository that the token of the provider's CLI can't see is missing from the listing as well. To add one that exists:\n  %s\n", addCommand(clones[0]))
+	fmt.Printf("\nA repository that the token of the provider's CLI can't see is missing from the listing as well. To add one that exists:\n  %s\n", addCommand(clones[0], config))
 	fmt.Println("To leave one out, delete the clone, or list its name under `exclude: repos:` of its source.")
 }
 
@@ -286,7 +298,10 @@ func printGoneClones(clones []dao.Conflict, prefix string) {
 // their name or directory is in use, their name can't be a project name, or
 // they are cloned in another directory than their own, and says what to do
 // about them.
-func printNotAdded(conflicts []dao.Conflict, prefix string) {
+//
+// config is the config that the commands that are printed add to, when it is
+// not the one that is found from the current directory.
+func printNotAdded(conflicts []dao.Conflict, prefix, config string) {
 	if len(conflicts) == 0 {
 		return
 	}
@@ -325,12 +340,12 @@ func printNotAdded(conflicts []dao.Conflict, prefix string) {
 	}
 	fmt.Println()
 	if example >= 0 {
-		fmt.Printf("To add one, give it a name that is free:\n  %s\n", addCommand(conflicts[example]))
+		fmt.Printf("To add one, give it a name that is free:\n  %s\n", addCommand(conflicts[example], config))
 	} else if others > 0 {
 		fmt.Println("To add one, add it to the config by hand, under a name that is free.")
 	}
 	if cloned >= 0 {
-		fmt.Printf("To add one in the directory that it is cloned in:\n  %s\n", addCommand(conflicts[cloned]))
+		fmt.Printf("To add one in the directory that it is cloned in:\n  %s\n", addCommand(conflicts[cloned], config))
 	}
 	if fromSource {
 		fmt.Println("To leave one out, list its name under `exclude: repos:` of its source.")
@@ -341,8 +356,12 @@ func printNotAdded(conflicts []dao.Conflict, prefix string) {
 // in conflict under another name. The URL is given with --url: as the
 // argument, one that is not taken for a URL (work:acme/api.git, through an ssh
 // host alias) would be taken for a name.
-func addCommand(c dao.Conflict) string {
+func addCommand(c dao.Conflict, config string) string {
 	p := c.Project
+	withConfig := ""
+	if config != "" {
+		withConfig = " -c " + shellQuote(config)
+	}
 
 	// A repository that is cloned in another directory is added there, under
 	// its own name if that is free
@@ -351,7 +370,7 @@ func addCommand(c dao.Conflict) string {
 		if c.NameFree {
 			name = shellQuote(p.Name)
 		}
-		return "mani project add " + name + " --url " + shellQuote(p.URL) + " --path " + shellQuote(c.ClonedIn)
+		return "mani project add " + name + " --url " + shellQuote(p.URL) + " --path " + shellQuote(c.ClonedIn) + withConfig
 	}
 
 	// The path defaults to the name. A repository whose directory is free
@@ -380,7 +399,7 @@ func addCommand(c dao.Conflict) string {
 	if dir != "" {
 		cmd += " --path " + dir
 	}
-	return cmd
+	return cmd + withConfig
 }
 
 // windows is set when the commands that are suggested are run in PowerShell,

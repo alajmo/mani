@@ -164,3 +164,22 @@ func TestParse_QuotedScalarInAMultiLineFlowCollection(t *testing.T) {
 		}
 	}
 }
+
+// The blank line that set an entry apart from the one before it goes with that
+// one, when it is removed and the entry becomes the first one
+func TestRemoveEntry_TheFirstOne(t *testing.T) {
+	for _, tt := range []struct{ src, want string }{
+		{"projects:\n  a:\n    url: x\n\n  b:\n    url: y\n", "projects:\n  b:\n    url: y\n"},
+		{"projects:\n  a:\n    url: x\n\n\n  # about b\n  b:\n    url: y\n", "projects:\n  # about b\n  b:\n    url: y\n"},
+		// The mapping is set apart from its key
+		{"projects:\n\n  a:\n    url: x\n\n  b:\n    url: y\n", "projects:\n\n  b:\n    url: y\n"},
+		// A comment of the removed one stays, and so does what follows it
+		{"projects:\n  # all of them\n\n  a:\n    url: x\n\n  b:\n    url: y\n", "projects:\n  # all of them\n\n  b:\n    url: y\n"},
+	} {
+		doc := mustParse(t, tt.src)
+		projectsOf(t, doc).RemoveEntry("a")
+		if got := string(doc.Bytes()); got != tt.want {
+			t.Errorf("%q:\n got: %q\nwant: %q", tt.src, got, tt.want)
+		}
+	}
+}

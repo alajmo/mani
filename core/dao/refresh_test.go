@@ -3133,6 +3133,9 @@ func TestRefresh_ClonesInAProjectDirOutsideTheDirectoryOfTheConfig(t *testing.T)
 	path := writeConfig(t, "project_dir: ../repos\nprojects:\n  a:\n    url: git@github.com:me/a.git\n")
 	configDir := filepath.Dir(path)
 	repos := filepath.Join(filepath.Dir(configDir), "repos")
+	if err := os.Mkdir(repos, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	var roots []string
 	withDiscoverLocal(t, func(root string) ([]Project, error) {
 		roots = append(roots, root)
@@ -3155,5 +3158,75 @@ func TestRefresh_ClonesInAProjectDirOutsideTheDirectoryOfTheConfig(t *testing.T)
 	}
 	if want := map[string]string{"new": "new", "side": "../" + filepath.Base(configDir) + "/side"}; !reflect.DeepEqual(paths, want) {
 		t.Fatalf("added = %v, want %v", paths, want)
+	}
+}
+
+func TestRefresh_HostThatSSHCantTell(t *testing.T) {
+	// When ssh can't tell what a host is, it may be an alias of the host of
+	// the source, or another server: a project on it that is not listed is
+	// possibly gone, and is not pruned. A clone on it is not taken for one of
+	// a repo that is gone either.
+	fakeSSHConfig(t, nil, false)
+	path := writeConfig(t, "sources:\n  - source: github/joe\nprojects:\n  kept:\n    url: git@github.com:joe/kept.git\n  selfhosted:\n    url: git@git.example.com:joe/tool.git\n")
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{{Name: "old", Path: "old", URL: "git@git.example.com:joe/old.git"}}, nil
+	})
+	listed := fixedFetch([]Project{{Name: "kept", Path: "kept", URL: "git@github.com:joe/kept.git"}})
+
+	res, err := refreshMani(path, true, false, listed, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Removed) != 0 || len(res.GoneClones) != 0 {
+		t.Fatalf("removed = %v, gone clones = %+v; want none", names(res.Removed), res.GoneClones)
+	}
+	if got := names(res.Unresolved); !reflect.DeepEqual(got, []string{"selfhosted"}) {
+		t.Fatalf("unresolved = %v, want [selfhosted]", got)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"old"}) {
+		t.Fatalf("added = %v, want [old]", got)
+	}
+	if got := readConfig(t, path); !strings.Contains(got, "selfhosted:") {
+		t.Fatalf("selfhosted was pruned:\n%s", got)
+	}
+}
+
+func TestRefresh_ProjectDirThatIsNotMadeYet(t *testing.T) {
+	// project_dir is cloned into on the first sync: before that, it holds no
+	// clones
+	path := writeConfig(t, "project_dir: ../repos\nsources:\n  - source: github/acme\nprojects:\n")
+	withDiscoverLocal(t, func(root string) ([]Project, error) {
+		if root != filepath.Dir(path) {
+			t.Errorf("discovered under %s", root)
+		}
+		return nil, nil
+	})
+	res, err := refreshMani(path, false, false, fixedFetch([]Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}}), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"api"}) {
+		t.Fatalf("added = %v, want [api]", got)
+	}
+}
+
+func TestRefresh_PruneOfAConfigThatCantBeEdited(t *testing.T) {
+	// Nothing is asked about a config whose projects can't be removed
+	input := "sources:\n  - source: github/acme\nprojects: {old: {url: git@github.com:acme/old.git}}\n"
+	path := writeConfig(t, input)
+	withDiscoverLocal(t, func(string) ([]Project, error) { return nil, nil })
+	asked := false
+	_, err := refreshMani(path, true, false, fixedFetch([]Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}}), nil, nil, func([]Project) (bool, error) {
+		asked = true
+		return true, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "not supported for editing") {
+		t.Fatalf("err = %v, want an unsupported layout", err)
+	}
+	if asked {
+		t.Fatal("asked to confirm a prune that can't be made")
+	}
+	if got := readConfig(t, path); got != input {
+		t.Fatalf("the config was modified:\n%s", got)
 	}
 }

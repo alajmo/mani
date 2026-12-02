@@ -3,7 +3,9 @@ package dao
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/url"
 	"os"
@@ -43,6 +45,12 @@ type RefreshResult struct {
 	// be repos that the account logged in to the provider's CLI can't see.
 	// They are never pruned.
 	Unconfirmed []Project
+
+	// Unresolved are projects that are missing from the listing of their
+	// source through a host that may be an ssh host alias of the host of the
+	// source: ssh can't tell (it isn't installed, or ssh -G fails). They may
+	// be of another instance, and are never pruned.
+	Unresolved []Project
 
 	// NotAdded are repositories that are new, and whose name or directory is
 	// in use. They are left out, and are reported on every refresh until they
@@ -233,16 +241,20 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 
 		// A project through an ssh host alias is of the repo on the host of
 		// the source
+		// When ssh can't tell, it may be: a project that is not listed is
+		// possibly gone, and never pruned
 		onHost := map[string]string{}
+		guessed := map[string]bool{}
 		for _, p := range existing {
 			if p.URL == "" {
 				continue
 			}
-			url, err := listing.onHost(p.URL, knownHost)
+			url, guess, err := listing.onHost(p.URL, knownHost)
 			if err != nil {
 				return nil, err
 			}
 			onHost[p.URL] = url
+			guessed[p.URL] = guess
 		}
 		hostOf := func(url string) string {
 			if u, ok := onHost[url]; ok {
@@ -279,9 +291,12 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			}
 			staleSeen[p.Name] = true
 
-			if state == upstreamUnknown {
+			switch {
+			case state == upstreamUnknown:
 				result.Unconfirmed = append(result.Unconfirmed, p)
-			} else {
+			case guessed[p.URL]:
+				result.Unresolved = append(result.Unresolved, p)
+			default:
 				gone = append(gone, p)
 			}
 		}
@@ -292,9 +307,17 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// follows (the directory and name a removed project leaves behind, and the
 	// edit itself) depends on the answer.
 	if prune && len(gone) > 0 && !dryRun && confirmPrune != nil {
-		// Not asked about a config that can't be edited
+		// Not asked about a config that can't be edited: one that can't be
+		// written to, or whose projects can't be removed from it
 		if err := checkWritable(configPath); err != nil {
 			return nil, err
+		}
+		edited, err := applyProjectEdits(raw, nil, gone, true)
+		if err == nil {
+			err = verifyProjectEdit(raw, edited, nil, projectNames(gone))
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", configPath, err)
 		}
 		prune, err = confirmPrune(gone)
 		if err != nil {
@@ -440,6 +463,10 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		// project_dir when it is elsewhere, with paths relative to the
 		// directory of the config
 		for _, root := range discoveryRoots(configDir, projectDir) {
+			// A project_dir that is not made yet holds no clones
+			if _, err := os.Stat(root); root != configDir && errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
 			clones, err := discoverLocal(root)
 			if err != nil {
 				return nil, fmt.Errorf("discovering local repositories in %s: %w", root, err)
@@ -559,7 +586,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		c.NameFree = !taken && checkProjectName(c.Project.Name) == nil
 	}
 
-	result.Kept = keptProjects(existing, result.Added, result.Removed, result.Stale, result.Unconfirmed)
+	result.Kept = keptProjects(existing, result.Added, result.Removed, result.Stale, slices.Concat(result.Unconfirmed, result.Unresolved))
 
 	if len(result.Added) == 0 && len(result.Removed) == 0 {
 		return result, nil
@@ -578,11 +605,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// yamledit bug degrades to "refresh refused to write", never "refresh
 	// corrupted my config". A dry run goes through the same checks, so that it
 	// doesn't report changes that the real run would refuse.
-	removedNames := make([]string, len(result.Removed))
-	for i, p := range result.Removed {
-		removedNames[i] = p.Name
-	}
-	if err := verifyProjectEdit(raw, edited, result.Added, removedNames); err != nil {
+	if err := verifyProjectEdit(raw, edited, result.Added, projectNames(result.Removed)); err != nil {
 		return nil, fmt.Errorf("%s: %w", configPath, err)
 	}
 	if dryRun {
@@ -810,7 +833,10 @@ func discoveryRoots(configDir, projectDir string) []string {
 // goneFromSources.
 func ofSources(listings []*sourceListing, url string, known func(host string) bool) (bool, error) {
 	for _, listing := range listings {
-		listed, err := listing.onHost(url, known)
+		listed, guessed, err := listing.onHost(url, known)
+		if guessed {
+			listed = url
+		}
 		if err != nil {
 			return false, err
 		}
@@ -826,7 +852,10 @@ func ofSources(listings []*sourceListing, url string, known func(host string) bo
 // one is not a project.
 func leftOutBySources(listings []*sourceListing, url string, known func(host string) bool) (bool, error) {
 	for _, listing := range listings {
-		listed, err := listing.onHost(url, known)
+		listed, guessed, err := listing.onHost(url, known)
+		if guessed {
+			listed = url
+		}
 		if err != nil {
 			return false, err
 		}
@@ -843,7 +872,10 @@ func leftOutBySources(listings []*sourceListing, url string, known func(host str
 // missing from the listing as well.
 func goneFromSources(listings []*sourceListing, url string, known func(host string) bool) (string, error) {
 	for _, listing := range listings {
-		listed, err := listing.onHost(url, known)
+		listed, guessed, err := listing.onHost(url, known)
+		if guessed {
+			listed = url
+		}
 		if err != nil {
 			return "", err
 		}
@@ -883,26 +915,33 @@ func goneClone(clone Project, source string) Conflict {
 // the source lists from, through another host (an ssh host alias), as a URL
 // on that host: what the listing knows it by. Any other URL is returned as it
 // is.
-func (l *sourceListing) onHost(rawURL string, known func(host string) bool) (string, error) {
+//
+// guessed is set when ssh can't tell what the host of the URL is: it may be an
+// alias of the host of the source, or the host of another instance. Nothing is
+// taken for gone, left out or known on a guess.
+func (l *sourceListing) onHost(rawURL string, known func(host string) bool) (url string, guessed bool, err error) {
 	host, repo, ok := parseGitURL(rawURL)
 	if !ok || l.hosts[host] {
-		return rawURL, nil
+		return rawURL, false, nil
 	}
 	if owner, _, _ := strings.Cut(repo, "/"); owner != strings.ToLower(l.src.Name()) {
-		return rawURL, nil
+		return rawURL, false, nil
 	}
 	// The hosts of a listing that is empty are those of the complete one
 	if len(l.hosts) == 0 && l.src.Filtered() {
 		if err := l.fetchComplete(); err != nil {
-			return "", err
+			return "", false, err
 		}
 	}
 	for _, h := range slices.Sorted(maps.Keys(l.hosts)) {
-		if listed := "https://" + h + "/" + repo; sameRepository(rawURL, listed, known) {
-			return listed, nil
+		listed := "https://" + h + "/" + repo
+		if !sameRepository(rawURL, listed, known) {
+			continue
 		}
+		_, told := connectedHost(rawURL, host)
+		return listed, !told && instanceHost(host) != instanceHost(h), nil
 	}
-	return rawURL, nil
+	return rawURL, false, nil
 }
 
 // leavesOut reports whether a git URL is of a repo that the source leaves out:
@@ -998,6 +1037,15 @@ func diffProjects(existing, fetched []Project, owner string, onHost func(url str
 		stale = append(stale, p)
 	}
 	return added, stale, kept
+}
+
+// projectNames returns the names of projects.
+func projectNames(projects []Project) []string {
+	names := make([]string, len(projects))
+	for i, p := range projects {
+		names[i] = p.Name
+	}
+	return names
 }
 
 // existenceKey is the key of the repository that a git URL is of, for whether

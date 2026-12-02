@@ -557,6 +557,8 @@ alias of github.com) is a clone of `git@github.com:acme/api.git`. When ssh
 isn't installed, the host of an ssh URL that is not github.com, gitlab.com,
 bitbucket.org, codeberg.org, gitea.com, or a host that a source lists from, is
 taken for a possible alias. The host of an https URL is never an alias. A
+project on a possible alias is never taken for gone upstream: when its source
+doesn't list it, it is listed as possibly gone, and is not pruned. A
 project and a repository of a source are matched in the same way, so a project
 through an alias is the repository, whatever its name and directory. A clone
 through an alias is looked up in the listing of its source as well: what the

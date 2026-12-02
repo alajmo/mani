@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/spf13/cobra"
@@ -155,8 +156,14 @@ probe and go directly to the right endpoint.`,
 					others = append(others, c)
 				}
 			}
-			printGoneClones(gone, "")
-			printNotAdded(others, "")
+			// The commands that are printed add to the new config, which is
+			// not found from here when it is made in another directory
+			config := ""
+			if len(args) > 0 && filepath.Clean(args[0]) != "." {
+				config = filepath.Join(args[0], "mani.yaml")
+			}
+			printGoneClones(gone, "", config)
+			printNotAdded(others, "", config)
 		},
 		DisableAutoGenTag: true,
 	}

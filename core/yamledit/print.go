@@ -26,12 +26,49 @@ func (d *Document) Bytes() []byte {
 }
 
 func (m *Mapping) write(w *writer) {
+	written, afterRemoved := false, false
 	for _, e := range m.entries {
-		e.write(w)
+		headLo := e.headStart
+		if !e.removed && !e.inserted {
+			switch {
+			// The first one now, as the ones before it are removed: the
+			// blank lines that set it apart from them go with them, unless
+			// the first entry of the source was set apart from its key
+			case !written && m.first != nil && e != m.first && !m.startsBlank():
+				headLo = m.doc.skipBlankLines(headLo, e.keyStart)
+			// After the comments that a removed entry leaves, which end in a
+			// blank line already
+			case afterRemoved && w.endsInBlankLine():
+				headLo = m.doc.skipBlankLines(headLo, e.keyStart)
+			}
+		}
+		e.write(w, headLo)
+		written, afterRemoved = true, e.removed
 	}
 }
 
-func (e *Entry) write(w *writer) {
+// startsBlank reports whether the first entry of the source starts with a
+// blank line: the mapping is set apart from its key.
+func (m *Mapping) startsBlank() bool {
+	return m.doc.skipBlankLines(m.first.headStart, m.first.keyStart) > m.first.headStart
+}
+
+// skipBlankLines returns where the first line of src[lo:hi] that is not blank
+// starts, or hi.
+func (d *Document) skipBlankLines(lo, hi int) int {
+	for _, l := range d.lines {
+		if l.start < lo {
+			continue
+		}
+		if l.start >= hi || !isBlank(l) {
+			return min(l.start, hi)
+		}
+	}
+	return hi
+}
+
+// write writes the entry, with its head trivia from headLo.
+func (e *Entry) write(w *writer, headLo int) {
 	if e.removed {
 		w.source(e.headStart, e.keptEnd)
 		return
@@ -40,7 +77,7 @@ func (e *Entry) write(w *writer) {
 		w.text(e.text)
 		return
 	}
-	w.source(e.headStart, e.keyStart)
+	w.source(headLo, e.keyStart)
 	if e.child != nil {
 		w.source(e.keyStart, e.childStart)
 		e.child.write(w)
@@ -110,6 +147,12 @@ func (w *writer) source(lo, hi int) {
 	if i := lineAt(hi - 1); i < len(lines) {
 		w.keepOpen = lines[i].keep
 	}
+}
+
+// endsInBlankLine reports whether what is written ends in a blank line.
+func (w *writer) endsInBlankLine() bool {
+	b := w.b.Bytes()
+	return bytes.HasSuffix(b, []byte("\n\n")) || bytes.HasSuffix(b, []byte("\n\r\n"))
 }
 
 // text writes the text of an inserted entry, which starts at its own

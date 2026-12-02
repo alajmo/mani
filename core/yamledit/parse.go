@@ -143,6 +143,9 @@ func parseMapping(doc *Document, sc *scanned, lo, hi, indent int) (*Mapping, int
 		m.entries = append(m.entries, buildEntry(doc, sc, headLo, keyIdx, valEnd, indent))
 		i = valEnd
 	}
+	if len(m.entries) > 0 {
+		m.first = m.entries[0]
+	}
 	return m, i
 }
 
