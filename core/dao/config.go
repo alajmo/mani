@@ -621,8 +621,8 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		src.Exclude = sources.Exclude{
 			Archived: &initFlags.ExcludeArchived,
 			Forks:    initFlags.ExcludeForks,
-			Repos:    initFlags.ExcludeRepos,
-			Topics:   initFlags.ExcludeTopics,
+			Repos:    trimAll(initFlags.ExcludeRepos),
+			Topics:   trimAll(initFlags.ExcludeTopics),
 		}
 		if err := src.Validate(); err != nil {
 			return []Project{}, nil, err
@@ -864,6 +864,17 @@ tasks:
 	}
 
 	return projects, conflicts, nil
+}
+
+// trimAll trims the blanks around each of values, which are given
+// comma-separated: --exclude-repos 'a, b' is a and b. An empty one is left
+// empty, for the source to refuse.
+func trimAll(values []string) []string {
+	var out []string
+	for _, v := range values {
+		out = append(out, strings.TrimSpace(v))
+	}
+	return out
 }
 
 // writeNewFile writes data to a file that doesn't exist yet. It fails with

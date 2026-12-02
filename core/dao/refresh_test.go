@@ -3105,3 +3105,55 @@ func TestRefresh_ProjectThroughAnSSHHostAliasThatIsGone(t *testing.T) {
 		t.Fatalf("config:\n%s", got)
 	}
 }
+
+func TestDiscoveryRoots(t *testing.T) {
+	ws := filepath.Join(string(filepath.Separator), "ws")
+	cfg := filepath.Join(ws, "cfg")
+	for _, tt := range []struct {
+		projectDir string
+		want       []string
+	}{
+		{cfg, []string{cfg}},
+		{filepath.Join(cfg, "repos"), []string{cfg}},
+		{filepath.Join(ws, "repos"), []string{cfg, filepath.Join(ws, "repos")}},
+		{filepath.Join(ws, "cfg-repos"), []string{cfg, filepath.Join(ws, "cfg-repos")}},
+		// One that holds the directory of the config holds more than the
+		// workspace
+		{ws, []string{cfg}},
+	} {
+		if got := discoveryRoots(cfg, tt.projectDir); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("discoveryRoots(%s) = %v, want %v", tt.projectDir, got, tt.want)
+		}
+	}
+}
+
+func TestRefresh_ClonesInAProjectDirOutsideTheDirectoryOfTheConfig(t *testing.T) {
+	// project_dir is next to the directory of the config: the clones under
+	// both are found, with paths relative to project_dir
+	path := writeConfig(t, "project_dir: ../repos\nprojects:\n  a:\n    url: git@github.com:me/a.git\n")
+	configDir := filepath.Dir(path)
+	repos := filepath.Join(filepath.Dir(configDir), "repos")
+	var roots []string
+	withDiscoverLocal(t, func(root string) ([]Project, error) {
+		roots = append(roots, root)
+		if root == repos {
+			return []Project{{Name: "new", Path: "new", URL: "git@github.com:me/new.git"}}, nil
+		}
+		return []Project{{Name: "side", Path: "side", URL: "git@github.com:me/side.git"}}, nil
+	})
+
+	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(roots, []string{configDir, repos}) {
+		t.Fatalf("discovered under %v, want %v", roots, []string{configDir, repos})
+	}
+	paths := map[string]string{}
+	for _, p := range res.Added {
+		paths[p.Name] = p.Path
+	}
+	if want := map[string]string{"new": "new", "side": "../" + filepath.Base(configDir) + "/side"}; !reflect.DeepEqual(paths, want) {
+		t.Fatalf("added = %v, want %v", paths, want)
+	}
+}

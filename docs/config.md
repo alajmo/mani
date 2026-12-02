@@ -42,10 +42,11 @@ remove_orphaned_worktrees: false
 sync_gitignore: true
 
 # When true, 'mani refresh' also discovers git repositories cloned into the
-# config directory by hand and adds them to projects (the same local
-# discovery 'mani init' performs). Set to false to make refresh only re-query
-# the remote sources block. It is read from the config that is refreshed, not
-# from the configs that it imports. It takes true or false: anything else is
+# config directory by hand, and into project_dir when it is next to it, and
+# adds them to projects (the same local discovery 'mani init' performs). A
+# project_dir that holds the config directory (.., ~) is not searched. Set to
+# false to make refresh only re-query the remote sources block. It is read from
+# the config that is refreshed, not from the configs that it imports. It takes true or false: anything else is
 # an error. 'mani init' writes false when it didn't discover (with --source, or
 # with --auto-discovery=false). Submodules, and worktrees of another repository,
 # are not discovered.

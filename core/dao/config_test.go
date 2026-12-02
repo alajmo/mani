@@ -533,3 +533,27 @@ func TestInitMani_SourcePathWithAVariable(t *testing.T) {
 		t.Fatalf("conflicts = %+v, want one with %q", conflicts, want)
 	}
 }
+
+func TestInitMani_ExcludesWithBlanks(t *testing.T) {
+	// --exclude-repos 'alpha, beta' is alpha and beta, as pflag gives the
+	// blank after the comma with beta
+	fakeGH(t)
+	dir := t.TempDir()
+	projects, _, err := InitMani([]string{dir}, core.InitFlags{
+		Source: "github-org/acme", ExcludeArchived: true,
+		ExcludeRepos: []string{"alpha", " beta "}, ExcludeTopics: []string{" go"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projects) != 0 {
+		t.Fatalf("projects = %v, want none", names(projects))
+	}
+	config, err := os.ReadFile(filepath.Join(dir, "mani.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(config), "repos: [alpha, beta]") || !strings.Contains(string(config), "topics: [go]") {
+		t.Fatalf("the exclusions are not written trimmed:\n%s", config)
+	}
+}

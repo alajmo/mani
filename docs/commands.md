@@ -272,7 +272,9 @@ Update the 'projects:' mapping in mani.yaml from two places:
   2. Local clones — unless --auto-discovery=false, walk the config directory
      for git repositories that aren't listed yet and append them (the same
      discovery 'mani init' performs). This is how a repo you 'git clone' into
-     the workspace by hand gets picked up.
+     the workspace by hand gets picked up. A 'project_dir' outside the config
+     directory is walked as well, unless it holds the config directory (..,
+     ~): that would take in repositories of other workspaces.
 
 Repositories that are projects in an imported config are listed already, and
 are not added. New projects are added to the config that is refreshed, with a

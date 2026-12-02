@@ -429,14 +429,34 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// sources are given their place.
 	configDir := filepath.Dir(configPath)
 	var found []Project
+	foundDir := func(p Project) string {
+		if filepath.IsAbs(p.Path) {
+			return filepath.Clean(p.Path)
+		}
+		return filepath.Clean(filepath.Join(configDir, p.Path))
+	}
 	if autoDisc {
-		found, err = discoverLocal(configDir)
-		if err != nil {
-			return nil, fmt.Errorf("discovering local repositories in %s: %w", configDir, err)
+		// The clones under the directory of the config, and under
+		// project_dir when it is elsewhere, with paths relative to the
+		// directory of the config
+		for _, root := range discoveryRoots(configDir, projectDir) {
+			clones, err := discoverLocal(root)
+			if err != nil {
+				return nil, fmt.Errorf("discovering local repositories in %s: %w", root, err)
+			}
+			for _, p := range clones {
+				if root != configDir {
+					p.Path = filepath.Join(root, p.Path)
+					if rel, err := filepath.Rel(configDir, p.Path); err == nil {
+						p.Path = rel
+					}
+				}
+				found = append(found, p)
+			}
 		}
 		// The directory of a project that is removed still holds its clone
 		for _, p := range found {
-			dir := filepath.Clean(filepath.Join(configDir, p.Path))
+			dir := foundDir(p)
 			if _, kept := pl.dirs[dir]; !kept {
 				clone := p
 				clone.Path = writtenPath(dir)
@@ -475,7 +495,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		return false, nil
 	}
 	for _, p := range found {
-		dir := filepath.Clean(filepath.Join(configDir, p.Path))
+		dir := foundDir(p)
 		if knownDir[dir] {
 			continue
 		}
@@ -767,6 +787,21 @@ func (l *sourceListing) owns(rawURL string) (bool, error) {
 		}
 	}
 	return urlOwnedBy(rawURL, l.src.Name(), l.hosts), nil
+}
+
+// discoveryRoots returns the directories that refresh discovers clones under:
+// the directory of the config, and project_dir when it is outside of it
+// (project_dir: ../repos). Not a project_dir that holds the directory of the
+// config (.., ~): its other repos are not of the workspace.
+func discoveryRoots(configDir, projectDir string) []string {
+	within := func(dir, parent string) bool {
+		rel, err := filepath.Rel(parent, dir)
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	if within(projectDir, configDir) || within(configDir, projectDir) {
+		return []string{configDir}
+	}
+	return []string{configDir, projectDir}
 }
 
 // ofSources reports whether a git URL is of a repo of one of the sources of
