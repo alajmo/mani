@@ -236,6 +236,25 @@ func TestListAll_FiltersAndLimits(t *testing.T) {
 	}
 }
 
+func TestListAll_GroupThatIsRenamed(t *testing.T) {
+	// GitLab lists the repos of a renamed group on its old path, at their new
+	// one
+	f := &fakeRunner{responses: map[string]string{
+		groupPage("acme", 1): `[{"path":"web","path_with_namespace":"acme-corp/web"},{"path":"api","path_with_namespace":"acme-corp/backend/api"}]`,
+	}}
+	_, _, err := ListAll(context.Background(), ListOptions{Name: "acme"}, f.run)
+	want := "none of the repositories that GitLab lists for acme are in acme, as acme-corp/web is: the group may be renamed or moved"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+
+	// A group without repos is no error
+	f = &fakeRunner{responses: map[string]string{groupPage("acme", 1): `[]`}}
+	if repos, _, err := ListAll(context.Background(), ListOptions{Name: "acme"}, f.run); err != nil || len(repos) != 0 {
+		t.Fatalf("repos = %v, err = %v; want none, and no error", repos, err)
+	}
+}
+
 func TestListAll_RequiresName(t *testing.T) {
 	if _, _, err := ListAll(context.Background(), ListOptions{}, nil); err == nil {
 		t.Fatal("want an error")

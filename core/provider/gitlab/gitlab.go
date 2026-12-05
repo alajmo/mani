@@ -277,7 +277,13 @@ func ListAll(ctx context.Context, opts ListOptions, run Runner) ([]Repo, bool, e
 		return nil, false, err
 	}
 
+	listed := repos
 	repos = ownedBy(repos, opts.Name)
+	// GitLab answers on the old path of a group that is renamed or moved,
+	// with the repos at their new one: none would be of the source
+	if len(listed) > 0 && len(repos) == 0 {
+		return nil, false, fmt.Errorf("none of the repositories that GitLab lists for %s are in %s, as %s is: the group may be renamed or moved. Use its current path in the source", opts.Name, opts.Name, listed[0].PathWithNamespace)
+	}
 	repos = filter(repos, opts)
 	return truncate(repos, opts.Name, opts.Limit, opts.Excludes), partial, nil
 }
