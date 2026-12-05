@@ -309,13 +309,99 @@ func withHost(run Runner, host string) Runner {
 }
 
 func fetchGroupRepos(ctx context.Context, name string, run Runner) ([]Repo, error) {
-	return fetchAllPages(ctx, fmt.Sprintf("groups/%s/projects?include_subgroups=true&with_shared=false", url.PathEscape(name)), run)
+	ref, err := groupRef(ctx, name, run)
+	if err != nil {
+		return nil, err
+	}
+	return fetchAllPages(ctx, fmt.Sprintf("groups/%s/projects?include_subgroups=true&with_shared=false", ref), run)
 }
 
 func fetchUserRepos(ctx context.Context, name string, run Runner) ([]Repo, bool, error) {
+	ref, err := userRef(ctx, name, run)
+	if err != nil {
+		return nil, false, err
+	}
 	me, _ := authenticatedUser(ctx, run)
-	repos, err := fetchAllPages(ctx, fmt.Sprintf("users/%s/projects?", url.PathEscape(name)), run)
+	repos, err := fetchAllPages(ctx, fmt.Sprintf("users/%s/projects?", ref), run)
 	return repos, me == "" || !strings.EqualFold(me, name), err
+}
+
+// groupRef returns how a group is named in the path of an API request: its
+// path, escaped. GitLab takes a path of digits alone (2048) there for the ID of
+// a group: the ID of the group of that path is looked up, by its exact path.
+func groupRef(ctx context.Context, name string, run Runner) (string, error) {
+	if !allDigits(name) {
+		return url.PathEscape(name), nil
+	}
+	out, err := run(ctx, "api", "graphql", "-f", fmt.Sprintf(`query=query { group(fullPath: %q) { id } }`, name))
+	if err != nil {
+		return "", err
+	}
+	var resp struct {
+		Data struct {
+			Group *struct {
+				ID string `json:"id"`
+			} `json:"group"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(out, &resp); err != nil {
+		return "", fmt.Errorf("gitlab: decode response: %w", err)
+	}
+	if resp.Data.Group == nil {
+		return "", &notFoundError{kind: "group", name: name}
+	}
+	// gid://gitlab/Group/28397
+	id := resp.Data.Group.ID[strings.LastIndex(resp.Data.Group.ID, "/")+1:]
+	if !allDigits(id) {
+		return "", fmt.Errorf("gitlab: the group %s has the ID %q, which is not a number", name, resp.Data.Group.ID)
+	}
+	return id, nil
+}
+
+// userRef returns how a user is named in the path of an API request, as
+// groupRef does for a group: the ID of a user whose name is digits alone.
+func userRef(ctx context.Context, name string, run Runner) (string, error) {
+	if !allDigits(name) {
+		return url.PathEscape(name), nil
+	}
+	out, err := run(ctx, "api", "users?username="+name)
+	if err != nil {
+		return "", err
+	}
+	var users []struct {
+		ID       int    `json:"id"`
+		Username string `json:"username"`
+	}
+	if err := json.Unmarshal(out, &users); err != nil {
+		return "", fmt.Errorf("gitlab: decode response: %w", err)
+	}
+	for _, u := range users {
+		if strings.EqualFold(u.Username, name) {
+			return fmt.Sprint(u.ID), nil
+		}
+	}
+	return "", &notFoundError{kind: "user", name: name}
+}
+
+func allDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// notFoundError is a group or a user that a lookup doesn't find.
+type notFoundError struct {
+	kind, name string
+}
+
+func (e *notFoundError) Error() string {
+	return fmt.Sprintf("there is no %s %s", e.kind, e.name)
 }
 
 // authenticatedUser returns the username that `glab` is logged in as. An
@@ -462,6 +548,11 @@ func hostOrDefault(host string) string {
 func isNotFound(err error) bool {
 	if err == nil {
 		return false
+	}
+
+	var nf *notFoundError
+	if errors.As(err, &nf) {
+		return true
 	}
 
 	// Only what the CLI printed says what went wrong. The call itself holds

@@ -255,6 +255,46 @@ func TestListAll_GroupThatIsRenamed(t *testing.T) {
 	}
 }
 
+func TestListAll_NameOfDigits(t *testing.T) {
+	// GitLab takes a name of digits for an ID: the group or the user of that
+	// name is listed by its ID
+	group := `query=query { group(fullPath: "2048") { id } }`
+	f := &fakeRunner{responses: map[string]string{
+		group:                   `{"data":{"group":{"id":"gid://gitlab/Group/28397"}}}`,
+		groupPage("28397", 1):   `[{"path":"web","path_with_namespace":"2048/web"}]`,
+		"users?username=123456": `[{"id":86614,"username":"123456"}]`,
+		userPage("86614", 1):    `[{"path":"dots","path_with_namespace":"123456/dots"}]`,
+		"user":                  `{"username":"me"}`,
+		`query=query { group(fullPath: "123456") { id } }`: `{"data":{"group":null}}`,
+		`query=query { group(fullPath: "999") { id } }`:    `{"data":{"group":null}}`,
+		"users?username=999":                               `[]`,
+	}}
+	got, _, err := ListAll(context.Background(), ListOptions{Name: "2048"}, f.run)
+	if err != nil || !reflect.DeepEqual(names(got), []string{"2048/web"}) {
+		t.Fatalf("group: repos = %v, err = %v", names(got), err)
+	}
+	if want := []string{"api", "graphql", "-f", group}; !reflect.DeepEqual(f.calls[0], want) {
+		t.Errorf("call = %v, want %v", f.calls[0], want)
+	}
+
+	// Not a group: the user of that name
+	got, _, err = ListAll(context.Background(), ListOptions{Name: "123456"}, f.run)
+	if err != nil || !reflect.DeepEqual(names(got), []string{"123456/dots"}) {
+		t.Fatalf("user: repos = %v, err = %v", names(got), err)
+	}
+
+	// Neither
+	_, _, err = ListAll(context.Background(), ListOptions{Name: "999"}, f.run)
+	if err == nil || !strings.Contains(err.Error(), "999 is neither a group nor a user") || !strings.Contains(err.Error(), "there is no group 999; there is no user 999") {
+		t.Fatalf("err = %v, want that 999 is neither a group nor a user", err)
+	}
+
+	// A name with digits and others is a path, as is a subgroup of digits
+	if ref, err := groupRef(context.Background(), "acme/2048", nil); err != nil || ref != "acme%2F2048" {
+		t.Errorf("ref = %q, err = %v", ref, err)
+	}
+}
+
 func TestListAll_RequiresName(t *testing.T) {
 	if _, _, err := ListAll(context.Background(), ListOptions{}, nil); err == nil {
 		t.Fatal("want an error")
