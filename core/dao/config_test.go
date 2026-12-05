@@ -658,3 +658,48 @@ func TestInitMani_NextToAConfigOfAnotherName(t *testing.T) {
 		}
 	}
 }
+
+func TestReadConfig_ProjectsThatTargetsAndTasksName(t *testing.T) {
+	// A target or a task that names a project that doesn't exist would fail
+	// when it runs. One of the user config, which every workspace imports,
+	// may name a project of another workspace.
+	_, _, err := readTestConfig(t, map[string]string{
+		"mani.yaml": `projects:
+  alpha:
+    path: alpha
+targets:
+  backend:
+    projects: [delta, alpha]
+  ok:
+    projects: [alpha]
+tasks:
+  hi:
+    cmd: echo hi
+    target:
+      projects: [delta, gamma]
+  ho:
+    cmd: echo ho
+    target: backend
+`,
+	})
+	if err == nil {
+		t.Fatal("no error for projects that don't exist")
+	}
+	for _, want := range []string{"cannot find projects `delta`\\n", "cannot find projects `delta`, `gamma`"} {
+		if !strings.Contains(core.Strip(err.Error()), strings.TrimSuffix(want, "\\n")) {
+			t.Errorf("err = %v, want one containing %q", err, want)
+		}
+	}
+	if n := strings.Count(core.Strip(err.Error()), "cannot find projects"); n != 2 {
+		t.Errorf("err = %v, want 2 errors, of the target and of the task", err)
+	}
+
+	// Of the user config
+	_, _, err = readTestConfig(t, map[string]string{
+		"mani.yaml":        "projects:\n  alpha:\n    path: alpha\n",
+		"user-config.yaml": "targets:\n  elsewhere:\n    projects: [delta]\ntasks:\n  there:\n    cmd: echo\n    target:\n      projects: [delta]\n",
+	})
+	if err != nil {
+		t.Fatalf("user config: %v", err)
+	}
+}

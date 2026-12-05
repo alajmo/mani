@@ -313,6 +313,29 @@ func ReadConfig(configFilepath string, userConfigPath string, colorFlag bool) (C
 		}
 	}
 
+	// The projects that the targets and the tasks name exist: they would
+	// fail when they run. Not those of the user config, which every
+	// workspace imports, and which may name the projects of another one.
+	for i := range config.TargetList {
+		target := &config.TargetList[i]
+		if configResources.userConfigs[target.context] {
+			continue
+		}
+		if missing := config.missingProjects(target.Projects); len(missing) > 0 {
+			configErr = fmt.Sprintf("%s%s", configErr, FormatErrors(target, []error{&core.ProjectNotFound{Name: missing}}))
+		}
+	}
+	for i := range configResources.Tasks {
+		task := &configResources.Tasks[i]
+		// A task that names a target is that target's
+		if len(task.Target.Content) == 0 || configResources.userConfigs[task.context] {
+			continue
+		}
+		if missing := config.missingProjects(task.TargetData.Projects); len(missing) > 0 {
+			configErr = fmt.Sprintf("%s%s", configErr, FormatErrors(task, []error{&core.ProjectNotFound{Name: missing}}))
+		}
+	}
+
 	if configErr != "" {
 		return config, &core.ConfigErr{Msg: configErr}
 	}
@@ -898,6 +921,18 @@ tasks:
 	}
 
 	return projects, conflicts, nil
+}
+
+// missingProjects returns the names of names that are not projects of the
+// config.
+func (c *Config) missingProjects(names []string) []string {
+	var missing []string
+	for _, name := range names {
+		if _, err := c.GetProject(name); err != nil && !slices.Contains(missing, name) {
+			missing = append(missing, name)
+		}
+	}
+	return missing
 }
 
 // existingConfig returns the name of a config in dir, of the names that mani
