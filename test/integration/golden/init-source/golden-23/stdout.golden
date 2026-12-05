@@ -5,4 +5,4 @@ Cmd:
 mani init --source gitlab/nope --sync-gitignore=false --color=false
 
 ---
-error: fetching repos for gitlab/nope: glab api --hostname gitlab.com users/nope/projects?order_by=id&sort=asc&per_page=100&page=1: glab: 404 User Not Found (HTTP 404)
+error: fetching repos for gitlab/nope: nope is neither a group nor a user that the account that glab is logged in as can see on gitlab.com (glab api --hostname gitlab.com groups/nope/projects?include_subgroups=true&with_shared=false&order_by=id&sort=asc&per_page=100&page=1: glab: 404 Group Not Found (HTTP 404); glab api --hostname gitlab.com users/nope/projects?order_by=id&sort=asc&per_page=100&page=1: glab: 404 User Not Found (HTTP 404))

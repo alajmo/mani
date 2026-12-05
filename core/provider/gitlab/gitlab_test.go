@@ -180,6 +180,23 @@ func TestListAll_FallsBackToUser(t *testing.T) {
 	}
 }
 
+func TestListAll_NeitherAGroupNorAUser(t *testing.T) {
+	f := &fakeRunner{errors: map[string]error{
+		groupPage("acme", 1): notFound(groupPage("acme", 1), "Group"),
+		userPage("acme", 1):  notFound(userPage("acme", 1), "User"),
+		"user":               errors.New("glab: 401 Unauthorized (HTTP 401)"),
+	}}
+	_, _, err := ListAll(context.Background(), ListOptions{Name: "acme", Host: "gitlab.example.com"}, f.run)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, want := range []string{"acme is neither a group nor a user that the account that glab is logged in as can see on gitlab.example.com", "404 Group Not Found", "404 User Not Found"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to say %q", err, want)
+		}
+	}
+}
+
 func TestListAll_FallsBackToUserOnlyOnA404(t *testing.T) {
 	f := &fakeRunner{errors: map[string]error{
 		groupPage("team404", 1): &cliError{args: []string{"api", groupPage("team404", 1)}, output: "glab: 401 Unauthorized (HTTP 401)"},
@@ -303,6 +320,13 @@ func TestIsNotFound_OnlyLooksAtWhatTheCLIPrinted(t *testing.T) {
 	}
 	if isNotFound(&cliError{args: []string{"api", "groups/team404/projects"}, output: "glab: 401 Unauthorized (HTTP 401)"}) {
 		t.Error("the name of the source is no status")
+	}
+	if !isNotFound(&cliError{output: "glab: HTTP 404"}) {
+		t.Error("a 404 without a message is not found")
+	}
+	// Only the status says what is not found: not a message of GitLab
+	if isNotFound(&cliError{output: "glab: 403 Forbidden - Project Not Found In Scope (HTTP 403)"}) {
+		t.Error("a 403 is no 404")
 	}
 }
 

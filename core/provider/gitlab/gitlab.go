@@ -256,7 +256,13 @@ func ListAll(ctx context.Context, opts ListOptions, run Runner) ([]Repo, bool, e
 	default:
 		repos, err = fetchGroupRepos(ctx, opts.Name, run)
 		if err != nil && isNotFound(err) && !strings.Contains(opts.Name, "/") {
+			groupErr := err
 			repos, partial, err = fetchUserRepos(ctx, opts.Name, run)
+			// Neither: GitLab says the same of a group that the account
+			// can't see
+			if err != nil && isNotFound(err) {
+				err = fmt.Errorf("%s is neither a group nor a user that the account that glab is logged in as can see on %s (%w; %w)", opts.Name, hostOrDefault(opts.Host), groupErr, err)
+			}
 		}
 	}
 	if err != nil {
@@ -412,8 +418,17 @@ func truncate(repos []Repo, owner string, limit int, excludes func(name string, 
 	return repos
 }
 
+// hostOrDefault returns host, or what glab lists from without one.
+func hostOrDefault(host string) string {
+	if host == "" {
+		return "the host that glab is set to"
+	}
+	return host
+}
+
 // isNotFound reports whether a `glab api` call failed with a 404. glab writes
-// the message of GitLab on stderr: `glab: 404 Group Not Found (HTTP 404)`.
+// the message of GitLab on stderr: `glab: 404 Group Not Found (HTTP 404)`, or
+// `glab: HTTP 404` when it has none.
 func isNotFound(err error) bool {
 	if err == nil {
 		return false
@@ -426,9 +441,7 @@ func isNotFound(err error) bool {
 	if errors.As(err, &cliErr) {
 		msg = cliErr.output
 	}
-	msg = strings.ToLower(msg)
-
-	return strings.Contains(msg, "http 404") || strings.Contains(msg, "404 not found") || strings.Contains(msg, "not found")
+	return strings.Contains(strings.ToLower(msg), "(http 404)") || strings.HasSuffix(strings.ToLower(msg), "http 404")
 }
 
 // cliError is a failed call of the `glab` CLI: what was called, and what it
