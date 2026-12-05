@@ -48,7 +48,7 @@ func TestFetchListing_GitLab(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the CLIs are faked with shell scripts")
 	}
-	for _, env := range []string{"GITLAB_HOST", "GITLAB_URI", "GITLAB_URL"} {
+	for _, env := range []string{"GITLAB_HOST", "GITLAB_URI", "GL_HOST"} {
 		t.Setenv(env, "")
 	}
 	dir := t.TempDir()

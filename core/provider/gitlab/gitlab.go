@@ -79,13 +79,13 @@ func (r Repo) PathIn(owner string) string {
 }
 
 // Host returns the host that glab lists from: the one of GITLAB_HOST
-// (GITLAB_URI, GITLAB_URL), which glab reads, else the host of its config,
-// else gitlab.com.
+// (GITLAB_URI, GL_HOST), which glab reads in that order, else the host of its
+// config, else gitlab.com.
 //
 // glab itself takes the host of the git remote of the directory that it runs
 // in, which is not the host of a source: the host is passed to every call.
 func Host(ctx context.Context, run Runner) string {
-	for _, name := range []string{"GITLAB_HOST", "GITLAB_URI", "GITLAB_URL"} {
+	for _, name := range []string{"GITLAB_HOST", "GITLAB_URI", "GL_HOST"} {
 		if host := hostOf(os.Getenv(name)); host != "" {
 			return host
 		}

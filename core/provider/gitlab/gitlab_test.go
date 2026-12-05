@@ -271,7 +271,7 @@ func TestHost(t *testing.T) {
 			return []byte(out), err
 		}
 	}
-	for _, env := range []string{"GITLAB_HOST", "GITLAB_URI", "GITLAB_URL"} {
+	for _, env := range []string{"GITLAB_HOST", "GITLAB_URI", "GL_HOST", "GITLAB_URL"} {
 		t.Setenv(env, "")
 	}
 
@@ -285,9 +285,19 @@ func TestHost(t *testing.T) {
 		t.Errorf("host = %q, want gitlab.com when the config can't be read", got)
 	}
 
+	// glab doesn't read GITLAB_URL
+	t.Setenv("GITLAB_URL", "https://other.example")
+	if got := Host(context.Background(), config("gitlab.example.com", nil)); got != "gitlab.example.com" {
+		t.Errorf("host = %q, want the host of glab's config", got)
+	}
+
+	t.Setenv("GL_HOST", "gl.example")
+	if got := Host(context.Background(), config("gitlab.example.com", nil)); got != "gl.example" {
+		t.Errorf("host = %q, want the one of GL_HOST", got)
+	}
 	t.Setenv("GITLAB_URI", "https://gitlab.corp.example/")
 	if got := Host(context.Background(), config("gitlab.example.com", nil)); got != "gitlab.corp.example" {
-		t.Errorf("host = %q, want the one of the environment", got)
+		t.Errorf("host = %q, want the one of GITLAB_URI, before GL_HOST", got)
 	}
 }
 
