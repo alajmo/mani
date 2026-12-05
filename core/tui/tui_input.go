@@ -3,7 +3,6 @@ package tui
 import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
-	"strings"
 
 	"github.com/alajmo/mani/core/tui/components"
 	"github.com/alajmo/mani/core/tui/misc"
@@ -97,11 +96,7 @@ func HandleInput(app *App) {
 				// Ctrl-C still quits, for a task that doesn't finish.
 				if misc.RunActive() {
 					msg := "A task is still running.\nWait for it to finish, or press Ctrl-C to quit and leave its commands running."
-					// The modal is sized by the text without colors: make
-					// room for the padding around the text as well, which
-					// would otherwise hide all but the first line
-					size := strings.ReplaceAll(msg, "\n", "      \n") + "      \n.\n."
-					components.OpenTextModal("run-active-modal", msg, size, "Running")
+					components.OpenTextModal("run-active-modal", msg, msg, "Running")
 					return nil
 				}
 				misc.App.Stop()

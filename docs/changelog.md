@@ -29,6 +29,7 @@
 - `mani sync` doesn't take a directory that is not a git repository for the clone of a project: it is not cloned into, the table shows it, and the sync is an error
 - `mani init` doesn't add a repository in a path with a `$`, or one that starts with `~`, which mani would read as an environment variable or the home directory: it is listed as not added
 - The TUI shows an error, and keeps the config it has, when a reload of the config doesn't have the theme in use, instead of exiting with the TUI left on the terminal
+- The text modals of the TUI (the description of a project or a task, an error) show every line of their text: the last two lines were hidden
 
 ## 0.32.1
 
