@@ -137,12 +137,16 @@ func TestListAll_Subgroup(t *testing.T) {
 		t.Errorf("repos = %v, want %v", names(got), want)
 	}
 
-	f.calls = nil
-	if _, _, err := ListAll(context.Background(), ListOptions{Name: "acme/missing"}, f.run); err == nil {
-		t.Fatal("a subgroup that isn't found is an error")
-	}
-	if len(f.calls) != 1 {
-		t.Errorf("calls = %v, want only the group", f.calls)
+	for _, hint := range []Hint{HintAuto, HintGroup} {
+		f.calls = nil
+		_, _, err := ListAll(context.Background(), ListOptions{Name: "acme/missing", Hint: hint, Host: "gitlab.example.com"}, f.run)
+		want := "acme/missing is not a group that the account that glab is logged in as can see on gitlab.example.com (glab api groups/acme%2Fmissing/projects"
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "404 Group Not Found") {
+			t.Fatalf("err = %v, want %q", err, want)
+		}
+		if len(f.calls) != 1 {
+			t.Errorf("calls = %v, want only the group", f.calls)
+		}
 	}
 }
 

@@ -251,10 +251,17 @@ func ListAll(ctx context.Context, opts ListOptions, run Runner) ([]Repo, bool, e
 	switch opts.Hint {
 	case HintGroup:
 		repos, err = fetchGroupRepos(ctx, opts.Name, run)
+		if err != nil && isNotFound(err) {
+			err = groupNotFound(opts, err)
+		}
 	case HintUser:
 		repos, partial, err = fetchUserRepos(ctx, opts.Name, run)
 	default:
 		repos, err = fetchGroupRepos(ctx, opts.Name, run)
+		// A subgroup is never a user
+		if err != nil && isNotFound(err) && strings.Contains(opts.Name, "/") {
+			err = groupNotFound(opts, err)
+		}
 		if err != nil && isNotFound(err) && !strings.Contains(opts.Name, "/") {
 			groupErr := err
 			repos, partial, err = fetchUserRepos(ctx, opts.Name, run)
@@ -416,6 +423,12 @@ func truncate(repos []Repo, owner string, limit int, excludes func(name string, 
 		}
 	}
 	return repos
+}
+
+// groupNotFound is the error of a group that GitLab doesn't find: GitLab says
+// the same of one that the account can't see.
+func groupNotFound(opts ListOptions, err error) error {
+	return fmt.Errorf("%s is not a group that the account that glab is logged in as can see on %s (%w)", opts.Name, hostOrDefault(opts.Host), err)
 }
 
 // hostOrDefault returns host, or what glab lists from without one.
