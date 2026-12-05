@@ -60,5 +60,11 @@ func textModalSize(text string, termWidth, termHeight int) (int, int) {
 	width += 8  // The border, the padding and some room
 	height += 4 // The border and the padding: with less, the last lines are hidden
 
+	// It fits in the terminal, with its padding and border: a longer text is
+	// scrolled
+	if termHeight > 0 && height > termHeight {
+		height = termHeight
+	}
+
 	return width, height
 }
