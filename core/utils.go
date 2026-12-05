@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/user"
@@ -61,13 +60,26 @@ func GetRemoteURL(path string) (string, error) {
 // which is often committed, or prints, has none. git asks for them, or its
 // credential helper gives them, when they're needed. Any other URL, as an ssh
 // one, whose user is the one to log in as, is returned as it is.
+//
+// The URL is not parsed as a whole: a password with a character that should
+// be escaped (pa%ss) makes it fail to parse, and it would be kept. The user
+// info is what comes before the last @ of the host part, which ends at the
+// first /.
 func WithoutCredentials(rawURL string) string {
-	u, err := url.Parse(rawURL)
-	if err != nil || u.User == nil || (u.Scheme != "http" && u.Scheme != "https") {
+	scheme, rest, found := strings.Cut(rawURL, "://")
+	if !found || (!strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https")) {
 		return rawURL
 	}
-	u.User = nil
-	return u.String()
+	authority, path, hasPath := strings.Cut(rest, "/")
+	at := strings.LastIndex(authority, "@")
+	if at < 0 {
+		return rawURL
+	}
+	stripped := scheme + "://" + authority[at+1:]
+	if hasPath {
+		stripped += "/" + path
+	}
+	return stripped
 }
 
 // GetWorktreeList returns a map of worktrees (absolute path -> branch) for a git repo

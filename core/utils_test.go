@@ -77,6 +77,10 @@ func TestWithoutCredentials(t *testing.T) {
 		"git@github.com:acme/api.git":                        "git@github.com:acme/api.git",
 		"ssh://git@github.com:22/acme/api.git":               "ssh://git@github.com:22/acme/api.git",
 		"/srv/git/api":                                       "/srv/git/api",
+		// A password that fails to parse as a URL
+		"https://bot:pa%ss@git.example.com/acme/api.git": "https://git.example.com/acme/api.git",
+		"HTTPS://user@host.example.com":                  "HTTPS://host.example.com",
+		"https://host.example.com/a@b/c.git":             "https://host.example.com/a@b/c.git",
 	} {
 		if got := WithoutCredentials(in); got != want {
 			t.Errorf("WithoutCredentials(%q) = %q, want %q", in, got, want)
