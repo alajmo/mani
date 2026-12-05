@@ -530,7 +530,10 @@ out:
   (`legacy-*`, `v[0-9]`). Names are compared without regard to case. A
   repository of a GitLab subgroup is matched by its name (`api`) and by its
   path in the group of the source (`backend/api`), so `backend/*` leaves out
-  the repositories of the subgroup `backend`, and of its subgroups.
+  the repositories of the subgroup `backend`, and of its subgroups. A name
+  without a `/` leaves out the repositories of that name in every subgroup:
+  `api` leaves out `api`, `backend/api` and `frontend/api`. Give the path to
+  leave out one of them (`backend/api`).
 - `topics` — a repository with one of these topics is left out. Topics are
   compared without regard to case, and are matched also when the projects
   don't get them as tags (`tags_from`).
