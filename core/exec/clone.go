@@ -101,17 +101,20 @@ func syncRemotes(project dao.Project) error {
 		return nil
 	}
 
-	// Remove remotes found in .git/config but not in RemoteList
+	// Remove remotes found in .git/config but not in RemoteList. The URLs
+	// are compared without the credentials of an https URL, which mani
+	// doesn't write to a config (see core.WithoutCredentials).
 	for name, foundURL := range foundRemotes {
-		// Ignore origin remote (same as project url)
-		if foundURL == project.URL {
+		// Ignore origin remote (same as project url), which a project is
+		// cloned with
+		if name == "origin" || core.WithoutCredentials(foundURL) == core.WithoutCredentials(project.URL) {
 			continue
 		}
 
 		// Check if this URL exists in project.RemoteList
 		urlExists := false
 		for _, remote := range project.RemoteList {
-			if foundURL == remote.URL {
+			if core.WithoutCredentials(foundURL) == core.WithoutCredentials(remote.URL) {
 				urlExists = true
 				break
 			}

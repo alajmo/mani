@@ -113,6 +113,19 @@ func TestInit(t *testing.T) {
 			`,
 			WantErr: true,
 		},
+
+		{
+			// The config is often committed: the user and the token of the
+			// remote are not written to it
+			TestName:   "Initialize mani with a repository whose remote has credentials",
+			InputFiles: []string{},
+			TestCmd: `
+			(mkdir -p svc && cd svc && git init -q -b main && git remote add origin https://ci-bot:ghp_SECRET@github.com/other/svc.git);
+			mani init --color=false;
+			rm -rf svc
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

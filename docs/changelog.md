@@ -35,6 +35,7 @@
 - With `--reload-on-change`, the TUI says why the config can't be watched (an inotify limit), before it starts, and stops with the error of a watch, instead of exiting without a word with the TUI left on the terminal
 - `mani init` doesn't write the git dir of a repo whose git dir is elsewhere (`git init --separate-git-dir`, a submodule) as a worktree of it, and `mani sync --remove-orphaned-worktrees` doesn't try to remove it
 - `mani init` finds the repositories of a workspace that is reached through a symlink: it wrote a config without projects
+- `mani init` and `mani refresh` don't write the user and the token of an https remote (`https://ci-bot:ghp_…@github.com/…`) to the config
 
 ## 0.32.1
 

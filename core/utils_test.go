@@ -67,3 +67,28 @@ func TestGetWorktreeList(t *testing.T) {
 		}
 	}
 }
+
+func TestWithoutCredentials(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://ci-bot:ghp_SECRET@github.com/other/svc.git": "https://github.com/other/svc.git",
+		"https://ghp_SECRET@github.com/other/svc.git":        "https://github.com/other/svc.git",
+		"http://user:pass@git.example.com:8080/a/b":          "http://git.example.com:8080/a/b",
+		"https://github.com/acme/api.git":                    "https://github.com/acme/api.git",
+		"git@github.com:acme/api.git":                        "git@github.com:acme/api.git",
+		"ssh://git@github.com:22/acme/api.git":               "ssh://git@github.com:22/acme/api.git",
+		"/srv/git/api":                                       "/srv/git/api",
+	} {
+		if got := WithoutCredentials(in); got != want {
+			t.Errorf("WithoutCredentials(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestGetRemoteURL_Credentials(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	git(t, dir, "remote", "add", "origin", "https://ci-bot:ghp_SECRET@github.com/other/svc.git")
+	if got, _ := GetRemoteURL(dir); got != "https://github.com/other/svc.git" {
+		t.Fatalf("GetRemoteURL = %q, want it without the credentials", got)
+	}
+}

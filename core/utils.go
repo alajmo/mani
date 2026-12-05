@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/user"
@@ -41,6 +42,8 @@ func GetWdRemoteURL(path string) (string, error) {
 	return "", nil
 }
 
+// GetRemoteURL returns the URL of the origin of the repo at path, without the
+// credentials that an http(s) URL may have (see WithoutCredentials).
 func GetRemoteURL(path string) (string, error) {
 	cmd := exec.Command("git", "config", "--get", "remote.origin.url")
 	cmd.Dir = path
@@ -49,7 +52,22 @@ func GetRemoteURL(path string) (string, error) {
 		return "", nil
 	}
 
-	return strings.TrimSuffix(string(output), "\n"), nil
+	return WithoutCredentials(strings.TrimSuffix(string(output), "\n")), nil
+}
+
+// WithoutCredentials returns an http(s) URL without its user info: a user and a
+// token (https://ci-bot:ghp_…@github.com/acme/api.git), or a token alone, as
+// GitHub takes in the place of the user. A URL that mani writes to a config,
+// which is often committed, or prints, has none. git asks for them, or its
+// credential helper gives them, when they're needed. Any other URL, as an ssh
+// one, whose user is the one to log in as, is returned as it is.
+func WithoutCredentials(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.User == nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return rawURL
+	}
+	u.User = nil
+	return u.String()
 }
 
 // GetWorktreeList returns a map of worktrees (absolute path -> branch) for a git repo
