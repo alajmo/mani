@@ -54,6 +54,11 @@ func GetRemoteURL(path string) (string, error) {
 
 // GetWorktreeList returns a map of worktrees (absolute path -> branch) for a git repo
 // Excludes the main worktree (the repo itself)
+//
+// The main worktree is the first one that git lists. Its path is not always the
+// one of the repo: for a repo whose git dir is elsewhere (git init
+// --separate-git-dir, a submodule), it is the git dir. The repo itself is
+// excluded as well, when it is a linked worktree, which git lists among them.
 func GetWorktreeList(repoPath string) (map[string]string, error) {
 	cmd := exec.Command("git", "worktree", "list", "--porcelain")
 	cmd.Dir = repoPath
@@ -64,14 +69,21 @@ func GetWorktreeList(repoPath string) (map[string]string, error) {
 
 	worktrees := make(map[string]string)
 	cleanRepoPath := filepath.Clean(repoPath)
+	// git lists the paths with the symlinks in them resolved
+	resolvedRepoPath := cleanRepoPath
+	if resolved, err := filepath.EvalSymlinks(repoPath); err == nil {
+		resolvedRepoPath = resolved
+	}
 	var currentPath string
+	entry := -1
 
 	for line := range strings.SplitSeq(string(output), "\n") {
 		if path, found := strings.CutPrefix(line, "worktree "); found {
 			currentPath = filepath.Clean(path)
+			entry++
 		} else if branch, found := strings.CutPrefix(line, "branch refs/heads/"); found {
-			// Skip the main worktree (same as repoPath)
-			if currentPath != cleanRepoPath {
+			// Skip the main worktree, and the repo itself
+			if entry > 0 && currentPath != cleanRepoPath && currentPath != resolvedRepoPath {
 				worktrees[currentPath] = branch
 			}
 		}
