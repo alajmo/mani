@@ -620,7 +620,10 @@ Set it on init with `--source-path`. Accepted source prefixes:
   `GITLAB_HOST`, else the `host` of its config, else gitlab.com. So every
   machine that refreshes the config lists the same instance. A source without
   `host` is listed from the host that glab is set to on the machine that
-  refreshes. The repositories of a group are those of its subgroups as well,
+  refreshes. glab is given the host without its scheme, and talks https to it,
+  unless its config has `api_protocol: http` for the host: log in to an
+  instance that is served over http with `glab auth login --hostname <host>
+  --api-protocol http`. The repositories of a group are those of its subgroups as well,
   and not those that other groups share with it. A repository is named after
   its path in the group (`backend/api`), and is cloned in that directory. A
   subgroup is a source of its own: `gitlab/my-group/backend`.

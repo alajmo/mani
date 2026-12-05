@@ -102,7 +102,8 @@ func Host(ctx context.Context, run Runner) string {
 }
 
 // hostOf returns a host as glab is given it, without a scheme and a trailing
-// slash: gitlab.example.com for https://gitlab.example.com/.
+// slash: gitlab.example.com for https://gitlab.example.com/. glab talks https
+// to a host, unless its config has api_protocol: http for it.
 func hostOf(value string) string {
 	value = strings.TrimSpace(value)
 	if _, rest, found := strings.Cut(value, "://"); found {

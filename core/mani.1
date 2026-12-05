@@ -1,4 +1,4 @@
-.TH "MANI" "1" "2026 December 05" "v0.33.0" "Mani Manual" "mani"
+.TH "MANI" "1" "2026 December 06" "v0.33.0" "Mani Manual" "mani"
 .SH NAME
 mani - repositories manager and task runner
 
@@ -1396,7 +1396,7 @@ A source is one of:
 \fBgithub/\fR<org-or-user>, listed through \fBgh\fR (run \fBgh auth login\fR)
 .PD 0
 .IP "\(bu" 2
-\fBgitlab/\fR<group-or-user>, listed through \fBglab\fR (run \fBglab auth login\fR) from the \fBhost\fR of the source, which \fBmani init\fR writes: GITLAB_HOST, else the host of glab's config, else gitlab.com. A group is listed with its subgroups: a repository is named after its path in the group (backend/api). A subgroup is a source of its own: \fBgitlab/my-group/backend\fR
+\fBgitlab/\fR<group-or-user>, listed through \fBglab\fR (run \fBglab auth login\fR) from the \fBhost\fR of the source, which \fBmani init\fR writes: GITLAB_HOST, else the host of glab's config, else gitlab.com. An instance that is served over http needs \fBapi_protocol: http\fR in glab's config (\fBglab auth login --api-protocol http\fR). A group is listed with its subgroups: a repository is named after its path in the group (backend/api). A subgroup is a source of its own: \fBgitlab/my-group/backend\fR
 .PD 0
 .IP "\(bu" 2
 \fBgitea/\fR<owner> and \fBforgejo/\fR<owner>, listed through \fBgt\fR from the \fBhost\fR of the source, which \fBmani init\fR writes: the default instance of gt
