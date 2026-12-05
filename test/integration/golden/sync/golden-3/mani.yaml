@@ -1,0 +1,6 @@
+sync_remotes: true
+projects:
+  lib:
+    url: https://github.com/alajmo/pinto
+    remotes:
+      upstream: https://github.com/up/pinto

@@ -1,0 +1,25 @@
+Index: 2
+Name: Error when the directory of a project is not a git repository
+WantErr: true
+Cmd:
+mkdir lib local;
+printf 'projects:\n  lib:\n    url: https://github.com/alajmo/pinto\n  other:\n    url: https://github.com/alajmo/dashgrid\n  local:\n    path: local\n' > mani.yaml;
+mani sync --color=false;
+status=$?;
+rm -rf lib local other;
+exit $status
+
+
+---
+
+Project [other]
+
+
+
+ Project | Synced                 
+---------+------------------------
+ lib     | ✕ not a git repository 
+ other   | ✓                      
+ local   | ✓                      
+
+error: the directory of project `lib`, /home/test/test/tmp/golden/sync/golden-2/lib, exists and is not a git repository: it is not cloned into. Move or remove what is there, and sync again

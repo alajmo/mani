@@ -26,6 +26,7 @@
 - Evaluate project env after merging and validation, preserving the source of errors and skipping overridden commands.
 - Resolve displayed project paths relative to the root config.
 - Don't add git submodules, or the worktrees of a bare repository, as projects in `mani init`
+- `mani sync` doesn't take a directory that is not a git repository for the clone of a project: it is not cloned into, the table shows it, and the sync is an error
 
 ## 0.32.1
 

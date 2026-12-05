@@ -1,0 +1,23 @@
+Index: 3
+Name: The remotes of a directory that is not a git repository are not synced
+WantErr: true
+Cmd:
+git init -q -b main && git remote add origin https://github.com/me/workspace;
+mkdir lib;
+printf 'sync_remotes: true\nprojects:\n  lib:\n    url: https://github.com/alajmo/pinto\n    remotes:\n      upstream: https://github.com/up/pinto\n' > mani.yaml;
+mani sync --color=false;
+status=$?;
+git remote -v;
+rm -rf lib .git;
+exit $status
+
+
+---
+
+ Project | Synced                 
+---------+------------------------
+ lib     | ✕ not a git repository 
+
+error: the directory of project `lib`, /home/test/test/tmp/golden/sync/golden-3/lib, exists and is not a git repository: it is not cloned into. Move or remove what is there, and sync again
+origin	https://github.com/me/workspace (fetch)
+origin	https://github.com/me/workspace (push)
