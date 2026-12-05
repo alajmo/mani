@@ -599,9 +599,11 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		configDir = wd
 	}
 
+	// A config of any of the names that mani looks for: mani.yaml would be
+	// found before it, and it would no longer be used
 	configPath := filepath.Join(configDir, "mani.yaml")
-	if _, err := os.Stat(configPath); err == nil {
-		return []Project{}, nil, &core.AlreadyManiDirectory{Dir: configDir}
+	if file := existingConfig(configDir); file != "" {
+		return []Project{}, nil, &core.AlreadyManiDirectory{Dir: configDir, File: file}
 	}
 
 	// In --source mode, local auto-discovery defaults off (you asked for a
@@ -832,9 +834,12 @@ tasks:
 
 	// Fetching a listing takes a while: a config that is made in the meantime
 	// is not overwritten
+	if file := existingConfig(configDir); file != "" {
+		return []Project{}, nil, &core.AlreadyManiDirectory{Dir: configDir, File: file}
+	}
 	if err := writeNewFile(configPath, generated.Bytes()); err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return []Project{}, nil, &core.AlreadyManiDirectory{Dir: configDir}
+			return []Project{}, nil, &core.AlreadyManiDirectory{Dir: configDir, File: "mani.yaml"}
 		}
 		return []Project{}, nil, err
 	}
@@ -893,6 +898,17 @@ tasks:
 	}
 
 	return projects, conflicts, nil
+}
+
+// existingConfig returns the name of a config in dir, of the names that mani
+// looks for, or "" when there is none.
+func existingConfig(dir string) string {
+	for _, name := range ACCEPTABLE_FILE_NAMES {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return name
+		}
+	}
+	return ""
 }
 
 // trimAll trims the blanks around each of values, which are given

@@ -19,10 +19,14 @@ func (c *ConfigEnvFailed) Error() string {
 }
 
 type AlreadyManiDirectory struct {
-	Dir string
+	Dir  string
+	File string // the config that is there
 }
 
 func (c *AlreadyManiDirectory) Error() string {
+	if c.File != "" {
+		return fmt.Sprintf("`%s` is already a mani directory: it has %s\n", c.Dir, c.File)
+	}
 	return fmt.Sprintf("`%s` is already a mani directory\n", c.Dir)
 }
 

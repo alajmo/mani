@@ -101,6 +101,18 @@ func TestInit(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			// A mani.yaml would be found before it, and it would no longer
+			// be used
+			TestName:   "Error when initializing mani next to a config of another name",
+			InputFiles: []string{},
+			TestCmd: `
+			printf 'projects:\n  keep:\n    path: keep\n' > .mani.yaml;
+			mani init --color=false
+			`,
+			WantErr: true,
+		},
 	}
 
 	for i, tt := range cases {

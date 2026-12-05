@@ -637,3 +637,24 @@ func TestReconcileDiscovered_PathsThatManiExpands(t *testing.T) {
 		t.Fatalf("reasons = %q\nwant %q", reasons, want)
 	}
 }
+
+func TestInitMani_NextToAConfigOfAnotherName(t *testing.T) {
+	// mani.yaml would be found before the config that is there, which would
+	// no longer be used
+	for _, name := range ACCEPTABLE_FILE_NAMES {
+		dir := t.TempDir()
+		input := "projects:\n  keep:\n    path: keep\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(input), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := InitMani([]string{dir}, core.InitFlags{AutoDiscovery: true})
+		var already *core.AlreadyManiDirectory
+		if !errors.As(err, &already) || already.File != name {
+			t.Errorf("%s: err = %v, want AlreadyManiDirectory with it", name, err)
+		}
+		entries, _ := os.ReadDir(dir)
+		if len(entries) != 1 {
+			t.Errorf("%s: files = %v, want only it", name, entries)
+		}
+	}
+}

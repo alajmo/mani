@@ -31,6 +31,7 @@
 - The TUI shows an error, and keeps the config it has, when a reload of the config doesn't have the theme in use, instead of exiting with the TUI left on the terminal
 - The text modals of the TUI (the description of a project or a task, an error) show every line of their text: the last two lines were hidden
 - The TUI shows why a command or a task wasn't run, as for a project that isn't cloned, and keeps running, instead of quitting
+- `mani init` is an error in a directory with a `.mani.yaml`, `mani.yml` or `.mani.yml`, as with a `mani.yaml`: it wrote a `mani.yaml` next to it, which mani then used instead
 
 ## 0.32.1
 
