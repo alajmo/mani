@@ -101,15 +101,25 @@ func Host(ctx context.Context, run Runner) string {
 	return "gitlab.com"
 }
 
-// hostOf returns a host as glab is given it, without a scheme and a trailing
-// slash: gitlab.example.com for https://gitlab.example.com/. glab talks https
-// to a host, unless its config has api_protocol: http for it.
+// hostOf returns a host as glab is given it: the host, with its port and the
+// path that an instance is served under, without a scheme, a user, a query and
+// a trailing slash: gitlab.example.com for https://user@gitlab.example.com/.
+// glab talks https to a host, unless its config has api_protocol: http for it.
+// A value that isn't a URL is returned as it is, for the source to refuse.
 func hostOf(value string) string {
 	value = strings.TrimSpace(value)
-	if _, rest, found := strings.Cut(value, "://"); found {
-		value = rest
+	if value == "" {
+		return ""
 	}
-	return strings.TrimRight(value, "/")
+	raw := value
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return strings.TrimRight(value, "/")
+	}
+	return strings.TrimRight(u.Host+u.Path, "/")
 }
 
 // GitProtocol returns the protocol that glab clones the repos of host with:

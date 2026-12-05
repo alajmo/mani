@@ -324,6 +324,23 @@ func TestHost(t *testing.T) {
 	}
 }
 
+func TestHostOf(t *testing.T) {
+	for value, want := range map[string]string{
+		"gitlab.example.com":                        "gitlab.example.com",
+		" https://gitlab.example.com/\n":            "gitlab.example.com",
+		"http://gitlab.example.com:8080":            "gitlab.example.com:8080",
+		"https://user:pw@gitlab.example.com/?x=1#y": "gitlab.example.com",
+		"user@gitlab.example.com":                   "gitlab.example.com",
+		"https://example.com/gitlab/":               "example.com/gitlab",
+		"":                                          "",
+		"gitlab example.com":                        "gitlab example.com",
+	} {
+		if got := hostOf(value); got != want {
+			t.Errorf("hostOf(%q) = %q, want %q", value, got, want)
+		}
+	}
+}
+
 func TestGitProtocol(t *testing.T) {
 	for _, c := range []struct {
 		out, want string

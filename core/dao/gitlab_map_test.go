@@ -224,7 +224,7 @@ func TestLeavesOut_RepoOfASubgroup(t *testing.T) {
 }
 
 func TestInitMani_HostThatCantBeWritten(t *testing.T) {
-	// The host of GITLAB_HOST, with a user in it, would be written to the
+	// The host of GITLAB_HOST, with a blank in it, would be written to the
 	// config, which every refresh refuses: init fails, and writes nothing
 	if runtime.GOOS == "windows" {
 		t.Skip("the CLIs are faked with shell scripts")
@@ -232,12 +232,12 @@ func TestInitMani_HostThatCantBeWritten(t *testing.T) {
 	for _, env := range []string{"GITLAB_URI", "GL_HOST"} {
 		t.Setenv(env, "")
 	}
-	t.Setenv("GITLAB_HOST", "https://user@gitlab.example.com")
+	t.Setenv("GITLAB_HOST", "gitlab example.com")
 	bin := t.TempDir()
 	repo := `{"path":"api","path_with_namespace":"acme/api","ssh_url_to_repo":"git@gitlab.example.com:acme/api.git","http_url_to_repo":"https://gitlab.example.com/acme/api.git"}`
 	script := "#!/bin/sh\ncase \"$*\" in\n" +
 		"  'config get git_protocol'*) echo ssh ;;\n" +
-		"  'api --hostname user@gitlab.example.com groups/acme/projects?'*) echo '[" + repo + "]' ;;\n" +
+		"  'api --hostname gitlab example.com groups/acme/projects?'*) echo '[" + repo + "]' ;;\n" +
 		"  *) echo \"unexpected: $*\" >&2; exit 1 ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(bin, "glab"), []byte(script), 0755); err != nil {
 		t.Fatal(err)
@@ -246,7 +246,7 @@ func TestInitMani_HostThatCantBeWritten(t *testing.T) {
 
 	ws := t.TempDir()
 	_, _, err := InitMani([]string{ws}, core.InitFlags{Source: "gitlab/acme", ExcludeArchived: true})
-	if err == nil || !strings.Contains(err.Error(), `the host that gitlab/acme is listed from can't be written to the config: source gitlab/acme: host is "user@gitlab.example.com"`) {
+	if err == nil || !strings.Contains(err.Error(), `the host that gitlab/acme is listed from can't be written to the config: source gitlab/acme: host is "gitlab example.com"`) {
 		t.Fatalf("err = %v, want that the host can't be written", err)
 	}
 	if _, err := os.Stat(filepath.Join(ws, "mani.yaml")); !os.IsNotExist(err) {
