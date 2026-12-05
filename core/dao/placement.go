@@ -36,6 +36,11 @@ type Conflict struct {
 	// directory is free: it can be added under its own name.
 	NameFree bool
 
+	// Rename is set for a clone in a directory that a config can't name: mani
+	// would take its path for another directory. It is added once its
+	// directory is renamed.
+	Rename bool
+
 	// Gone is set for a clone of a repository that the listing of its source
 	// takes for gone upstream: it is not added, as it would be pruned. Its
 	// directory is ClonedIn.
@@ -174,6 +179,10 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 // placeClone places a repository that is found on disk, in a directory that no
 // project has. It reports whether the repository can be added.
 func (pl *placer) placeClone(p Project) bool {
+	if reason, bad := expandedPath(displayPath(p)); bad {
+		pl.conflicts = append(pl.conflicts, Conflict{Project: p, Reason: reason, Rename: true})
+		return false
+	}
 	if invalid := checkProjectName(p.Name); invalid != nil {
 		pl.conflict(p, "", invalidNameReason(invalid), true)
 		return false
@@ -252,6 +261,22 @@ func (pl *placer) onDisk(dir string) (diskEntry, bool) {
 
 func (pl *placer) conflict(p Project, source, reason string, keepPath bool) {
 	pl.conflicts = append(pl.conflicts, Conflict{Project: p, Source: source, Reason: reason, KeepPath: keepPath})
+}
+
+// expandedPath returns why the path of a clone that is found on disk can't be
+// written to a config, if it can't: mani expands the path of a project, and
+// would take it for another directory. A `$` starts an environment variable
+// (we$ird is we, when ird isn't set), and a path that starts with `~` is in the
+// home directory.
+func expandedPath(path string) (string, bool) {
+	slashed := filepath.ToSlash(path)
+	switch {
+	case strings.Contains(path, "$"):
+		return fmt.Sprintf("its path %s has a `$`, which mani reads as an environment variable", path), true
+	case slashed == "~" || strings.HasPrefix(slashed, "~/"):
+		return fmt.Sprintf("its path %s starts with `~`, which mani reads as the home directory", path), true
+	}
+	return "", false
 }
 
 // invalidNameReason says why a name can't be the name of a project.

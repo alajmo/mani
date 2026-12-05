@@ -603,3 +603,37 @@ func TestInitMani_GitignoreOfPathsOutsideTheRepo(t *testing.T) {
 		}
 	}
 }
+
+func TestReconcileDiscovered_PathsThatManiExpands(t *testing.T) {
+	// mani expands the path of a project: a `$` is an environment variable,
+	// and ~ the home directory. A clone in such a directory is reported, as
+	// it would be taken for another directory.
+	discovered := []Project{
+		{Name: "fine", Path: "fine"},
+		{Name: "a$b", Path: "a$b"},
+		{Name: "y", Path: "we$ird/y"},
+		{Name: "q", Path: "~/z/q"},
+		{Name: "~", Path: "~"},
+		{Name: "tilde~", Path: "x/tilde~"},
+	}
+	got, conflicts := reconcileDiscovered(nil, discovered, false, "", noDisk(t), nil)
+	if g := names(got); !equalStrings(g, []string{"fine", "tilde~"}) {
+		t.Fatalf("names = %v, want [fine tilde~]", g)
+	}
+	var reasons []string
+	for _, c := range conflicts {
+		if !c.Rename {
+			t.Errorf("conflict = %+v, want one to rename", c)
+		}
+		reasons = append(reasons, c.Reason)
+	}
+	want := []string{
+		"its path a$b has a `$`, which mani reads as an environment variable",
+		"its path we$ird/y has a `$`, which mani reads as an environment variable",
+		"its path ~/z/q starts with `~`, which mani reads as the home directory",
+		"its path ~ starts with `~`, which mani reads as the home directory",
+	}
+	if !reflect.DeepEqual(reasons, want) {
+		t.Fatalf("reasons = %q\nwant %q", reasons, want)
+	}
+}

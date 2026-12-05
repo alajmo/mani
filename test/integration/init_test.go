@@ -86,6 +86,21 @@ func TestInit(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			// mani would read the paths as $ird and the home directory: the
+			// clones are listed, and not added
+			TestName:   "Initialize mani with repositories in paths that mani expands",
+			InputFiles: []string{},
+			TestCmd: `
+			(mkdir -p 'we$ird/y' && cd 'we$ird/y' && git init -q -b main && git remote add origin https://github.com/a/y);
+			(mkdir -p '~/z/q' && cd '~/z/q' && git init -q -b main && git remote add origin https://github.com/a/q);
+			(mkdir -p fine && cd fine && git init -q -b main && git remote add origin https://github.com/a/fine);
+			mani init --color=false;
+			rm -rf 'we$ird' '~' fine
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

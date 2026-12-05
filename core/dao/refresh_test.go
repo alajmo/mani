@@ -3442,3 +3442,26 @@ func TestRefresh_HostThatSSHCantTellOfARepoThatAnotherSourceLists(t *testing.T) 
 		t.Fatalf("possibly gone = %v, want [old]", got)
 	}
 }
+
+func TestRefresh_CloneInAPathThatManiExpands(t *testing.T) {
+	path := writeConfig(t, "projects:\n")
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "y", Path: "we$ird/y", URL: "git@github.com:me/y.git"},
+			{Name: "web", Path: "web", URL: "git@github.com:me/web.git"},
+		}, nil
+	})
+	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"web"}) {
+		t.Fatalf("added = %v, want [web]", got)
+	}
+	if len(res.NotAdded) != 1 || !res.NotAdded[0].Rename || res.NotAdded[0].Project.Name != "y" {
+		t.Fatalf("not added = %+v, want y to rename", res.NotAdded)
+	}
+	if got := readConfig(t, path); strings.Contains(got, "$") {
+		t.Fatalf("the path is written:\n%s", got)
+	}
+}

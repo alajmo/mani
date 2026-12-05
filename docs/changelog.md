@@ -27,6 +27,7 @@
 - Resolve displayed project paths relative to the root config.
 - Don't add git submodules, or the worktrees of a bare repository, as projects in `mani init`
 - `mani sync` doesn't take a directory that is not a git repository for the clone of a project: it is not cloned into, the table shows it, and the sync is an error
+- `mani init` doesn't add a repository in a path with a `$`, or one that starts with `~`, which mani would read as an environment variable or the home directory: it is listed as not added
 
 ## 0.32.1
 
