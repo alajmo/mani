@@ -321,13 +321,23 @@ func TestSource_Excludes(t *testing.T) {
 func TestSource_ExcludesRepoOfASubgroup(t *testing.T) {
 	// The name of a repo of a GitLab subgroup is its path in the group
 	s := Source{Source: "gitlab/acme", Exclude: Exclude{Repos: []string{"sandbox", "Legacy/*"}}}
+	// A pattern of a path matches the path, not the name of the repo, and
+	// only the subgroups that the path starts with
+	exact := Source{Source: "gitlab/acme", Exclude: Exclude{Repos: []string{"backend/api"}}}
+	for repo, want := range map[string]bool{"backend/api": true, "backend/api/x": true, "api": false, "other/backend/api": false} {
+		if got := exact.ExcludesRepo(repo); got != want {
+			t.Errorf("ExcludesRepo(%q) of backend/api = %v, want %v", repo, got, want)
+		}
+	}
 	for repo, want := range map[string]bool{
 		"sandbox":          true,
 		"team/sandbox":     true, // by the name of the repo itself
 		"legacy/api":       true, // by its path
-		"legacy/team/api":  false,
+		"legacy/team/api":  true, // in a subgroup of legacy
+		"legacy":           false,
 		"api":              false,
 		"team/sandbox-two": false,
+		"team/legacy/api":  false,
 	} {
 		if got := s.ExcludesRepo(repo); got != want {
 			t.Errorf("ExcludesRepo(%q) = %v, want %v", repo, got, want)

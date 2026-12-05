@@ -206,18 +206,32 @@ func (e *Exclude) UnmarshalYAML(n *yaml.Node) error {
 // by name. Names are compared without regard to case, as the providers do.
 //
 // The name of a repository of a GitLab subgroup is its path in the group of
-// the source (backend/api). A pattern is matched against that path
-// (backend/*), and against the name of the repository itself (api).
+// the source (backend/team/api). A pattern without a / is matched against the
+// name of the repository itself (api), in whichever subgroup it is. A pattern
+// with a / is matched against the path, and against the subgroups that the
+// repository is in: backend/* leaves out the repositories of the subgroups of
+// backend (backend/team/api) as well, as a * doesn't match a /.
 func (s Source) ExcludesRepo(repo string) bool {
 	repo = strings.ToLower(repo)
 	base := path.Base(repo)
 	for _, pattern := range s.Exclude.Repos {
 		pattern = strings.ToLower(pattern)
-		if ok, err := path.Match(pattern, repo); err == nil && ok {
-			return true
+		if !strings.Contains(pattern, "/") {
+			if ok, err := path.Match(pattern, base); err == nil && ok {
+				return true
+			}
+			continue
 		}
-		if ok, err := path.Match(pattern, base); err == nil && ok {
-			return true
+		// The path, and each subgroup that it is in
+		for prefix := repo; ; {
+			if ok, err := path.Match(pattern, prefix); err == nil && ok {
+				return true
+			}
+			i := strings.LastIndex(prefix, "/")
+			if i < 0 {
+				break
+			}
+			prefix = prefix[:i]
 		}
 	}
 	return false
