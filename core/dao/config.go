@@ -696,6 +696,11 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		// from, so that a refresh lists the same instance on every machine
 		if src.HostName == "" && src.TakesHost() {
 			src.HostName = listed.Host
+			// A host that a refresh would refuse is not written: it comes
+			// from the environment (GITLAB_HOST) or the config of the CLI
+			if err := src.Validate(); err != nil {
+				return []Project{}, nil, fmt.Errorf("the host that %s is listed from can't be written to the config: %w. Set the host of the CLI without a user or a query (GITLAB_HOST=gitlab.example.com)", src.Label(), err)
+			}
 		}
 		// What the source leaves out is not a project, also not when a clone
 		// of it is found on disk
