@@ -4,7 +4,6 @@ auto_discovery: false
 
 sources:
   - source: gitea-org/acme
-    host: gitea.example.com
     limit: 1000
     protocol: ssh
     tags_from: [archived, fork, visibility, topics]

@@ -345,7 +345,7 @@ func TestSource_ExcludesRepoOfASubgroup(t *testing.T) {
 	}
 }
 
-func TestSource_HostOfASource(t *testing.T) {
+func TestSource_HostOfAGitLabSource(t *testing.T) {
 	for _, c := range []struct {
 		src, host, wantErr string
 	}{
@@ -356,10 +356,7 @@ func TestSource_HostOfASource(t *testing.T) {
 		{"gitlab/acme", "gitlab.example.com/", "without https://"},
 		{"gitlab/acme", "-x", "without https://"},
 		{"gitlab/acme", "gitlab example.com", "without https://"},
-		{"gitea/acme", "git.example.com:3000", ""},
-		{"forgejo-org/acme", "git.example.com/forgejo", ""},
-		{"github/acme", "github.example.com", "host is only for gitlab, gitea and forgejo sources"},
-		{"codeberg/acme", "codeberg.org", "host is only for gitlab, gitea and forgejo sources"},
+		{"github/acme", "github.example.com", "host is only for gitlab sources"},
 	} {
 		s := Source{Source: c.src, HostName: c.host}
 		err := s.Validate()
@@ -374,14 +371,6 @@ func TestSource_HostOfASource(t *testing.T) {
 	}
 	if got := (Source{Source: "gitlab/acme"}).ToGitLabListOptions().Host; got != "" {
 		t.Errorf("host = %q, want none: the one that glab is set to", got)
-	}
-	if got := (Source{Source: "gitea/acme", HostName: "git.example.com"}).ToGiteaListOptions().Host; got != "git.example.com" {
-		t.Errorf("gitea host = %q, want the one of the source", got)
-	}
-	for src, want := range map[string]bool{"gitlab/a": true, "gitea/a": true, "forgejo-user/a": true, "codeberg/a": false, "github/a": false, "nope": false} {
-		if got := (Source{Source: src}).TakesHost(); got != want {
-			t.Errorf("%s: TakesHost = %v, want %v", src, got, want)
-		}
 	}
 
 	var srcs []Source

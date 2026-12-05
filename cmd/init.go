@@ -51,8 +51,7 @@ subgroups as well: a repository is named after its path in the group
 'gt' is the Gitea CLI (https://gitea.com/gitea/cli). codeberg/ lists the
 repositories of codeberg.org, with gt's account there ('gt auth login --host
 https://codeberg.org'). gitea/ and forgejo/ list those of gt's default
-instance, which is written to the 'host:' of the source, so that 'mani
-refresh' lists the same instance on every machine.
+instance.
 
 With --source, the repositories that are cloned locally already are not added,
 unless --auto-discovery is given. Without discovery (with --source, or with

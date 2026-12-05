@@ -482,7 +482,7 @@ sources:
       topics: [deprecated]
 
   - source: gitlab/my-group      # GitLab via glab, with the repos of its subgroups
-    host: gitlab.com            # the instance that it is listed from (gitlab, gitea, forgejo)
+    host: gitlab.com            # the GitLab instance that it is listed from
 
   - source: codeberg/joe        # Codeberg / Forgejo / Gitea via gt
 ```
@@ -629,11 +629,7 @@ Set it on init with `--source-path`. Accepted source prefixes:
   subgroup is a source of its own: `gitlab/my-group/backend`.
   `gitlab-group/<group>` and `gitlab-user/<user>` skip the probe.
 - `gitea/<owner>`, `forgejo/<owner>` — listed through `gt`, the Gitea CLI,
-  from the `host` of the source. `mani init` writes the instance that gt
-  listed from, its default one (`git.example.com`, with a port or the path
-  that it is served under when it has one), so every machine that refreshes
-  the config lists the same instance. A source without `host` is listed from
-  the default instance of gt on the machine that refreshes.
+  from its default instance.
 - `codeberg/<owner>` — listed through `gt` as well, from codeberg.org, with
   gt's account there (`gt auth login --host https://codeberg.org`).
 

@@ -3,10 +3,8 @@ package dao
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"path"
 	"path/filepath"
-	"strings"
 
 	"github.com/alajmo/mani/core/provider/gitea"
 	"github.com/alajmo/mani/core/provider/github"
@@ -47,10 +45,8 @@ type sourceRepos struct {
 	// (git@ssh.gitea.example.com)
 	SSHHosts map[string]string
 
-	// Host is the host that a GitLab, Gitea or Forgejo source is listed
-	// from: its `host`, else the one that the CLI is set to. For Gitea it is
-	// the host of the instance of the repos that are listed, with its port
-	// and the path that it is served under, and empty when none are.
+	// Host is the host that a GitLab source is listed from: its `host`, else
+	// the one that glab is set to
 	Host string
 
 	// Protocol is the one of the URLs of the projects, ssh or https: the
@@ -180,10 +176,6 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 			p := applySourcePath(s, ProjectFromGiteaRepo(r, mapOpts))
 			listed.add(s, p, r.Archived, r.Fork, r.Topics)
 		}
-		listed.Host = s.Host()
-		if listed.Host == "" && len(repos) > 0 {
-			listed.Host = instanceOf(repos[0].CloneURL, repos[0].FullName)
-		}
 		return listed, nil
 
 	case "gitlab":
@@ -219,21 +211,6 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 		return listed, nil
 	}
 	return sourceRepos{}, fmt.Errorf("source %q has no recognized provider", s.Source)
-}
-
-// instanceOf returns the instance of a repository, as gt is given it: the host
-// of its clone URL, with its port, and the path that the instance is served
-// under (git.example.com/gitea). It is empty for a URL that isn't one.
-func instanceOf(cloneURL, fullName string) string {
-	u, err := url.Parse(cloneURL)
-	if err != nil || u.Host == "" {
-		return ""
-	}
-	host := strings.ToLower(u.Host)
-	if _, path := instancePathOf(cloneURL, fullName); path != "" {
-		host += "/" + path
-	}
-	return host
 }
 
 // protocolError says how to do without the protocol of the provider's CLI,

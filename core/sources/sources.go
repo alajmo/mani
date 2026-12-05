@@ -25,10 +25,10 @@ import (
 type Source struct {
 	Source string `yaml:"source"`
 
-	// HostName is the host that a GitLab, Gitea or Forgejo source is listed
-	// from (gitlab.example.com). `mani init` writes the one that the CLI
-	// listed from, so that every machine that refreshes the config lists the
-	// same instance. Empty is the host that the CLI is set to. Use Host.
+	// HostName is the host that a GitLab source is listed from
+	// (gitlab.example.com). `mani init` writes the one that glab was set to,
+	// so that every machine that refreshes the config lists the same
+	// instance. Empty is the host that glab is set to. Use Host.
 	HostName string `yaml:"host,omitempty"`
 
 	// Path, when set, is prepended to every project's path so all of a
@@ -273,11 +273,11 @@ func (s Source) Validate() error {
 		return err
 	}
 	if s.HostName != "" {
-		if !s.TakesHost() {
-			return fmt.Errorf("source %s: host is only for gitlab, gitea and forgejo sources: the others are listed from the host of their provider", s.Source)
+		if s.Provider() != "gitlab" {
+			return fmt.Errorf("source %s: host is only for gitlab sources", s.Source)
 		}
 		if !validHost(s.HostName) {
-			return fmt.Errorf("source %s: host is %q: it takes the host of an instance, without https:// (git.example.com, git.example.com:3000, or git.example.com/gitea for one under a path)", s.Source, s.HostName)
+			return fmt.Errorf("source %s: host is %q: it takes the host of a GitLab instance, without https:// (gitlab.example.com, or gitlab.example.com/gitlab for one under a path)", s.Source, s.HostName)
 		}
 	}
 	if s.Protocol != "" && !slices.Contains(Protocols, s.Protocol) {
@@ -366,8 +366,8 @@ func (s Source) Hint() string {
 	return pn.hint
 }
 
-// Host returns the host that the source is of, when it names one: its `host`,
-// or the one of its provider: "codeberg.org" for
+// Host returns the host that the source is of, when it names one: its `host`
+// (of a GitLab source), or the one of its provider: "codeberg.org" for
 // codeberg/<name>. It is empty for the others, whose host is the one that the
 // CLI is logged in to by default.
 func (s Source) Host() string {
@@ -500,17 +500,6 @@ func parseProviderName(flag string) (providerName, error) {
 		return providerName{}, fmt.Errorf("invalid source %q: %q is not a user or organization name: it takes %s", flag, name, allowed)
 	}
 	return providerName{raw: provider, canonical: p.canonical, hint: p.hint, host: p.host, name: name}, nil
-}
-
-// TakesHost reports whether the source can have a `host`: whether it is listed
-// from the host that its provider's CLI is set to (gitlab, gitea, forgejo),
-// and not from the host of its provider (github, codeberg).
-func (s Source) TakesHost() bool {
-	pn, err := parseProviderName(s.Source)
-	if err != nil {
-		return false
-	}
-	return pn.canonical != "github" && pn.host == ""
 }
 
 // validHost reports whether host is a host, with a port or a path that an

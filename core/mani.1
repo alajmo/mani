@@ -202,8 +202,7 @@ subgroups as well: a repository is named after its path in the group
 'gt' is the Gitea CLI (https://gitea.com/gitea/cli). codeberg/ lists the
 repositories of codeberg.org, with gt's account there ('gt auth login --host
 https://codeberg.org'). gitea/ and forgejo/ list those of gt's default
-instance, which is written to the 'host:' of the source, so that 'mani
-refresh' lists the same instance on every machine.
+instance.
 
 With --source, the repositories that are cloned locally already are not added,
 unless --auto-discovery is given. Without discovery (with --source, or with
@@ -1399,7 +1398,7 @@ A source is one of:
 \fBgitlab/\fR<group-or-user>, listed through \fBglab\fR (run \fBglab auth login\fR) from the \fBhost\fR of the source, which \fBmani init\fR writes: GITLAB_HOST, else the host of glab's config, else gitlab.com. An instance that is served over http needs \fBapi_protocol: http\fR in glab's config (\fBglab auth login --api-protocol http\fR). A group is listed with its subgroups: a repository is named after its path in the group (backend/api). A subgroup is a source of its own: \fBgitlab/my-group/backend\fR
 .PD 0
 .IP "\(bu" 2
-\fBgitea/\fR<owner> and \fBforgejo/\fR<owner>, listed through \fBgt\fR from the \fBhost\fR of the source, which \fBmani init\fR writes: the default instance of gt
+\fBgitea/\fR<owner> and \fBforgejo/\fR<owner>, listed through \fBgt\fR from its default instance
 .PD 0
 .IP "\(bu" 2
 \fBcodeberg/\fR<owner>, listed through \fBgt\fR from codeberg.org (run \fBgt auth login --host https://codeberg.org\fR)
