@@ -8,6 +8,7 @@ import (
 
 	"github.com/alajmo/mani/core/provider/gitea"
 	"github.com/alajmo/mani/core/provider/github"
+	"github.com/alajmo/mani/core/provider/gitlab"
 	"github.com/alajmo/mani/core/sources"
 )
 
@@ -20,6 +21,8 @@ func CheckProviderCLI(s sources.Source) error {
 		return github.CheckGhAvailable()
 	case "gitea":
 		return gitea.CheckGtAvailable()
+	case "gitlab":
+		return gitlab.CheckGlabAvailable()
 	}
 	return fmt.Errorf("source %q has no recognized provider", s.Source)
 }
@@ -64,7 +67,9 @@ type sourceRepos struct {
 
 // add appends a repo to the listing, with what is known of it: whether it is
 // archived or a fork, and its topics (also when the source doesn't write them
-// as tags), which its `exclude:` block may leave it out by.
+// as tags), which its `exclude:` block may leave it out by. The project is
+// named after the path of the repo within the source, which its `exclude:`
+// block leaves it out by as well.
 func (l *sourceRepos) add(s sources.Source, p Project, archived, fork bool, topics []string) {
 	l.Projects = append(l.Projects, p)
 
@@ -166,6 +171,36 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 			listed.addSSHHost(r.SSHURL, r.CloneURL)
 			p := applySourcePath(s, ProjectFromGiteaRepo(r, mapOpts))
 			listed.add(s, p, r.Archived, r.Fork, r.Topics)
+		}
+		return listed, nil
+
+	case "gitlab":
+		listOpts := s.ToGitLabListOptions()
+		listOpts.Host = gitlab.Host(ctx, nil)
+		repos, partial, err := gitlab.ListAll(ctx, listOpts, nil)
+		if err != nil {
+			return sourceRepos{}, err
+		}
+		mapOpts := s.ToGitLabMapOptions()
+		// The protocol that glab is set to for the host that is listed
+		if mapOpts.Protocol == "" && len(repos) > 0 {
+			if mapOpts.Protocol, err = gitlab.GitProtocol(ctx, listOpts.Host, nil); err != nil {
+				return sourceRepos{}, protocolError(err)
+			}
+		}
+		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial, Protocol: mapOpts.Protocol}
+		for _, r := range repos {
+			// A self-managed instance may be served under a path
+			// (https://host/gitlab)
+			if host, path := instancePathOf(r.CloneURL, r.PathWithNamespace); path != "" {
+				if listed.Paths == nil {
+					listed.Paths = map[string]string{}
+				}
+				listed.Paths[host] = path
+			}
+			listed.addSSHHost(r.SSHURL, r.CloneURL)
+			p := applySourcePath(s, ProjectFromGitLabRepo(r, mapOpts))
+			listed.add(s, p, r.Archived, r.Fork(), r.RepoTopics())
 		}
 		return listed, nil
 	}

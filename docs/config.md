@@ -481,6 +481,8 @@ sources:
       repos: [sandbox, legacy-*]
       topics: [deprecated]
 
+  - source: gitlab/my-group      # GitLab via glab, with the repos of its subgroups
+
   - source: codeberg/joe        # Codeberg / Forgejo / Gitea via gt
 ```
 
@@ -491,7 +493,8 @@ out.
 The optional `protocol` says which URL the projects of the source get: `ssh` or
 `https`. `mani init` writes the one that its projects got: `--protocol`, or the
 one that the provider's CLI clones with, its `git_protocol` (`gh config get
-git_protocol -h github.com`, `gt config get git_protocol`). So every machine
+git_protocol -h github.com`, `glab config get git_protocol --host gitlab.com`,
+`gt config get git_protocol`). So every machine
 that refreshes the config gives new projects the same URLs. Without it, a
 refresh uses the `git_protocol` of the CLI on the machine that it runs on. Projects are matched on their repository whichever
 URL they have, so a project with an ssh URL is the same as a repository that is
@@ -519,7 +522,10 @@ out:
   writes it.
 - `forks` — the forks. They are added unless it is set to `true`.
 - `repos` — names of repositories, or glob patterns that match a whole name
-  (`legacy-*`, `v[0-9]`). Names are compared without regard to case.
+  (`legacy-*`, `v[0-9]`). Names are compared without regard to case. A
+  repository of a GitLab subgroup is matched by its name (`api`) and by its
+  path in the group of the source (`backend/api`), so `backend/*` leaves out
+  the repositories of the subgroup `backend`.
 - `topics` — a repository with one of these topics is left out. Topics are
   compared without regard to case, and are matched also when the projects
   don't get them as tags (`tags_from`).
@@ -601,13 +607,22 @@ project key stays `alpha`. Omit it for a flat layout (path = repo name).
 Set it on init with `--source-path`. Accepted source prefixes:
 
 - `github/<org-or-user>`
+- `gitlab/<group-or-user>` — listed through `glab`, the GitLab CLI, from the
+  host that it is set to: `GITLAB_HOST`, else the `host` of its config, else
+  gitlab.com. The repositories of a group are those of its subgroups as well,
+  and not those that other groups share with it. A repository is named after
+  its path in the group (`backend/api`), and is cloned in that directory. A
+  subgroup is a source of its own: `gitlab/my-group/backend`.
+  `gitlab-group/<group>` and `gitlab-user/<user>` skip the probe.
 - `gitea/<owner>`, `forgejo/<owner>` — listed through `gt`, the Gitea CLI,
   from its default instance.
 - `codeberg/<owner>` — listed through `gt` as well, from codeberg.org, with
   gt's account there (`gt auth login --host https://codeberg.org`).
 
 The name of a user or organization is checked against what the provider
-allows: letters, digits, `-` and `_` on GitHub, and `.` as well on Gitea.
+allows: letters, digits, `-` and `_` on GitHub, and `.` as well on GitLab and
+Gitea. On GitLab a name may start with a `_`, and a subgroup follows its group
+after a `/`.
 
 Multiple entries are allowed; `mani refresh` iterates all of them. The block
 is ignored by every command other than `refresh`. See
@@ -616,6 +631,7 @@ is ignored by every command other than `refresh`. See
 Provider CLIs are required:
 
 - GitHub: [`gh`](https://cli.github.com) (run `gh auth login`)
+- GitLab: [`glab`](https://gitlab.com/gitlab-org/cli) (run `glab auth login`)
 - Gitea/Forgejo/Codeberg: [`gt`](https://gitea.com/gitea/cli) (run `gt auth login --host <instance URL>`)
 
 Mani does not store or read provider tokens directly — auth is delegated to

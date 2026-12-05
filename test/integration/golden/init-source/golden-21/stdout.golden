@@ -1,0 +1,10 @@
+Index: 21
+Name: Initialize from a GitLab subgroup, with its archived repos and https URLs
+WantErr: false
+Cmd:
+GLAB_MOCK_GIT_PROTOCOL=https mani init --source gitlab-group/acme/backend --exclude-archived=false --sync-gitignore=false --color=false
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-21
+- Created mani.yaml

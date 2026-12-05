@@ -148,10 +148,20 @@ Supported providers:
   - github/&lt;name&gt;                 auto-detect org or user           (requires 'gh')
   - github-org/&lt;name&gt;             explicit organization             (requires 'gh')
   - github-user/&lt;name&gt;            explicit user                     (requires 'gh')
+  - gitlab/&lt;name&gt;                 auto-detect group or user         (requires 'glab')
+  - gitlab-group/&lt;name&gt;           explicit group, or a subgroup:
+                                  gitlab-group/&lt;group&gt;/&lt;subgroup&gt;   (requires 'glab')
+  - gitlab-user/&lt;name&gt;            explicit user                     (requires 'glab')
   - gitea/&lt;name&gt;, forgejo/&lt;name&gt;,
     codeberg/&lt;name&gt;               auto-detect (all Gitea-compatible) (requires 'gt')
   - gitea-org/&lt;name&gt;, forgejo-org/&lt;name&gt;, codeberg-org/&lt;name&gt;        (requires 'gt')
   - gitea-user/&lt;name&gt;, forgejo-user/&lt;name&gt;, codeberg-user/&lt;name&gt;    (requires 'gt')
+
+'glab' is the GitLab CLI (https://gitlab.com/gitlab-org/cli). gitlab/ lists the
+repositories of the host that glab is set to: GITLAB_HOST, else the host of its
+config, else gitlab.com. The repositories of a group are those of its
+subgroups as well: a repository is named after its path in the group
+(backend/api), and is cloned in that directory.
 
 'gt' is the Gitea CLI (https://gitea.com/gitea/cli). codeberg/ lists the
 repositories of codeberg.org, with gt's account there ('gt auth login --host
@@ -187,7 +197,8 @@ in shows: it is listed, with the command that adds it, as a repository that
 the token of the provider's CLI can't see is missing from the listing as well.
 
 The projects get the URL that the provider's CLI clones with: its git_protocol
-('gh config get git_protocol -h github.com', 'gt config get git_protocol'),
+('gh config get git_protocol -h github.com', 'glab config get git_protocol
+--host gitlab.com', 'gt config get git_protocol'),
 ssh or https, unless --protocol is given. It is written to the 'protocol:' of
 the source, so that 'mani refresh' gives new projects the same URLs on every
 machine.
@@ -216,6 +227,12 @@ init [flags]
 
   # Initialize from a Codeberg user
   mani init --source codeberg/some-user
+
+  # Initialize from a GitLab group, with its subgroups
+  mani init --source gitlab/my-group
+
+  # Initialize from a GitLab subgroup
+  mani init --source gitlab/my-group/backend
 
   # Initialize from a GitHub org, placing all repos under a common path
   mani init --source github/my-org --source-path my-org
@@ -253,7 +270,7 @@ init [flags]
   -h, --help                     help for init
       --limit int                maximum number of repositories to add from the remote source (excluded ones don't count) (default 1000)
       --protocol string          the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)
-      --source string            remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)
+      --source string            remote source to scaffold projects from (e.g. github/my-org, gitlab/my-group, gitea/foo, codeberg/joe)
       --source-path string       common path prefix under which the source's projects are placed
   -g, --sync-gitignore           synchronize .gitignore file (default true)
       --tags-from strings        the tags that the projects get: archived, fork, visibility and topics (comma-separated, empty for none) (default [archived,fork,visibility,topics])
@@ -359,6 +376,7 @@ The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI
 to be installed and authenticated:
   - github sources need 'gh'
+  - gitlab sources need 'glab' (https://gitlab.com/gitlab-org/cli)
   - gitea/forgejo/codeberg sources need 'gt' (https://gitea.com/gitea/cli)
 
 ```

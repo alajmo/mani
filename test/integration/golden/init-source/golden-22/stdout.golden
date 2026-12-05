@@ -1,0 +1,10 @@
+Index: 22
+Name: Initialize from a GitLab group, leaving out a subgroup and the forks
+WantErr: false
+Cmd:
+mani init --source gitlab/acme --exclude-repos 'backend/*' --exclude-forks --sync-gitignore=false --color=false
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-22
+- Created mani.yaml

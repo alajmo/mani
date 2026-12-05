@@ -21,6 +21,7 @@ COPY --chown=test . .
 COPY --chown=test ./test/scripts/git /usr/local/bin/git
 COPY --chown=test ./test/scripts/gh /usr/local/bin/gh
 COPY --chown=test ./test/scripts/gt /usr/local/bin/gt
+COPY --chown=test ./test/scripts/glab /usr/local/bin/glab
 RUN make build-test && cp /home/test/dist/mani /usr/local/bin/mani
 
 USER test
