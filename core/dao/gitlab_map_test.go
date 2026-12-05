@@ -98,9 +98,6 @@ func TestFetchListing_GitLab(t *testing.T) {
 	if len(listed.Excluded) != 1 || listed.Excluded[0].Name != "backend/legacy" {
 		t.Errorf("excluded = %+v, want backend/legacy", listed.Excluded)
 	}
-	if listed.Host != "example.com" {
-		t.Errorf("host = %q, want the one that glab is set to", listed.Host)
-	}
 
 	// The host of the source is listed from, whatever glab is set to
 	t.Setenv("NO_HOST", "1")
@@ -108,8 +105,8 @@ func TestFetchListing_GitLab(t *testing.T) {
 	if listed, err = fetchListing(context.Background(), src); err != nil {
 		t.Fatal(err)
 	}
-	if listed.Host != "example.com" || len(listed.Projects) != 3 {
-		t.Errorf("host = %q, projects = %d: want example.com, and 3", listed.Host, len(listed.Projects))
+	if len(listed.Projects) != 3 {
+		t.Errorf("projects = %d, want 3", len(listed.Projects))
 	}
 }
 
@@ -225,7 +222,8 @@ func TestLeavesOut_RepoOfASubgroup(t *testing.T) {
 
 func TestInitMani_HostThatCantBeWritten(t *testing.T) {
 	// The host of GITLAB_HOST, with a blank in it, would be written to the
-	// config, which every refresh refuses: init fails, and writes nothing
+	// config, which every refresh refuses: init fails before it lists
+	// anything, and writes nothing
 	if runtime.GOOS == "windows" {
 		t.Skip("the CLIs are faked with shell scripts")
 	}
@@ -234,10 +232,8 @@ func TestInitMani_HostThatCantBeWritten(t *testing.T) {
 	}
 	t.Setenv("GITLAB_HOST", "gitlab example.com")
 	bin := t.TempDir()
-	repo := `{"path":"api","path_with_namespace":"acme/api","ssh_url_to_repo":"git@gitlab.example.com:acme/api.git","http_url_to_repo":"https://gitlab.example.com/acme/api.git"}`
 	script := "#!/bin/sh\ncase \"$*\" in\n" +
 		"  'config get git_protocol'*) echo ssh ;;\n" +
-		"  'api --hostname gitlab example.com groups/acme/projects?'*) echo '[" + repo + "]' ;;\n" +
 		"  *) echo \"unexpected: $*\" >&2; exit 1 ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(bin, "glab"), []byte(script), 0755); err != nil {
 		t.Fatal(err)

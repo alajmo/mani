@@ -682,6 +682,17 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 			return []Project{}, nil, err
 		}
 
+		// The host that a GitLab source is listed from is written to it, so
+		// that a refresh lists the same instance on every machine. It comes
+		// from the environment (GITLAB_HOST) or the config of glab, and is
+		// checked before anything is listed: a host that a refresh would
+		// refuse is not written.
+		if setHost(context.Background(), &src) {
+			if err := src.Validate(); err != nil {
+				return []Project{}, nil, fmt.Errorf("the host that %s is listed from can't be written to the config: %w. Set the host of glab without a blank (GITLAB_HOST=gitlab.example.com)", src.Label(), err)
+			}
+		}
+
 		listed, err := fetchListing(context.Background(), src)
 		if err != nil {
 			return []Project{}, nil, fmt.Errorf("fetching repos for %s: %w", src.Label(), err)
@@ -691,16 +702,6 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		// that a refresh gives new projects the same URLs on every machine
 		if src.Protocol == "" {
 			src.Protocol = listed.Protocol
-		}
-		// And the host that a GitLab source is listed from, so that a
-		// refresh lists the same instance on every machine
-		if src.HostName == "" {
-			src.HostName = listed.Host
-			// A host that a refresh would refuse is not written: it comes
-			// from the environment (GITLAB_HOST) or the config of the CLI
-			if err := src.Validate(); err != nil {
-				return []Project{}, nil, fmt.Errorf("the host that %s is listed from can't be written to the config: %w. Set the host of the CLI without a user or a query (GITLAB_HOST=gitlab.example.com)", src.Label(), err)
-			}
 		}
 		// What the source leaves out is not a project, also not when a clone
 		// of it is found on disk

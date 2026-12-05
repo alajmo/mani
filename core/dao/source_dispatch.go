@@ -45,10 +45,6 @@ type sourceRepos struct {
 	// (git@ssh.gitea.example.com)
 	SSHHosts map[string]string
 
-	// Host is the host that a GitLab source is listed from: its `host`, else
-	// the one that glab is set to
-	Host string
-
 	// Protocol is the one of the URLs of the projects, ssh or https: the
 	// `protocol` of the source, else the one of the provider's CLI. It is
 	// empty when nothing is listed and the source has no `protocol`.
@@ -194,7 +190,7 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 				return sourceRepos{}, protocolError(err)
 			}
 		}
-		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial, Host: listOpts.Host, Protocol: mapOpts.Protocol}
+		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial, Protocol: mapOpts.Protocol}
 		for _, r := range repos {
 			// A self-managed instance may be served under a path
 			// (https://host/gitlab)
@@ -211,6 +207,16 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 		return listed, nil
 	}
 	return sourceRepos{}, fmt.Errorf("source %q has no recognized provider", s.Source)
+}
+
+// setHost sets the host of a GitLab source without one to the host that glab
+// is set to, and reports whether it did.
+func setHost(ctx context.Context, s *sources.Source) bool {
+	if s.Provider() != "gitlab" || s.HostName != "" {
+		return false
+	}
+	s.HostName = gitlab.Host(ctx, nil)
+	return true
 }
 
 // protocolError says how to do without the protocol of the provider's CLI,
