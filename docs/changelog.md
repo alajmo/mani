@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.33.0
+
 ### Features
 
 - Added `project_dir`, a per-config base directory for relative project paths.

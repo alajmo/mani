@@ -167,8 +167,8 @@ env:
   # Simple string value
   AUTHOR: 'alajmo'
 
-# Shell command substitution
-DATE: $(date -u +"%Y-%m-%dT%H:%M:%S%Z")
+  # Shell command substitution
+  DATE: $(date -u +"%Y-%m-%dT%H:%M:%S%Z")
 
 # List of tasks
 tasks:
