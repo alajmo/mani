@@ -976,13 +976,19 @@ func goneFromSources(listings []*sourceListing, url string, known func(host stri
 // that it would be added with.
 func goneClone(clone Project, source string) Conflict {
 	clone.WorktreeList = nil
-	return Conflict{
+	c := Conflict{
 		Project:  clone,
 		Source:   source,
 		Reason:   fmt.Sprintf("%s doesn't list it, and lists every repository that the account that is logged in can see", source),
 		ClonedIn: clone.Path,
 		Gone:     true,
 	}
+	// It can only be added once its directory is renamed
+	if problem, bad := expandedPath(clone.Path); bad {
+		c.Reason += fmt.Sprintf(", and its path %s", problem)
+		c.Rename = true
+	}
+	return c
 }
 
 // onHost returns a git URL of a repo of the owner of the source on a host that

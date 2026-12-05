@@ -638,6 +638,22 @@ func TestReconcileDiscovered_PathsThatManiExpands(t *testing.T) {
 	}
 }
 
+func TestReconcileDiscovered_RepoOfASourceClonedInAPathThatManiExpands(t *testing.T) {
+	// The repo of the source can't be added where it is cloned, which mani
+	// would read as another directory: once its directory is renamed
+	collected := []Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}}
+	discovered := []Project{{Name: "api", Path: "we$ird/api", URL: "git@github.com:acme/api.git"}}
+	known := func(host string) bool { return host == "github.com" }
+	got, conflicts := reconcileDiscovered(collected, discovered, true, "github/acme", noDisk(t), known)
+	if len(got) != 0 || len(conflicts) != 1 {
+		t.Fatalf("projects = %v, conflicts = %+v; want one conflict", names(got), conflicts)
+	}
+	want := "it is cloned in we$ird/api, whose path has a `$`, which mani reads as an environment variable"
+	if c := conflicts[0]; !c.Rename || c.Reason != want {
+		t.Fatalf("conflict = %+v, want one to rename with %q", c, want)
+	}
+}
+
 func TestInitMani_NextToAConfigOfAnotherName(t *testing.T) {
 	// mani.yaml would be found before the config that is there, which would
 	// no longer be used

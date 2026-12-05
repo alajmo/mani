@@ -3461,3 +3461,13 @@ func TestRefresh_CloneInAPathThatManiExpands(t *testing.T) {
 		t.Fatalf("the path is written:\n%s", got)
 	}
 }
+
+func TestGoneClone_PathThatManiExpands(t *testing.T) {
+	c := goneClone(Project{Name: "old", Path: "we$ird/old", URL: "git@github.com:acme/old.git"}, "github/acme")
+	if !c.Rename || !strings.HasSuffix(c.Reason, "and its path has a `$`, which mani reads as an environment variable") {
+		t.Fatalf("gone clone = %+v, want one to rename", c)
+	}
+	if c := goneClone(Project{Name: "old", Path: "old"}, "github/acme"); c.Rename {
+		t.Fatalf("gone clone = %+v, want none to rename", c)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -291,7 +292,16 @@ func printGoneClones(clones []dao.Conflict, prefix, config string) {
 		fmt.Printf("  ? %s  %s  (in %s)\n", c.Project.Name, c.Project.URL, c.ClonedIn)
 		fmt.Printf("      %s\n", c.Reason)
 	}
-	fmt.Printf("\nA repository that the token of the provider's CLI can't see is missing from the listing as well. To add one that exists:\n  %s\n", addCommand(clones[0], config))
+	// Not with the path of a clone that mani would read as another directory
+	example := slices.IndexFunc(clones, func(c dao.Conflict) bool { return !c.Rename })
+	if example >= 0 {
+		fmt.Printf("\nA repository that the token of the provider's CLI can't see is missing from the listing as well. To add one that exists:\n  %s\n", addCommand(clones[example], config))
+	} else {
+		fmt.Println("\nA repository that the token of the provider's CLI can't see is missing from the listing as well.")
+	}
+	if example < 0 || slices.ContainsFunc(clones, func(c dao.Conflict) bool { return c.Rename }) {
+		fmt.Println("To add one whose path mani would read as another directory, rename its directory first.")
+	}
 	fmt.Println("To leave one out, delete the clone, or list its name under `exclude: repos:` of its source.")
 }
 

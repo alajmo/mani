@@ -156,13 +156,21 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 			if blocked != "" {
 				reason = fmt.Sprintf("it is cloned in %s, and %s", displayPath(clone), blocked)
 			}
-			pl.claimed[diskDir] = true
-			pl.conflicts = append(pl.conflicts, Conflict{
+			conflict := Conflict{
 				Project:  p,
 				Source:   source,
 				Reason:   reason,
 				ClonedIn: displayPath(clone),
-			})
+			}
+			// It can't be added where it is cloned, as mani would read the
+			// path of the clone as another directory: once its directory is
+			// renamed
+			if problem, bad := expandedPath(conflict.ClonedIn); bad {
+				conflict.Reason = fmt.Sprintf("it is cloned in %s, whose path %s", conflict.ClonedIn, problem)
+				conflict.Rename = true
+			}
+			pl.claimed[diskDir] = true
+			pl.conflicts = append(pl.conflicts, conflict)
 			return false
 		}
 	}
@@ -179,8 +187,8 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 // placeClone places a repository that is found on disk, in a directory that no
 // project has. It reports whether the repository can be added.
 func (pl *placer) placeClone(p Project) bool {
-	if reason, bad := expandedPath(displayPath(p)); bad {
-		pl.conflicts = append(pl.conflicts, Conflict{Project: p, Reason: reason, Rename: true})
+	if problem, bad := expandedPath(displayPath(p)); bad {
+		pl.conflicts = append(pl.conflicts, Conflict{Project: p, Reason: fmt.Sprintf("its path %s %s", displayPath(p), problem), Rename: true})
 		return false
 	}
 	if invalid := checkProjectName(p.Name); invalid != nil {
@@ -268,13 +276,16 @@ func (pl *placer) conflict(p Project, source, reason string, keepPath bool) {
 // would take it for another directory. A `$` starts an environment variable
 // (we$ird is we, when ird isn't set), and a path that starts with `~` is in the
 // home directory.
+//
+// What it returns says what is wrong with the path, without the path: "has a
+// `$`, which mani reads as an environment variable".
 func expandedPath(path string) (string, bool) {
 	slashed := filepath.ToSlash(path)
 	switch {
 	case strings.Contains(path, "$"):
-		return fmt.Sprintf("its path %s has a `$`, which mani reads as an environment variable", path), true
+		return "has a `$`, which mani reads as an environment variable", true
 	case slashed == "~" || strings.HasPrefix(slashed, "~/"):
-		return fmt.Sprintf("its path %s starts with `~`, which mani reads as the home directory", path), true
+		return "starts with `~`, which mani reads as the home directory", true
 	}
 	return "", false
 }
