@@ -36,6 +36,11 @@ type Conflict struct {
 	// directory is free: it can be added under its own name.
 	NameFree bool
 
+	// Rename is set for a clone in a directory that a config can't name: mani
+	// would take its path for another directory. It is added once its
+	// directory is renamed.
+	Rename bool
+
 	// Gone is set for a clone of a repository that the listing of its source
 	// takes for gone upstream: it is not added, as it would be pruned. Its
 	// directory is ClonedIn.
@@ -151,13 +156,21 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 			if blocked != "" {
 				reason = fmt.Sprintf("it is cloned in %s, and %s", displayPath(clone), blocked)
 			}
-			pl.claimed[diskDir] = true
-			pl.conflicts = append(pl.conflicts, Conflict{
+			conflict := Conflict{
 				Project:  p,
 				Source:   source,
 				Reason:   reason,
 				ClonedIn: displayPath(clone),
-			})
+			}
+			// It can't be added where it is cloned, as mani would read the
+			// path of the clone as another directory: once its directory is
+			// renamed
+			if problem, bad := expandedPath(conflict.ClonedIn); bad {
+				conflict.Reason = fmt.Sprintf("it is cloned in %s, whose path %s", conflict.ClonedIn, problem)
+				conflict.Rename = true
+			}
+			pl.claimed[diskDir] = true
+			pl.conflicts = append(pl.conflicts, conflict)
 			return false
 		}
 	}
@@ -174,6 +187,10 @@ func (pl *placer) placeRepo(p Project, source string) bool {
 // placeClone places a repository that is found on disk, in a directory that no
 // project has. It reports whether the repository can be added.
 func (pl *placer) placeClone(p Project) bool {
+	if problem, bad := expandedPath(displayPath(p)); bad {
+		pl.conflicts = append(pl.conflicts, Conflict{Project: p, Reason: fmt.Sprintf("its path %s %s", displayPath(p), problem), Rename: true})
+		return false
+	}
 	if invalid := checkProjectName(p.Name); invalid != nil {
 		pl.conflict(p, "", invalidNameReason(invalid), true)
 		return false
@@ -252,6 +269,25 @@ func (pl *placer) onDisk(dir string) (diskEntry, bool) {
 
 func (pl *placer) conflict(p Project, source, reason string, keepPath bool) {
 	pl.conflicts = append(pl.conflicts, Conflict{Project: p, Source: source, Reason: reason, KeepPath: keepPath})
+}
+
+// expandedPath returns why the path of a clone that is found on disk can't be
+// written to a config, if it can't: mani expands the path of a project, and
+// would take it for another directory. A `$` starts an environment variable
+// (we$ird is we, when ird isn't set), and a path that starts with `~` is in the
+// home directory.
+//
+// What it returns says what is wrong with the path, without the path: "has a
+// `$`, which mani reads as an environment variable".
+func expandedPath(path string) (string, bool) {
+	slashed := filepath.ToSlash(path)
+	switch {
+	case strings.Contains(path, "$"):
+		return "has a `$`, which mani reads as an environment variable", true
+	case slashed == "~" || strings.HasPrefix(slashed, "~/"):
+		return "starts with `~`, which mani reads as the home directory", true
+	}
+	return "", false
 }
 
 // invalidNameReason says why a name can't be the name of a project.

@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	"io"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/alajmo/mani/core/dao"
@@ -113,4 +116,31 @@ func TestAddCommand_Config(t *testing.T) {
 			t.Errorf("addCommand(%+v)\n got: %s\nwant: %s", tt.conflict.Project, got, tt.want)
 		}
 	}
+}
+
+func TestPrintGoneClones_PathThatManiExpands(t *testing.T) {
+	// No command is printed with a path that mani would read as another
+	// directory
+	out := captureStdout(t, func() {
+		printGoneClones([]dao.Conflict{{Project: dao.Project{Name: "old", URL: "git@github.com:acme/old.git"}, ClonedIn: "we$ird/old", Gone: true, Rename: true}}, "", "")
+	})
+	if strings.Contains(out, "mani project add") || !strings.Contains(out, "rename its directory first") {
+		t.Fatalf("output:\n%s", out)
+	}
+}
+
+// captureStdout returns what f writes to stdout.
+func captureStdout(t *testing.T, f func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = stdout }()
+	f()
+	_ = w.Close()
+	out, _ := io.ReadAll(r)
+	return string(out)
 }

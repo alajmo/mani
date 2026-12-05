@@ -1,0 +1,29 @@
+Index: 7
+Name: Initialize mani with repositories in paths that mani expands
+WantErr: false
+Cmd:
+(mkdir -p 'we$ird/y' && cd 'we$ird/y' && git init -q -b main && git remote add origin https://github.com/a/y);
+(mkdir -p '~/z/q' && cd '~/z/q' && git init -q -b main && git remote add origin https://github.com/a/q);
+(mkdir -p fine && cd fine && git init -q -b main && git remote add origin https://github.com/a/fine);
+mani init --color=false;
+rm -rf 'we$ird' '~' fine
+
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init/golden-7
+- Created mani.yaml
+
+Following projects were added to mani.yaml
+
+ Project | Path 
+---------+------
+ fine    | fine 
+
+Not added (2) — the name or the directory can't be used:
+  ! y  https://github.com/a/y  (on disk)
+      its path we$ird/y has a `$`, which mani reads as an environment variable
+  ! q  https://github.com/a/q  (on disk)
+      its path ~/z/q starts with `~`, which mani reads as the home directory
+
+To add one whose path mani would read as another directory, rename its directory first.

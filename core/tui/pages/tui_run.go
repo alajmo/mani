@@ -447,11 +447,20 @@ func (r *TRunPage) runTasks(
 		defer misc.EndRun()
 		defer r.running.Store(false)
 		if err := target.RunTUI([]string{}, &runFlags, &setRunFlags, output, ansiWriter, ansiWriter); err != nil {
-			misc.StopWithError(err)
+			showRunError(err)
 			return
 		}
 		misc.App.QueueUpdateDraw(func() {
 			streamView.ScrollToEnd()
 		})
 	}()
+}
+
+// showRunError shows why a command or a task wasn't run, as a project that
+// isn't cloned: the TUI is kept. It is called off the event loop.
+func showRunError(err error) {
+	msg := core.Strip(err.Error())
+	misc.App.QueueUpdateDraw(func() {
+		components.OpenTextModal("run-error-modal", tview.Escape(msg), msg, "Error")
+	})
 }

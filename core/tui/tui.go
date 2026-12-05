@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/alajmo/mani/core"
@@ -15,7 +16,7 @@ func RunTui(config *dao.Config, themeName string, reload bool) {
 
 	if reload {
 		misc.Watching = true
-		WatchFiles(app, append([]string{config.Path}, config.ConfigPaths...)...)
+		core.CheckIfError(WatchFiles(app, append([]string{config.Path}, config.ConfigPaths...)...))
 	}
 
 	if err := app.Run(); err != nil {
@@ -35,12 +36,17 @@ type App struct {
 	// (--user-config). It is kept here, and not read from misc.Config, which
 	// the event loop replaces while a reload reads the config off it.
 	UserConfig string
+
+	// ThemeName is the theme that the TUI was started with (--theme), kept
+	// here for the same reason
+	ThemeName string
 }
 
 func NewApp(config *dao.Config, themeName string) *App {
 	app := &App{
-		App:  tview.NewApplication(),
-		Path: config.Path,
+		App:       tview.NewApplication(),
+		Path:      config.Path,
+		ThemeName: themeName,
 	}
 	if config.UserConfigFile != nil {
 		app.UserConfig = *config.UserConfigFile
@@ -61,6 +67,9 @@ func (app *App) Reload() {
 	// Read + parse the config off the event loop so disk I/O does not block the UI.
 	// With the user config that the TUI was started with (--user-config)
 	config, configErr := dao.ReadConfig(app.Path, app.UserConfig, true)
+	if configErr == nil {
+		configErr = checkReload(&config, app.ThemeName)
+	}
 	if configErr != nil {
 		// A transient bad save while editing the watched file must not kill the
 		// TUI. Surface the parse error and keep the previously loaded config.
@@ -91,11 +100,21 @@ func (app *App) Reload() {
 			page, _ = misc.MainPage.GetFrontPage()
 		}
 		restoreOutputs := misc.SaveOutputs()
-		app.setupApp(&config, *misc.ThemeName)
+		app.setupApp(&config, app.ThemeName)
 		app.App.SetRoot(misc.Pages, true)
 		restoreOutputs()
 		showPage(page)
 	})
+}
+
+// checkReload returns why a config that is read can't be the one of the TUI:
+// it doesn't have the theme that the TUI uses (renamed or removed). The TUI
+// keeps the config it has.
+func checkReload(config *dao.Config, themeName string) error {
+	if _, err := config.GetTheme(themeName); err != nil {
+		return fmt.Errorf("%w: the config is not reloaded", err)
+	}
+	return nil
 }
 
 func (app *App) setupApp(config *dao.Config, themeName string) {

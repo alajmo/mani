@@ -19,10 +19,14 @@ func (c *ConfigEnvFailed) Error() string {
 }
 
 type AlreadyManiDirectory struct {
-	Dir string
+	Dir  string
+	File string // the config that is there
 }
 
 func (c *AlreadyManiDirectory) Error() string {
+	if c.File != "" {
+		return fmt.Sprintf("`%s` is already a mani directory: it has %s\n", c.Dir, c.File)
+	}
 	return fmt.Sprintf("`%s` is already a mani directory\n", c.Dir)
 }
 
@@ -80,6 +84,29 @@ type NoTargets struct{}
 
 func (c *NoTargets) Error() string {
 	return "no matching projects found"
+}
+
+// ProjectsNotCloned are projects with a url whose directory exists, and is not
+// a git repository: they are not cloned into it, and what is there is not
+// taken for a clone.
+type ProjectsNotCloned struct {
+	Paths map[string]string // the directory of a project, by its name
+}
+
+func (c *ProjectsNotCloned) Error() string {
+	names := make([]string, 0, len(c.Paths))
+	for name := range c.Paths {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	if len(names) == 1 {
+		return fmt.Sprintf("the directory of project `%s`, %s, exists and is not a git repository: it is not cloned into. Move or remove what is there, and sync again", names[0], c.Paths[names[0]])
+	}
+	msg := "the directories of projects exist, and are not git repositories: they are not cloned into. Move or remove what is there, and sync again:"
+	for _, name := range names {
+		msg += fmt.Sprintf("\n  %s: %s", name, c.Paths[name])
+	}
+	return msg
 }
 
 type ProjectNotFound struct {

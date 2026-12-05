@@ -1,0 +1,7 @@
+projects:
+  lib:
+    url: https://github.com/alajmo/pinto
+  other:
+    url: https://github.com/alajmo/dashgrid
+  local:
+    path: local

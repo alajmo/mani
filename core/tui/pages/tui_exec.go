@@ -405,7 +405,7 @@ func (e *TExecPage) runCmd(
 		defer misc.EndRun()
 		defer e.running.Store(false)
 		if err := target.RunTUI([]string{}, &runFlags, &setRunFlags, output, ansiWriter, ansiWriter); err != nil {
-			misc.StopWithError(err)
+			showRunError(err)
 			return
 		}
 		misc.App.QueueUpdateDraw(func() {

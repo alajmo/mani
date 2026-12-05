@@ -558,3 +558,47 @@ func TestIsGitWorktree(t *testing.T) {
 		}
 	}
 }
+
+func TestFindVCSystems_SeparateGitDir(t *testing.T) {
+	// The git dir of a repo that is elsewhere is not a worktree of it
+	dir := t.TempDir()
+	foo := filepath.Join(dir, "ws", "foo")
+	for _, d := range []string{foo, filepath.Join(dir, "store")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, foo, "init", "-q", "--separate-git-dir="+filepath.Join(dir, "store", "foo.git"))
+	gitIn(t, foo, "remote", "add", "origin", "git@github.com:acme/foo.git")
+
+	projects, err := FindVCSystems(filepath.Join(dir, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projects) != 1 || projects[0].Name != "foo" || len(projects[0].WorktreeList) != 0 {
+		t.Fatalf("projects = %+v, want foo without worktrees", projects)
+	}
+}
+
+func TestFindVCSystems_RootThatIsASymlink(t *testing.T) {
+	// A workspace that is reached through a symlink is walked where it is,
+	// with the paths relative to it
+	dir := t.TempDir()
+	foo := filepath.Join(dir, "real", "sub", "foo")
+	if err := os.MkdirAll(foo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, foo, "init", "-q")
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(filepath.Join(dir, "real"), link); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+
+	projects, err := FindVCSystems(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projects) != 1 || projects[0].Name != "foo" || projects[0].Path != filepath.Join("sub", "foo") {
+		t.Fatalf("projects = %+v, want foo in sub/foo", projects)
+	}
+}

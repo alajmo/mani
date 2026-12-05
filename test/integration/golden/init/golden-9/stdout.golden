@@ -1,0 +1,19 @@
+Index: 9
+Name: Initialize mani with a repository whose remote has credentials
+WantErr: false
+Cmd:
+(mkdir -p svc && cd svc && git init -q -b main && git remote add origin https://ci-bot:ghp_SECRET@github.com/other/svc.git);
+mani init --color=false;
+rm -rf svc
+
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init/golden-9
+- Created mani.yaml
+
+Following projects were added to mani.yaml
+
+ Project | Path 
+---------+------
+ svc     | svc  

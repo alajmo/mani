@@ -3383,12 +3383,8 @@ func TestRefresh_ClonesInAProjectDirThatIsASymlink(t *testing.T) {
 	if err := os.Symlink(data, filepath.Join(configDir, "repos")); err != nil {
 		t.Skipf("symlinks are not available: %v", err)
 	}
-	resolved, err := filepath.EvalSymlinks(data)
-	if err != nil {
-		t.Fatal(err)
-	}
 	withDiscoverLocal(t, func(root string) ([]Project, error) {
-		if root == resolved {
+		if root == filepath.Join(configDir, "repos") {
 			return []Project{{Name: "zeta", Path: "zeta", URL: "git@github.com:me/zeta.git"}}, nil
 		}
 		return nil, nil
@@ -3440,5 +3436,38 @@ func TestRefresh_HostThatSSHCantTellOfARepoThatAnotherSourceLists(t *testing.T) 
 	}
 	if got := names(res.Unresolved); !reflect.DeepEqual(got, []string{"old"}) {
 		t.Fatalf("possibly gone = %v, want [old]", got)
+	}
+}
+
+func TestRefresh_CloneInAPathThatManiExpands(t *testing.T) {
+	path := writeConfig(t, "projects:\n")
+	withDiscoverLocal(t, func(string) ([]Project, error) {
+		return []Project{
+			{Name: "y", Path: "we$ird/y", URL: "git@github.com:me/y.git"},
+			{Name: "web", Path: "web", URL: "git@github.com:me/web.git"},
+		}, nil
+	})
+	res, err := refreshMani(path, false, false, fixedFetch(nil), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(res.Added); !reflect.DeepEqual(got, []string{"web"}) {
+		t.Fatalf("added = %v, want [web]", got)
+	}
+	if len(res.NotAdded) != 1 || !res.NotAdded[0].Rename || res.NotAdded[0].Project.Name != "y" {
+		t.Fatalf("not added = %+v, want y to rename", res.NotAdded)
+	}
+	if got := readConfig(t, path); strings.Contains(got, "$") {
+		t.Fatalf("the path is written:\n%s", got)
+	}
+}
+
+func TestGoneClone_PathThatManiExpands(t *testing.T) {
+	c := goneClone(Project{Name: "old", Path: "we$ird/old", URL: "git@github.com:acme/old.git"}, "github/acme")
+	if !c.Rename || !strings.HasSuffix(c.Reason, "and its path has a `$`, which mani reads as an environment variable") {
+		t.Fatalf("gone clone = %+v, want one to rename", c)
+	}
+	if c := goneClone(Project{Name: "old", Path: "old"}, "github/acme"); c.Rename {
+		t.Fatalf("gone clone = %+v, want none to rename", c)
 	}
 }

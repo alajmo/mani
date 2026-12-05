@@ -603,3 +603,119 @@ func TestInitMani_GitignoreOfPathsOutsideTheRepo(t *testing.T) {
 		}
 	}
 }
+
+func TestReconcileDiscovered_PathsThatManiExpands(t *testing.T) {
+	// mani expands the path of a project: a `$` is an environment variable,
+	// and ~ the home directory. A clone in such a directory is reported, as
+	// it would be taken for another directory.
+	discovered := []Project{
+		{Name: "fine", Path: "fine"},
+		{Name: "a$b", Path: "a$b"},
+		{Name: "y", Path: "we$ird/y"},
+		{Name: "q", Path: "~/z/q"},
+		{Name: "~", Path: "~"},
+		{Name: "tilde~", Path: "x/tilde~"},
+	}
+	got, conflicts := reconcileDiscovered(nil, discovered, false, "", noDisk(t), nil)
+	if g := names(got); !equalStrings(g, []string{"fine", "tilde~"}) {
+		t.Fatalf("names = %v, want [fine tilde~]", g)
+	}
+	var reasons []string
+	for _, c := range conflicts {
+		if !c.Rename {
+			t.Errorf("conflict = %+v, want one to rename", c)
+		}
+		reasons = append(reasons, c.Reason)
+	}
+	want := []string{
+		"its path a$b has a `$`, which mani reads as an environment variable",
+		"its path we$ird/y has a `$`, which mani reads as an environment variable",
+		"its path ~/z/q starts with `~`, which mani reads as the home directory",
+		"its path ~ starts with `~`, which mani reads as the home directory",
+	}
+	if !reflect.DeepEqual(reasons, want) {
+		t.Fatalf("reasons = %q\nwant %q", reasons, want)
+	}
+}
+
+func TestReconcileDiscovered_RepoOfASourceClonedInAPathThatManiExpands(t *testing.T) {
+	// The repo of the source can't be added where it is cloned, which mani
+	// would read as another directory: once its directory is renamed
+	collected := []Project{{Name: "api", Path: "api", URL: "git@github.com:acme/api.git"}}
+	discovered := []Project{{Name: "api", Path: "we$ird/api", URL: "git@github.com:acme/api.git"}}
+	known := func(host string) bool { return host == "github.com" }
+	got, conflicts := reconcileDiscovered(collected, discovered, true, "github/acme", noDisk(t), known)
+	if len(got) != 0 || len(conflicts) != 1 {
+		t.Fatalf("projects = %v, conflicts = %+v; want one conflict", names(got), conflicts)
+	}
+	want := "it is cloned in we$ird/api, whose path has a `$`, which mani reads as an environment variable"
+	if c := conflicts[0]; !c.Rename || c.Reason != want {
+		t.Fatalf("conflict = %+v, want one to rename with %q", c, want)
+	}
+}
+
+func TestInitMani_NextToAConfigOfAnotherName(t *testing.T) {
+	// mani.yaml would be found before the config that is there, which would
+	// no longer be used
+	for _, name := range ACCEPTABLE_FILE_NAMES {
+		dir := t.TempDir()
+		input := "projects:\n  keep:\n    path: keep\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(input), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := InitMani([]string{dir}, core.InitFlags{AutoDiscovery: true})
+		var already *core.AlreadyManiDirectory
+		if !errors.As(err, &already) || already.File != name {
+			t.Errorf("%s: err = %v, want AlreadyManiDirectory with it", name, err)
+		}
+		entries, _ := os.ReadDir(dir)
+		if len(entries) != 1 {
+			t.Errorf("%s: files = %v, want only it", name, entries)
+		}
+	}
+}
+
+func TestReadConfig_ProjectsThatTargetsAndTasksName(t *testing.T) {
+	// A target or a task that names a project that doesn't exist would fail
+	// when it runs. One of the user config, which every workspace imports,
+	// may name a project of another workspace.
+	_, _, err := readTestConfig(t, map[string]string{
+		"mani.yaml": `projects:
+  alpha:
+    path: alpha
+targets:
+  backend:
+    projects: [delta, alpha]
+  ok:
+    projects: [alpha]
+tasks:
+  hi:
+    cmd: echo hi
+    target:
+      projects: [delta, gamma]
+  ho:
+    cmd: echo ho
+    target: backend
+`,
+	})
+	if err == nil {
+		t.Fatal("no error for projects that don't exist")
+	}
+	for _, want := range []string{"cannot find projects `delta`\\n", "cannot find projects `delta`, `gamma`"} {
+		if !strings.Contains(core.Strip(err.Error()), strings.TrimSuffix(want, "\\n")) {
+			t.Errorf("err = %v, want one containing %q", err, want)
+		}
+	}
+	if n := strings.Count(core.Strip(err.Error()), "cannot find projects"); n != 2 {
+		t.Errorf("err = %v, want 2 errors, of the target and of the task", err)
+	}
+
+	// Of the user config
+	_, _, err = readTestConfig(t, map[string]string{
+		"mani.yaml":        "projects:\n  alpha:\n    path: alpha\n",
+		"user-config.yaml": "targets:\n  elsewhere:\n    projects: [delta]\ntasks:\n  there:\n    cmd: echo\n    target:\n      projects: [delta]\n",
+	})
+	if err != nil {
+		t.Fatalf("user config: %v", err)
+	}
+}
