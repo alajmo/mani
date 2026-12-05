@@ -118,5 +118,23 @@ func TestFetchListing_SSHHostOfAnInstance(t *testing.T) {
 		if want := map[string]string{"ssh.git.example.com": "git.example.com"}; !reflect.DeepEqual(listed.SSHHosts, want) {
 			t.Errorf("%s: ssh hosts = %v, want %v", source, listed.SSHHosts, want)
 		}
+		// The instance that gt listed from, and none for gh
+		if want := map[string]string{"gitea/acme": "git.example.com", "github/acme": ""}[source]; listed.Host != want {
+			t.Errorf("%s: host = %q, want %q", source, listed.Host, want)
+		}
+	}
+}
+
+func TestInstanceOf(t *testing.T) {
+	for _, c := range []struct{ clone, fullName, want string }{
+		{"https://Git.Example.com/acme/api.git", "acme/api", "git.example.com"},
+		{"https://git.example.com:3000/acme/api.git", "acme/api", "git.example.com:3000"},
+		{"https://example.com/gitea/acme/api.git", "acme/api", "example.com/gitea"},
+		{"", "acme/api", ""},
+		{"not a url", "acme/api", ""},
+	} {
+		if got := instanceOf(c.clone, c.fullName); got != c.want {
+			t.Errorf("instanceOf(%q) = %q, want %q", c.clone, got, c.want)
+		}
 	}
 }

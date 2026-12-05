@@ -692,9 +692,9 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		if src.Protocol == "" {
 			src.Protocol = listed.Protocol
 		}
-		// And the host that a GitLab source is listed from, so that a
-		// refresh lists the same instance on every machine
-		if src.HostName == "" {
+		// And the host that a GitLab, Gitea or Forgejo source is listed
+		// from, so that a refresh lists the same instance on every machine
+		if src.HostName == "" && src.TakesHost() {
 			src.HostName = listed.Host
 		}
 		// What the source leaves out is not a project, also not when a clone
