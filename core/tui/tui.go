@@ -16,7 +16,7 @@ func RunTui(config *dao.Config, themeName string, reload bool) {
 
 	if reload {
 		misc.Watching = true
-		WatchFiles(app, append([]string{config.Path}, config.ConfigPaths...)...)
+		core.CheckIfError(WatchFiles(app, append([]string{config.Path}, config.ConfigPaths...)...))
 	}
 
 	if err := app.Run(); err != nil {

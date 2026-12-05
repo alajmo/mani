@@ -1,7 +1,10 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,7 +29,7 @@ func TestWatchLoop(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		watchLoop(events, errs, []string{"/ws/mani.yaml"}, delay, state, func() { reloads.Add(1) })
+		watchLoop(events, errs, []string{"/ws/mani.yaml"}, delay, state, func() { reloads.Add(1) }, func(err error) { t.Errorf("stopped: %v", err) })
 	}()
 
 	// A save is several events: reloaded once, after they have stopped
@@ -69,5 +72,40 @@ func TestWatchLoop(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("watchLoop did not return when the events were closed")
+	}
+}
+
+func TestWatchLoop_Error(t *testing.T) {
+	// An error of the watch stops the TUI with it, and ends the watch
+	events := make(chan fsnotify.Event)
+	errs := make(chan error, 1)
+	stopped := make(chan error, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		watchLoop(events, errs, []string{"/ws/mani.yaml"}, time.Millisecond, func() string { return "" }, func() {}, func(err error) { stopped <- err })
+	}()
+
+	errs <- fsnotify.ErrEventOverflow
+	select {
+	case err := <-stopped:
+		if !errors.Is(err, fsnotify.ErrEventOverflow) {
+			t.Fatalf("stopped with %v, want the error of the watch", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("not stopped")
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("the watch didn't end")
+	}
+}
+
+func TestWatchFiles_Error(t *testing.T) {
+	// What can't be watched is an error before the TUI is started
+	err := WatchFiles(&App{}, filepath.Join(t.TempDir(), "missing", "mani.yaml"))
+	if err == nil || !strings.Contains(err.Error(), "watching the config for changes") {
+		t.Fatalf("err = %v, want one of the watch", err)
 	}
 }

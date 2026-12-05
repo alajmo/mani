@@ -32,6 +32,7 @@
 - The text modals of the TUI (the description of a project or a task, an error) show every line of their text: the last two lines were hidden
 - The TUI shows why a command or a task wasn't run, as for a project that isn't cloned, and keeps running, instead of quitting
 - `mani init` is an error in a directory with a `.mani.yaml`, `mani.yml` or `.mani.yml`, as with a `mani.yaml`: it wrote a `mani.yaml` next to it, which mani then used instead
+- With `--reload-on-change`, the TUI says why the config can't be watched (an inotify limit), before it starts, and stops with the error of a watch, instead of exiting without a word with the TUI left on the terminal
 
 ## 0.32.1
 
