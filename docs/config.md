@@ -520,7 +520,11 @@ out:
 - `archived` — the archived repositories. They are left out unless it is set
   to `false`, also when a source has no `exclude:` block. `mani init` always
   writes it.
-- `forks` — the forks. They are added unless it is set to `true`.
+- `forks` — the forks. They are added unless it is set to `true`. GitLab says
+  that a repository is a fork only when the account that is logged in can see
+  the repository that it is forked from: a fork of a private repository of
+  another group, or of one that is deleted, is taken for a repository of its
+  own, and is added, without the tag `fork`.
 - `repos` — names of repositories, or glob patterns that match a whole name
   (`legacy-*`, `v[0-9]`). Names are compared without regard to case. A
   repository of a GitLab subgroup is matched by its name (`api`) and by its

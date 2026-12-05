@@ -36,7 +36,10 @@ type Repo struct {
 }
 
 // Fork reports whether the repo is a fork. GitLab has no flag for it: a fork
-// has the project that it is forked from.
+// has the project that it is forked from. GitLab leaves that out when the
+// account can't see that project (a private one of another group, or one that
+// is deleted): such a fork is not known to be one. Only a request for each
+// repo could tell, which a listing doesn't make.
 func (r Repo) Fork() bool {
 	return len(r.ForkedFrom) > 0 && string(r.ForkedFrom) != "null"
 }
