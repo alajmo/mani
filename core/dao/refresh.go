@@ -1004,7 +1004,7 @@ func (l *sourceListing) onHost(rawURL string, known func(host string) bool) (url
 	if !ok || l.hosts[host] {
 		return rawURL, false, nil
 	}
-	if owner, _, _ := strings.Cut(repo, "/"); owner != strings.ToLower(l.src.Name()) {
+	if !inNamespace(repo, l.src.Name()) {
 		return rawURL, false, nil
 	}
 	// The hosts of a listing that is empty are those of the complete one
@@ -1040,7 +1040,7 @@ func (l *sourceListing) leavesOut(rawURL string) (bool, error) {
 		return false, err
 	}
 	_, repo, _ := parseGitURL(rawURL)
-	if l.src.ExcludesRepo(path.Base(strings.TrimSuffix(repo, ".wiki"))) {
+	if l.src.ExcludesRepo(pathInNamespace(strings.TrimSuffix(repo, ".wiki"), l.src.Name())) {
 		return true, nil
 	}
 
@@ -1469,16 +1469,32 @@ func parseSSHConfigHostName(out string) (string, bool) {
 }
 
 // urlOwnedBy reports whether a git URL is a repository of owner on one of
-// hosts: the host has to match, and owner has to be the first segment of the
-// repository path. Source "bar" matches neither a URL owned by "foobar" nor a
+// hosts: the host has to match, and the repository has to be in the namespace
+// of owner. Source "bar" matches neither a URL owned by "foobar" nor a
 // repository of another "bar" on a different host.
 func urlOwnedBy(rawURL, owner string, hosts map[string]bool) bool {
 	host, repo, ok := parseGitURL(rawURL)
 	if !ok || !hosts[host] {
 		return false
 	}
-	first, _, _ := strings.Cut(repo, "/")
-	return first == strings.ToLower(owner)
+	return inNamespace(repo, owner)
+}
+
+// inNamespace reports whether the path of a repository (as parseGitURL returns
+// it, lower-cased) is in the namespace of owner: a user, an organization, or on
+// GitLab a group, with its subgroups, or a subgroup (acme/backend).
+func inNamespace(repo, owner string) bool {
+	return strings.HasPrefix(repo, strings.ToLower(owner)+"/")
+}
+
+// pathInNamespace returns the path of a repository within the namespace of
+// owner: its name (api), or on GitLab its path in the group (backend/api), as
+// sources name their projects.
+func pathInNamespace(repo, owner string) string {
+	if rest, found := strings.CutPrefix(repo, strings.ToLower(owner)+"/"); found {
+		return rest
+	}
+	return path.Base(repo)
 }
 
 func keptProjects(existing, added, removed, stale, unconfirmed []Project) []Project {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/alajmo/mani/core/provider/gitea"
 	"github.com/alajmo/mani/core/provider/github"
+	"github.com/alajmo/mani/core/provider/gitlab"
 	"gopkg.in/yaml.v3"
 )
 
@@ -203,10 +204,19 @@ func (e *Exclude) UnmarshalYAML(n *yaml.Node) error {
 
 // ExcludesRepo reports whether the repository with the given name is left out
 // by name. Names are compared without regard to case, as the providers do.
+//
+// The name of a repository of a GitLab subgroup is its path in the group of
+// the source (backend/api). A pattern is matched against that path
+// (backend/*), and against the name of the repository itself (api).
 func (s Source) ExcludesRepo(repo string) bool {
 	repo = strings.ToLower(repo)
+	base := path.Base(repo)
 	for _, pattern := range s.Exclude.Repos {
-		if ok, err := path.Match(strings.ToLower(pattern), repo); err == nil && ok {
+		pattern = strings.ToLower(pattern)
+		if ok, err := path.Match(pattern, repo); err == nil && ok {
+			return true
+		}
+		if ok, err := path.Match(pattern, base); err == nil && ok {
 			return true
 		}
 	}
@@ -281,6 +291,7 @@ func includeFilter(include bool) *bool {
 //
 // Accepted providers:
 //   - github/<name>
+//   - gitlab/<name>, also a subgroup: gitlab/<group>/<subgroup>
 //   - gitea/<name>, forgejo/<name>, codeberg/<name>  (all route to Gitea)
 func Parse(flag string) (Source, error) {
 	if _, err := parseProviderName(flag); err != nil {
@@ -289,7 +300,7 @@ func Parse(flag string) (Source, error) {
 	return Source{Source: flag}, nil
 }
 
-// Provider returns the normalized provider name (always "github" or
+// Provider returns the normalized provider name ("github", "gitlab" or
 // "gitea", with forgejo/codeberg collapsed to "gitea"). Empty if the
 // source string is malformed.
 func (s Source) Provider() string {
@@ -300,7 +311,8 @@ func (s Source) Provider() string {
 	return pn.canonical
 }
 
-// Name returns just the org/user part of `provider/name`.
+// Name returns just the org/user part of `provider/name`: everything after
+// the first /, which on GitLab may be a subgroup (acme/backend).
 func (s Source) Name() string {
 	pn, err := parseProviderName(s.Source)
 	if err != nil {
@@ -311,7 +323,8 @@ func (s Source) Name() string {
 
 // Hint returns one of "" (auto), "org", or "user" based on whether the
 // flag prefix explicitly disambiguated. `github/X` → "" (auto-detect);
-// `github-org/X` → "org"; `github-user/X` → "user".
+// `github-org/X` → "org"; `github-user/X` → "user". A group of GitLab is
+// "org" (`gitlab-group/X`).
 func (s Source) Hint() string {
 	pn, err := parseProviderName(s.Source)
 	if err != nil {
@@ -358,6 +371,28 @@ func (s Source) ToGitHubMapOptions() github.MapOptions {
 	}
 }
 
+func (s Source) ToGitLabListOptions() gitlab.ListOptions {
+	return gitlab.ListOptions{
+		Name:     s.Name(),
+		Hint:     gitlab.Hint(s.Hint()),
+		Limit:    s.Limit,
+		Excludes: s.Excludes,
+		Archived: includeFilter(s.IncludesArchived()),
+		Fork:     includeFilter(s.IncludesForks()),
+	}
+}
+
+func (s Source) ToGitLabMapOptions() gitlab.MapOptions {
+	return gitlab.MapOptions{
+		Owner:           s.Name(),
+		Protocol:        s.Protocol,
+		NoArchivedTag:   !s.WritesTags("archived"),
+		NoForkTag:       !s.WritesTags("fork"),
+		NoVisibilityTag: !s.WritesTags("visibility"),
+		NoTopicTags:     !s.WritesTags("topics"),
+	}
+}
+
 func (s Source) ToGiteaListOptions() gitea.ListOptions {
 	return gitea.ListOptions{
 		Name:     s.Name(),
@@ -382,14 +417,15 @@ func (s Source) ToGiteaMapOptions() gitea.MapOptions {
 
 type providerName struct {
 	raw       string // "codeberg-org"
-	canonical string // "github" | "gitea"
+	canonical string // "github" | "gitlab" | "gitea"
 	hint      string // "" | "org" | "user"
 	host      string // "codeberg.org", or "" for the default login of the CLI
 	name      string // "joe"
 }
 
 // Recognized prefixes. The base name (`github`, `gitea`, …) means
-// auto-detect; the `-org` / `-user` suffix forces a hint. codeberg is a host:
+// auto-detect; the `-org` (`-group` on GitLab) / `-user` suffix forces a
+// hint. gitlab is listed from the host that glab is set to. codeberg is a host:
 // its repos are listed from codeberg.org. gitea and forgejo are listed from
 // the default instance of gt.
 var providerPrefixes = map[string]struct{ canonical, hint, host string }{
@@ -405,6 +441,9 @@ var providerPrefixes = map[string]struct{ canonical, hint, host string }{
 	"codeberg":      {"gitea", "", "codeberg.org"},
 	"codeberg-org":  {"gitea", "org", "codeberg.org"},
 	"codeberg-user": {"gitea", "user", "codeberg.org"},
+	"gitlab":        {"gitlab", "", ""},
+	"gitlab-group":  {"gitlab", "org", ""},
+	"gitlab-user":   {"gitlab", "user", ""},
 }
 
 func parseProviderName(flag string) (providerName, error) {
@@ -414,31 +453,56 @@ func parseProviderName(flag string) (providerName, error) {
 	}
 	p, ok := providerPrefixes[provider]
 	if !ok {
-		return providerName{}, fmt.Errorf("unsupported source provider %q (supported: github[-org|-user], gitea[-org|-user], forgejo[-org|-user], codeberg[-org|-user])", provider)
+		return providerName{}, fmt.Errorf("unsupported source provider %q (supported: github[-org|-user], gitlab[-group|-user], gitea[-org|-user], forgejo[-org|-user], codeberg[-org|-user])", provider)
 	}
 
 	// The name is put in the path of an API request: it has to be a name that
 	// the provider allows for a user or an organization
-	if ok, allowed := validOwnerName(p.canonical, name); !ok {
-		return providerName{}, fmt.Errorf("invalid source %q: %q is not a user or organization name: it takes %s, and starts with a letter or a digit", flag, name, allowed)
+	if ok, allowed := validOwnerName(p.canonical, p.hint, name); !ok {
+		return providerName{}, fmt.Errorf("invalid source %q: %q is not a user or organization name: it takes %s", flag, name, allowed)
 	}
 	return providerName{raw: provider, canonical: p.canonical, hint: p.hint, host: p.host, name: name}, nil
 }
 
 // validOwnerName reports whether name is a name that the provider allows for a
-// user or an organization, and which characters it allows. On GitHub that is a
-// `_` as well: the users of an Enterprise with managed users are named
-// <handle>_<shortcode>.
-func validOwnerName(provider, name string) (bool, string) {
-	allowed, chars := "letters, digits, - and _", "-_"
-	if provider == "gitea" {
-		allowed, chars = "letters, digits, -, _ and .", "-_."
+// user or an organization, and what it allows. On GitHub that is a `_` as
+// well: the users of an Enterprise with managed users are named
+// <handle>_<shortcode>. On GitLab a group may be a subgroup, which follows its
+// group after a / (acme/backend), and each of them may start with a _.
+func validOwnerName(provider, hint, name string) (bool, string) {
+	allowed, chars, first := "letters, digits, - and _, and starts with a letter or a digit", "-_", ""
+	switch provider {
+	case "gitea":
+		allowed, chars = "letters, digits, -, _ and ., and starts with a letter or a digit", "-_."
+	case "gitlab":
+		allowed, chars, first = "letters, digits, -, _ and ., and starts with a letter, a digit or _", "-_.", "_"
+		if hint != "user" {
+			allowed += "; a subgroup follows its group after a / (acme/backend)"
+			for segment := range strings.SplitSeq(name, "/") {
+				if !validName(segment, chars, first) {
+					return false, allowed
+				}
+			}
+			return true, allowed
+		}
+	}
+	return validName(name, chars, first), allowed
+}
+
+// validName reports whether name has only letters, digits and chars, and
+// starts with a letter, a digit or one of first.
+func validName(name, chars, first string) bool {
+	if name == "" {
+		return false
 	}
 	for i, r := range name {
 		alnum := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
-		if !alnum && (i == 0 || !strings.ContainsRune(chars, r)) {
-			return false, allowed
+		if alnum || i == 0 && strings.ContainsRune(first, r) {
+			continue
+		}
+		if i == 0 || !strings.ContainsRune(chars, r) {
+			return false
 		}
 	}
-	return true, allowed
+	return true
 }

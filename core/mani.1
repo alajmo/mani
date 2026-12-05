@@ -183,10 +183,20 @@ Supported providers:
   - github/<name>                 auto-detect org or user           (requires 'gh')
   - github-org/<name>             explicit organization             (requires 'gh')
   - github-user/<name>            explicit user                     (requires 'gh')
+  - gitlab/<name>                 auto-detect group or user         (requires 'glab')
+  - gitlab-group/<name>           explicit group, or a subgroup:
+                                  gitlab-group/<group>/<subgroup>   (requires 'glab')
+  - gitlab-user/<name>            explicit user                     (requires 'glab')
   - gitea/<name>, forgejo/<name>,
     codeberg/<name>               auto-detect (all Gitea-compatible) (requires 'gt')
   - gitea-org/<name>, forgejo-org/<name>, codeberg-org/<name>        (requires 'gt')
   - gitea-user/<name>, forgejo-user/<name>, codeberg-user/<name>    (requires 'gt')
+
+'glab' is the GitLab CLI (https://gitlab.com/gitlab-org/cli). gitlab/ lists the
+repositories of the host that glab is set to: GITLAB_HOST, else the host of its
+config, else gitlab.com. The repositories of a group are those of its
+subgroups as well: a repository is named after its path in the group
+(backend/api), and is cloned in that directory.
 
 'gt' is the Gitea CLI (https://gitea.com/gitea/cli). codeberg/ lists the
 repositories of codeberg.org, with gt's account there ('gt auth login --host
@@ -222,7 +232,8 @@ in shows: it is listed, with the command that adds it, as a repository that
 the token of the provider's CLI can't see is missing from the listing as well.
 
 The projects get the URL that the provider's CLI clones with: its git_protocol
-('gh config get git_protocol -h github.com', 'gt config get git_protocol'),
+('gh config get git_protocol -h github.com', 'glab config get git_protocol
+--host gitlab.com', 'gt config get git_protocol'),
 ssh or https, unless --protocol is given. It is written to the 'protocol:' of
 the source, so that 'mani refresh' gives new projects the same URLs on every
 machine.
@@ -263,7 +274,7 @@ maximum number of repositories to add from the remote source (excluded ones don'
 the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)
 .TP
 \fB--source=""\fR
-remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)
+remote source to scaffold projects from (e.g. github/my-org, gitlab/my-group, gitea/foo, codeberg/joe)
 .TP
 \fB--source-path=""\fR
 common path prefix under which the source's projects are placed
@@ -371,6 +382,7 @@ The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI
 to be installed and authenticated:
   - github sources need 'gh'
+  - gitlab sources need 'glab' (https://gitlab.com/gitlab-org/cli)
   - gitea/forgejo/codeberg sources need 'gt' (https://gitea.com/gitea/cli)
 
 
@@ -1369,6 +1381,8 @@ themes retain their existing import behavior.
        repos: [sandbox, legacy-*]
        topics: [deprecated]
 
+   - source: gitlab/my-group # GitLab, with its subgroups
+
    - source: codeberg/joe    # Codeberg, Forgejo, Gitea
 .RE
 
@@ -1377,6 +1391,9 @@ A source is one of:
 .RS 2
 .IP "\(bu" 2
 \fBgithub/\fR<org-or-user>, listed through \fBgh\fR (run \fBgh auth login\fR)
+.PD 0
+.IP "\(bu" 2
+\fBgitlab/\fR<group-or-user>, listed through \fBglab\fR (run \fBglab auth login\fR) from GITLAB_HOST, else the host of its config, else gitlab.com. A group is listed with its subgroups: a repository is named after its path in the group (backend/api). A subgroup is a source of its own: \fBgitlab/my-group/backend\fR
 .PD 0
 .IP "\(bu" 2
 \fBgitea/\fR<owner> and \fBforgejo/\fR<owner>, listed through \fBgt\fR from its default instance
@@ -1390,7 +1407,7 @@ mani doesn't store or read provider tokens: the provider's CLI does the authenti
 
 \fBpath\fR places the projects of the source under a directory: with \fBpath: my-org\fR, the repository alpha gets the path my-org/alpha, and keeps the name alpha. \fBprotocol\fR is the URL that the projects get, ssh or https; without it, the git_protocol of the provider's CLI on the machine that refreshes. \fBtags_from\fR lists the tags that the projects get from their repository: archived, fork, visibility (public, private or internal) and topics. Without it they get all of them, and with \fBtags_from: []\fR none.
 
-\fBexclude\fR says which repositories are left out: archived ones unless \fBarchived: false\fR, forks with \fBforks: true\fR, repositories by name or glob pattern (\fBrepos\fR), and repositories with one of the \fBtopics\fR. What a source leaves out is never added, also not when a clone of it is on disk. A key that a source or its exclude block doesn't have is an error.
+\fBexclude\fR says which repositories are left out: archived ones unless \fBarchived: false\fR, forks with \fBforks: true\fR, repositories by name or glob pattern (\fBrepos\fR; a repository of a GitLab subgroup also by its path in the group, as backend/*), and repositories with one of the \fBtopics\fR. What a source leaves out is never added, also not when a clone of it is on disk. A key that a source or its exclude block doesn't have is an error.
 
 Every project has a name and a directory of its own (on macOS and Windows, Foo and foo are one directory). A new repository whose name or directory is in use, whose directory holds something other than a clone of it, or that is cloned in another directory, is not added, and nothing is renamed: \fBmani refresh\fR lists it, with the \fBmani project add\fR command that adds it. A project name can't have a quote or a bracket, nor be a name that YAML reads as another value (1.0, True, null, ~).
 

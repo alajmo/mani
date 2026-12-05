@@ -1,0 +1,8 @@
+Index: 23
+Name: Error on a GitLab group that is not found
+WantErr: true
+Cmd:
+mani init --source gitlab/nope --sync-gitignore=false --color=false
+
+---
+error: fetching repos for gitlab/nope: glab api --hostname gitlab.com users/nope/projects?order_by=id&sort=asc&per_page=100&page=1: glab: 404 User Not Found (HTTP 404)

@@ -1,0 +1,27 @@
+# Set to true for 'mani refresh' to add the git repositories that are cloned
+# here, as 'mani init --auto-discovery' does.
+auto_discovery: false
+
+sources:
+  - source: gitlab/acme
+    limit: 1000
+    protocol: ssh
+    tags_from: [archived, fork, visibility, topics]
+    exclude:
+      archived: true
+      forks: true
+      repos: [backend/*]
+
+projects:
+  web:
+    url: git@gitlab.com:acme/web.git
+    desc: The web app
+    tags:
+      - public
+      - js
+      - frontend
+  
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

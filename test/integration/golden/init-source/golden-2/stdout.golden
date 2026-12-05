@@ -2,7 +2,7 @@ Index: 2
 Name: Error on unsupported source provider
 WantErr: true
 Cmd:
-mani init --source gitlab/acme --color=false
+mani init --source bitbucket/acme --color=false
 
 ---
-error: unsupported source provider "gitlab" (supported: github[-org|-user], gitea[-org|-user], forgejo[-org|-user], codeberg[-org|-user])
+error: unsupported source provider "bitbucket" (supported: github[-org|-user], gitlab[-group|-user], gitea[-org|-user], forgejo[-org|-user], codeberg[-org|-user])

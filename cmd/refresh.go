@@ -116,6 +116,7 @@ The 'sources:' block is optional: a config from a plain 'mani init' has none,
 and refresh still picks up local clones. Sources do require the provider CLI
 to be installed and authenticated:
   - github sources need 'gh'
+  - gitlab sources need 'glab' (https://gitlab.com/gitlab-org/cli)
   - gitea/forgejo/codeberg sources need 'gt' (https://gitea.com/gitea/cli)`,
 
 		Example: `  # Append new upstream repos and locally-cloned repos to projects:
