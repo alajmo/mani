@@ -42,6 +42,9 @@ func TestIsClone(t *testing.T) {
 	git(t, repo, "commit", "-q", "--allow-empty", "-m", "x")
 	git(t, repo, "worktree", "add", "-q", "-b", "wt", filepath.Join(ws, "wt"))
 
+	blank := mkdir("svc ")
+	git(t, blank, "init", "-q")
+
 	empty := mkdir("empty")
 	emptyGitFile := mkdir("empty-git-file")
 	if err := os.WriteFile(filepath.Join(emptyGitFile, ".git"), nil, 0o644); err != nil {
@@ -57,6 +60,7 @@ func TestIsClone(t *testing.T) {
 
 	for path, want := range map[string]bool{
 		repo:                      true,
+		blank:                     true,
 		filepath.Join(ws, "wt"):   true,
 		filepath.Join(ws, "link"): true,
 		empty:                     false,

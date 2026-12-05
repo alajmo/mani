@@ -388,7 +388,8 @@ func isClone(path string) bool {
 	if err != nil {
 		return false
 	}
-	return sameDir(strings.TrimSpace(string(out)), path)
+	// Only the end of the line: a directory name may end in a blank
+	return sameDir(strings.TrimRight(string(out), "\r\n"), path)
 }
 
 // sameDir reports whether two paths are of one directory, also through a
