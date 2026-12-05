@@ -4,6 +4,7 @@ auto_discovery: false
 
 sources:
   - source: gitlab-group/acme/backend
+    host: gitlab.com
     limit: 1000
     protocol: https
     tags_from: [archived, fork, visibility, topics]

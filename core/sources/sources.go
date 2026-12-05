@@ -25,6 +25,12 @@ import (
 type Source struct {
 	Source string `yaml:"source"`
 
+	// HostName is the host that a GitLab source is listed from
+	// (gitlab.example.com). `mani init` writes the one that glab was set to,
+	// so that every machine that refreshes the config lists the same
+	// instance. Empty is the host that glab is set to. Use Host.
+	HostName string `yaml:"host,omitempty"`
+
 	// Path, when set, is prepended to every project's path so all of a
 	// source's repos land under a common directory (e.g. path "acme" maps
 	// repo "alpha" to path "acme/alpha"). Empty means flat (path = name).
@@ -72,7 +78,7 @@ type Exclude struct {
 var AllTagKinds = []string{"archived", "fork", "visibility", "topics"}
 
 // sourceKeys are the keys of a source, as they are listed in an error.
-const sourceKeys = "it takes `source`, `path`, `limit`, `protocol`, `tags_from` and `exclude`"
+const sourceKeys = "it takes `source`, `host`, `path`, `limit`, `protocol`, `tags_from` and `exclude`"
 
 // Protocols are the values of the `protocol` of a source.
 var Protocols = []string{"ssh", "https"}
@@ -92,6 +98,11 @@ func (s *Source) UnmarshalYAML(n *yaml.Node) error {
 				// An empty value would be the protocol of the CLI
 				if value.ShortTag() == "!!null" || value.Kind == yaml.ScalarNode && value.Value == "" {
 					return fmt.Errorf("line %d: protocol has no value: it takes ssh or https", value.Line)
+				}
+			case "host":
+				// An empty value would be the host that glab is set to
+				if value.ShortTag() == "!!null" || value.Kind == yaml.ScalarNode && value.Value == "" {
+					return fmt.Errorf("line %d: host has no value: it takes the host of a GitLab instance, as gitlab.com", value.Line)
 				}
 			case "tags_from":
 				// An empty value would be all tags, and reads as none
@@ -261,6 +272,14 @@ func (s Source) Validate() error {
 	if _, err := parseProviderName(s.Source); err != nil {
 		return err
 	}
+	if s.HostName != "" {
+		if s.Provider() != "gitlab" {
+			return fmt.Errorf("source %s: host is only for gitlab sources", s.Source)
+		}
+		if !validHost(s.HostName) {
+			return fmt.Errorf("source %s: host is %q: it takes the host of a GitLab instance, without https:// (gitlab.example.com, or gitlab.example.com/gitlab for one under a path)", s.Source, s.HostName)
+		}
+	}
 	if s.Protocol != "" && !slices.Contains(Protocols, s.Protocol) {
 		return fmt.Errorf("source %s: protocol is %q: it takes ssh or https", s.Source, s.Protocol)
 	}
@@ -347,10 +366,14 @@ func (s Source) Hint() string {
 	return pn.hint
 }
 
-// Host returns the host that the source is of, when its provider names one:
-// "codeberg.org" for codeberg/<name>. It is empty for the other providers, whose
-// host is the one that the CLI is logged in to by default.
+// Host returns the host that the source is of, when it names one: its `host`
+// (of a GitLab source), or the one of its provider: "codeberg.org" for
+// codeberg/<name>. It is empty for the others, whose host is the one that the
+// CLI is logged in to by default.
 func (s Source) Host() string {
+	if s.HostName != "" {
+		return s.HostName
+	}
 	pn, err := parseProviderName(s.Source)
 	if err != nil {
 		return ""
@@ -389,6 +412,7 @@ func (s Source) ToGitLabListOptions() gitlab.ListOptions {
 	return gitlab.ListOptions{
 		Name:     s.Name(),
 		Hint:     gitlab.Hint(s.Hint()),
+		Host:     s.Host(),
 		Limit:    s.Limit,
 		Excludes: s.Excludes,
 		Archived: includeFilter(s.IncludesArchived()),
@@ -476,6 +500,22 @@ func parseProviderName(flag string) (providerName, error) {
 		return providerName{}, fmt.Errorf("invalid source %q: %q is not a user or organization name: it takes %s", flag, name, allowed)
 	}
 	return providerName{raw: provider, canonical: p.canonical, hint: p.hint, host: p.host, name: name}, nil
+}
+
+// validHost reports whether host is a host, with a port or a path that an
+// instance is served under, as glab takes it: not a URL, nor something that
+// it would read as a flag.
+func validHost(host string) bool {
+	if host == "" || strings.HasPrefix(host, "-") || strings.HasPrefix(host, "/") || strings.HasSuffix(host, "/") {
+		return false
+	}
+	for _, r := range host {
+		alnum := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !alnum && !strings.ContainsRune(".-_:/", r) {
+			return false
+		}
+	}
+	return !strings.Contains(host, "://")
 }
 
 // validOwnerName reports whether name is a name that the provider allows for a

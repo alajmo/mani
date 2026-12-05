@@ -4,6 +4,7 @@ auto_discovery: false
 
 sources:
   - source: gitlab/acme
+    host: gitlab.com
     limit: 1000
     protocol: ssh
     tags_from: [archived, fork, visibility, topics]

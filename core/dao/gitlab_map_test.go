@@ -59,7 +59,7 @@ func TestFetchListing_GitLab(t *testing.T) {
 	}
 	listing := "[" + repo("web", `"go"`) + "," + repo("backend/api", "") + "," + repo("backend/legacy", "") + "]"
 	script := "#!/bin/sh\ncase \"$*\" in\n" +
-		"  'config get host --global') echo example.com/ ;;\n" +
+		"  'config get host --global') [ -n \"$NO_HOST\" ] && exit 1; echo example.com/ ;;\n" +
 		"  'config get git_protocol --host example.com') echo ;;\n" +
 		"  'api --hostname example.com groups/acme/projects?'*page=1) echo '" + listing + "' ;;\n" +
 		"  *) echo \"unexpected: $*\" >&2; exit 1 ;;\nesac\n"
@@ -96,6 +96,19 @@ func TestFetchListing_GitLab(t *testing.T) {
 	}
 	if len(listed.Excluded) != 1 || listed.Excluded[0].Name != "backend/legacy" {
 		t.Errorf("excluded = %+v, want backend/legacy", listed.Excluded)
+	}
+	if listed.Host != "example.com" {
+		t.Errorf("host = %q, want the one that glab is set to", listed.Host)
+	}
+
+	// The host of the source is listed from, whatever glab is set to
+	t.Setenv("NO_HOST", "1")
+	src.HostName = "example.com"
+	if listed, err = fetchListing(context.Background(), src); err != nil {
+		t.Fatal(err)
+	}
+	if listed.Host != "example.com" || len(listed.Projects) != 3 {
+		t.Errorf("host = %q, projects = %d: want example.com, and 3", listed.Host, len(listed.Projects))
 	}
 }
 

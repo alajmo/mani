@@ -562,6 +562,9 @@ func initProjectItem(p Project) string {
 // initSourceItem is a source as `mani init` writes it, under `sources:`.
 func initSourceItem(s sources.Source) string {
 	txt := "- source: " + yamlQuote(s.Source)
+	if s.HostName != "" {
+		txt += "\n    host: " + yamlQuote(s.HostName)
+	}
 	if s.Limit > 0 {
 		txt += fmt.Sprintf("\n    limit: %d", s.Limit)
 	}
@@ -688,6 +691,11 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		// that a refresh gives new projects the same URLs on every machine
 		if src.Protocol == "" {
 			src.Protocol = listed.Protocol
+		}
+		// And the host that a GitLab source is listed from, so that a
+		// refresh lists the same instance on every machine
+		if src.HostName == "" {
+			src.HostName = listed.Host
 		}
 		// What the source leaves out is not a project, also not when a clone
 		// of it is found on disk

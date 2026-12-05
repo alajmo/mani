@@ -45,6 +45,10 @@ type sourceRepos struct {
 	// (git@ssh.gitea.example.com)
 	SSHHosts map[string]string
 
+	// Host is the host that a GitLab source is listed from: its `host`, else
+	// the one that glab is set to
+	Host string
+
 	// Protocol is the one of the URLs of the projects, ssh or https: the
 	// `protocol` of the source, else the one of the provider's CLI. It is
 	// empty when nothing is listed and the source has no `protocol`.
@@ -176,7 +180,9 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 
 	case "gitlab":
 		listOpts := s.ToGitLabListOptions()
-		listOpts.Host = gitlab.Host(ctx, nil)
+		if listOpts.Host == "" {
+			listOpts.Host = gitlab.Host(ctx, nil)
+		}
 		repos, partial, err := gitlab.ListAll(ctx, listOpts, nil)
 		if err != nil {
 			return sourceRepos{}, err
@@ -188,7 +194,7 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 				return sourceRepos{}, protocolError(err)
 			}
 		}
-		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial, Protocol: mapOpts.Protocol}
+		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial, Host: listOpts.Host, Protocol: mapOpts.Protocol}
 		for _, r := range repos {
 			// A self-managed instance may be served under a path
 			// (https://host/gitlab)

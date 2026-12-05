@@ -194,7 +194,8 @@ Supported providers:
 
 'glab' is the GitLab CLI (https://gitlab.com/gitlab-org/cli). gitlab/ lists the
 repositories of the host that glab is set to: GITLAB_HOST, else the host of its
-config, else gitlab.com. The repositories of a group are those of its
+config, else gitlab.com. It is written to the 'host:' of the source, so that
+'mani refresh' lists the same instance on every machine. The repositories of a group are those of its
 subgroups as well: a repository is named after its path in the group
 (backend/api), and is cloned in that directory.
 
@@ -1382,6 +1383,7 @@ themes retain their existing import behavior.
        topics: [deprecated]
 
    - source: gitlab/my-group # GitLab, with its subgroups
+     host: gitlab.com        # the instance it is listed from
 
    - source: codeberg/joe    # Codeberg, Forgejo, Gitea
 .RE
@@ -1393,7 +1395,7 @@ A source is one of:
 \fBgithub/\fR<org-or-user>, listed through \fBgh\fR (run \fBgh auth login\fR)
 .PD 0
 .IP "\(bu" 2
-\fBgitlab/\fR<group-or-user>, listed through \fBglab\fR (run \fBglab auth login\fR) from GITLAB_HOST, else the host of its config, else gitlab.com. A group is listed with its subgroups: a repository is named after its path in the group (backend/api). A subgroup is a source of its own: \fBgitlab/my-group/backend\fR
+\fBgitlab/\fR<group-or-user>, listed through \fBglab\fR (run \fBglab auth login\fR) from the \fBhost\fR of the source, which \fBmani init\fR writes: GITLAB_HOST, else the host of glab's config, else gitlab.com. A group is listed with its subgroups: a repository is named after its path in the group (backend/api). A subgroup is a source of its own: \fBgitlab/my-group/backend\fR
 .PD 0
 .IP "\(bu" 2
 \fBgitea/\fR<owner> and \fBforgejo/\fR<owner>, listed through \fBgt\fR from its default instance

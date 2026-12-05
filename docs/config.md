@@ -482,6 +482,7 @@ sources:
       topics: [deprecated]
 
   - source: gitlab/my-group      # GitLab via glab, with the repos of its subgroups
+    host: gitlab.com            # the GitLab instance that it is listed from
 
   - source: codeberg/joe        # Codeberg / Forgejo / Gitea via gt
 ```
@@ -612,8 +613,11 @@ Set it on init with `--source-path`. Accepted source prefixes:
 
 - `github/<org-or-user>`
 - `gitlab/<group-or-user>` — listed through `glab`, the GitLab CLI, from the
-  host that it is set to: `GITLAB_HOST`, else the `host` of its config, else
-  gitlab.com. The repositories of a group are those of its subgroups as well,
+  `host` of the source. `mani init` writes the host that glab is set to:
+  `GITLAB_HOST`, else the `host` of its config, else gitlab.com. So every
+  machine that refreshes the config lists the same instance. A source without
+  `host` is listed from the host that glab is set to on the machine that
+  refreshes. The repositories of a group are those of its subgroups as well,
   and not those that other groups share with it. A repository is named after
   its path in the group (`backend/api`), and is cloned in that directory. A
   subgroup is a source of its own: `gitlab/my-group/backend`.

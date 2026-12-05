@@ -159,7 +159,8 @@ Supported providers:
 
 'glab' is the GitLab CLI (https://gitlab.com/gitlab-org/cli). gitlab/ lists the
 repositories of the host that glab is set to: GITLAB_HOST, else the host of its
-config, else gitlab.com. The repositories of a group are those of its
+config, else gitlab.com. It is written to the 'host:' of the source, so that
+'mani refresh' lists the same instance on every machine. The repositories of a group are those of its
 subgroups as well: a repository is named after its path in the group
 (backend/api), and is cloned in that directory.
 

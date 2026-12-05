@@ -345,6 +345,43 @@ func TestSource_ExcludesRepoOfASubgroup(t *testing.T) {
 	}
 }
 
+func TestSource_HostOfAGitLabSource(t *testing.T) {
+	for _, c := range []struct {
+		src, host, wantErr string
+	}{
+		{"gitlab/acme", "gitlab.example.com", ""},
+		{"gitlab/acme", "gitlab.example.com:8443", ""},
+		{"gitlab/acme", "example.com/gitlab", ""},
+		{"gitlab/acme", "https://gitlab.example.com", "without https://"},
+		{"gitlab/acme", "gitlab.example.com/", "without https://"},
+		{"gitlab/acme", "-x", "without https://"},
+		{"gitlab/acme", "gitlab example.com", "without https://"},
+		{"github/acme", "github.example.com", "host is only for gitlab sources"},
+	} {
+		s := Source{Source: c.src, HostName: c.host}
+		err := s.Validate()
+		if c.wantErr == "" && err != nil || c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)) {
+			t.Errorf("%s with host %q: err = %v, want %q", c.src, c.host, err, c.wantErr)
+		}
+	}
+
+	s := Source{Source: "gitlab/acme", HostName: "gitlab.example.com"}
+	if s.Host() != "gitlab.example.com" || s.ToGitLabListOptions().Host != "gitlab.example.com" {
+		t.Errorf("host = %q, list host = %q", s.Host(), s.ToGitLabListOptions().Host)
+	}
+	if got := (Source{Source: "gitlab/acme"}).ToGitLabListOptions().Host; got != "" {
+		t.Errorf("host = %q, want none: the one that glab is set to", got)
+	}
+
+	var srcs []Source
+	if err := yaml.Unmarshal([]byte("- source: gitlab/acme\n  host:\n"), &srcs); err == nil || !strings.Contains(err.Error(), "host has no value") {
+		t.Errorf("err = %v, want that host has no value", err)
+	}
+	if err := yaml.Unmarshal([]byte("- source: gitlab/acme\n  host: gitlab.example.com\n"), &srcs); err != nil || srcs[0].HostName != "gitlab.example.com" {
+		t.Errorf("err = %v, sources = %+v", err, srcs)
+	}
+}
+
 func TestSource_ToGitLabOptions(t *testing.T) {
 	s := Source{Source: "gitlab-group/acme/backend", Limit: 5, Protocol: "https", TagsFrom: &[]string{"topics"}}
 	list := s.ToGitLabListOptions()
