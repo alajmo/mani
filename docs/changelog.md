@@ -30,6 +30,7 @@
 - `mani init` doesn't add a repository in a path with a `$`, or one that starts with `~`, which mani would read as an environment variable or the home directory: it is listed as not added
 - The TUI shows an error, and keeps the config it has, when a reload of the config doesn't have the theme in use, instead of exiting with the TUI left on the terminal
 - The text modals of the TUI (the description of a project or a task, an error) show every line of their text: the last two lines were hidden
+- The TUI shows why a command or a task wasn't run, as for a project that isn't cloned, and keeps running, instead of quitting
 
 ## 0.32.1
 
