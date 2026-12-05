@@ -634,6 +634,13 @@ func IsGitSubmodule(path string) bool {
 func FindVCSystems(rootPath string) ([]Project, error) {
 	projects := []Project{}
 
+	// A walk doesn't follow a symlink, the root included: a workspace that
+	// is reached through one (~/work, a link to /data/work) is walked where
+	// it is. The paths are relative to it, as they are to the link.
+	if resolved, err := filepath.EvalSymlinks(rootPath); err == nil {
+		rootPath = resolved
+	}
+
 	err := filepath.Walk(rootPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			// A directory that can't be read (a volume of a container, for

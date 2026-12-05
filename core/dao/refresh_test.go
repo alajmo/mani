@@ -3383,12 +3383,8 @@ func TestRefresh_ClonesInAProjectDirThatIsASymlink(t *testing.T) {
 	if err := os.Symlink(data, filepath.Join(configDir, "repos")); err != nil {
 		t.Skipf("symlinks are not available: %v", err)
 	}
-	resolved, err := filepath.EvalSymlinks(data)
-	if err != nil {
-		t.Fatal(err)
-	}
 	withDiscoverLocal(t, func(root string) ([]Project, error) {
-		if root == resolved {
+		if root == filepath.Join(configDir, "repos") {
 			return []Project{{Name: "zeta", Path: "zeta", URL: "git@github.com:me/zeta.git"}}, nil
 		}
 		return nil, nil

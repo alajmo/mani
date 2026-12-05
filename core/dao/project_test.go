@@ -579,3 +579,26 @@ func TestFindVCSystems_SeparateGitDir(t *testing.T) {
 		t.Fatalf("projects = %+v, want foo without worktrees", projects)
 	}
 }
+
+func TestFindVCSystems_RootThatIsASymlink(t *testing.T) {
+	// A workspace that is reached through a symlink is walked where it is,
+	// with the paths relative to it
+	dir := t.TempDir()
+	foo := filepath.Join(dir, "real", "sub", "foo")
+	if err := os.MkdirAll(foo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, foo, "init", "-q")
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(filepath.Join(dir, "real"), link); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+
+	projects, err := FindVCSystems(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projects) != 1 || projects[0].Name != "foo" || projects[0].Path != filepath.Join("sub", "foo") {
+		t.Fatalf("projects = %+v, want foo in sub/foo", projects)
+	}
+}

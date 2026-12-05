@@ -529,14 +529,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 			if _, err := os.Stat(root); root != configDir && errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			// A walk doesn't follow a project_dir that is a symlink
-			walked := root
-			if root != configDir {
-				if resolved, err := filepath.EvalSymlinks(root); err == nil {
-					walked = resolved
-				}
-			}
-			clones, err := discoverLocal(walked)
+			clones, err := discoverLocal(root)
 			if err != nil {
 				return nil, fmt.Errorf("discovering local repositories in %s: %w", root, err)
 			}
