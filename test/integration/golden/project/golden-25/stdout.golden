@@ -1,0 +1,8 @@
+Index: 25
+Name: Error when adding a project with a name that YAML reads as another value
+WantErr: true
+Cmd:
+mani project add 1.0 --url git@github.com:org/new-repo.git --color=false
+
+---
+error: invalid project name `1.0`: YAML reads it as the number 1, and a project name must be read as itself

@@ -1,0 +1,27 @@
+# Set to true for 'mani refresh' to add the git repositories that are cloned
+# here, as 'mani init --auto-discovery' does.
+auto_discovery: false
+
+sources:
+  - source: github-org/acme
+    limit: 1000
+    protocol: ssh
+    tags_from: [archived, fork, visibility, topics]
+    exclude:
+      archived: false
+      forks: true
+      repos: [gam*]
+      topics: [api, deprecated]
+
+projects:
+  beta:
+    url: git@github.com:acme/beta.git
+    desc: Beta worker
+    tags:
+      - private
+      - go
+  
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

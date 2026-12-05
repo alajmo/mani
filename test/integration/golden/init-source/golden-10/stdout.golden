@@ -1,0 +1,8 @@
+Index: 10
+Name: Error when gt has no account for codeberg.org
+WantErr: true
+Cmd:
+GT_MOCK_NO_CODEBERG=1 mani init --source codeberg-org/acme --sync-gitignore=false --color=false
+
+---
+error: fetching repos for codeberg-org/acme: gt api --host https://codeberg.org /orgs/acme/repos?page=1&limit=50: no account for https://codeberg.org; run gt auth login --host https://codeberg.org

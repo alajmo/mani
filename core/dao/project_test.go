@@ -1,6 +1,8 @@
 package dao
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -506,5 +508,53 @@ func TestProject_GetValue_Worktrees(t *testing.T) {
 				t.Errorf("expected %q, got %q", tt.expected, result)
 			}
 		})
+	}
+}
+
+func TestIsGitWorktree(t *testing.T) {
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "repo")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "init", "-q")
+	gitIn(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+	gitIn(t, repo, "worktree", "add", "-q", filepath.Join(dir, "linked"))
+
+	gitIn(t, dir, "clone", "-q", "--bare", repo, "bare.git")
+	gitIn(t, filepath.Join(dir, "bare.git"), "worktree", "add", "-q", filepath.Join(dir, "of-bare"))
+
+	// The git dir of a repo, in a directory that is named worktrees
+	separate := filepath.Join(dir, "separate")
+	for _, d := range []string{separate, filepath.Join(dir, "store", "worktrees")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, separate, "init", "-q", "--separate-git-dir="+filepath.Join(dir, "store", "worktrees", "separate.git"))
+
+	// A worktree of a repo that is removed
+	gone := filepath.Join(dir, "gone")
+	if err := os.Mkdir(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, gone, "init", "-q")
+	gitIn(t, gone, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+	gitIn(t, gone, "worktree", "add", "-q", filepath.Join(dir, "orphan"))
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	for path, want := range map[string]bool{
+		repo:                          false,
+		filepath.Join(dir, "linked"):  true,
+		filepath.Join(dir, "of-bare"): true,
+		separate:                      false,
+		filepath.Join(dir, "orphan"):  true,
+	} {
+		got, err := IsGitWorktree(path)
+		if err != nil || got != want {
+			t.Errorf("%s: IsGitWorktree = %v, %v; want %v", filepath.Base(path), got, err, want)
+		}
 	}
 }

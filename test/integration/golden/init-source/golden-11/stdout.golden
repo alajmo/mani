@@ -1,0 +1,10 @@
+Index: 11
+Name: Initialize from a GitHub organization, with the protocol that gh is set to
+WantErr: false
+Cmd:
+GH_MOCK_GIT_PROTOCOL=https mani init --source github-org/acme --sync-gitignore=false --color=false
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-11
+- Created mani.yaml

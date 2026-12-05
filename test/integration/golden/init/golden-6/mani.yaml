@@ -1,0 +1,9 @@
+projects:
+  lib:
+    path: a/lib
+    url: https://github.com/a/lib
+  
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

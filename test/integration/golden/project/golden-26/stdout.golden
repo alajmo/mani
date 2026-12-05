@@ -1,0 +1,16 @@
+Index: 26
+Name: Edit a config with a project name that YAML reads as another value once it is renamed
+WantErr: false
+Cmd:
+printf 'projects:\n  1.0:\n    url: git@github.com:org/one.git\n  api:\n    url: git@github.com:org/api.git\n' > mani.yaml;
+mani project rm api --force --color=false;
+sed -i 's/^  1.0:/  "1.0":/' mani.yaml;
+mani project rm api --force --color=false;
+sed -i 's/^  "1.0":/  one:/' mani.yaml;
+mani project rm api --force --color=false
+
+
+---
+error: /home/test/test/tmp/golden/project/golden-26/mani.yaml: invalid project name `1.0`: YAML reads it as the number 1, and a project name must be read as itself. Rename the project, and run again
+error: /home/test/test/tmp/golden/project/golden-26/mani.yaml: invalid project name `1.0`: YAML reads it as the number 1, and a project name must be read as itself. Rename the project, and run again
+Removed project `api` from /home/test/test/tmp/golden/project/golden-26/mani.yaml

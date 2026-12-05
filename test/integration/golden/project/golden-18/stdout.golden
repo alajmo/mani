@@ -1,0 +1,12 @@
+Index: 18
+Name: Add and remove projects after a tag with an apostrophe in a list
+WantErr: false
+Cmd:
+printf "projects:\n  web:\n    url: git@github.com:org/web.git\n    tags: [frontend, it's-fine]\n  api:\n    url: git@github.com:org/api.git\n" > mani.yaml;
+mani project add git@github.com:org/new-repo.git --color=false;
+mani project rm api --force --color=false
+
+
+---
+Added project `new-repo` to /home/test/test/tmp/golden/project/golden-18/mani.yaml
+Removed project `api` from /home/test/test/tmp/golden/project/golden-18/mani.yaml

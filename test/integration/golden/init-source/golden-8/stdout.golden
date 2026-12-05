@@ -1,0 +1,10 @@
+Index: 8
+Name: Initialize from a GitHub organization, without tags
+WantErr: false
+Cmd:
+mani init --source github-org/acme --tags-from= --sync-gitignore=false --color=false
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-8
+- Created mani.yaml

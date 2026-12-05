@@ -1,0 +1,22 @@
+# Gitea source with an empty `projects:` block — refresh inserts the
+# fetched repos into the empty mapping via the `gt` provider.
+
+sources:
+  - source: gitea-org/acme
+    protocol: https
+
+projects:
+  tea-one:
+    url: https://gitea.example.com/acme/tea-one.git
+    desc: First Gitea repo
+    tags: [public, infra]
+
+  tea-two:
+    url: https://gitea.example.com/acme/tea-two.git
+    desc: Second Gitea repo
+    tags: [private]
+
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

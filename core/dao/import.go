@@ -211,6 +211,9 @@ func parseConfig(path string, dat []byte, ci *ConfigResources) ([]Import, error)
 	}
 
 	// Found config, now try to read it
+	if err := checkDocumentMarkers(dat); err != nil {
+		return []Import{}, err
+	}
 	var config Config
 	err = yaml.Unmarshal(dat, &config)
 	if err != nil {

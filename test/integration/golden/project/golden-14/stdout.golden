@@ -1,0 +1,8 @@
+Index: 14
+Name: Error when a project name has a quote
+WantErr: true
+Cmd:
+mani project add "bob's" --url git@github.com:org/new-repo.git --color=false
+
+---
+error: invalid project name `bob's`: it has a `'`, and a project name can't have a quote or a bracket (' " [ ] { })

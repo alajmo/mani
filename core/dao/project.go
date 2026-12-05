@@ -3,8 +3,11 @@ package dao
 import (
 	"bufio"
 	"container/list"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -30,6 +33,10 @@ type Project struct {
 	context      string
 	contextLine  int
 	RelPath      string
+
+	// definedIn holds the config files that define the project: one, or
+	// several whose definitions are combined
+	definedIn []string
 }
 
 type Remote struct {
@@ -44,6 +51,30 @@ type Worktree struct {
 
 func (p *Project) GetContext() string {
 	return p.context
+}
+
+// DefinedIn returns the config files that define the project.
+func (p *Project) DefinedIn() []string {
+	return p.definedIn
+}
+
+// DefinedElsewhere returns the config files other than configPath that define
+// the project: removing it from configPath leaves it a project.
+func (p *Project) DefinedElsewhere(configPath string) []string {
+	var others []string
+	for _, file := range p.definedIn {
+		if !samePath(file, configPath) {
+			others = append(others, file)
+		}
+	}
+	return others
+}
+
+// samePath reports whether two paths are of one file.
+func samePath(a, b string) bool {
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	return errA == nil && errB == nil && absA == absB
 }
 
 func (p *Project) GetContextLine() int {
@@ -536,7 +567,8 @@ func (c Config) GetProjectsTree(dirs []string, tags []string) ([]TreeNode, error
 	return tree, nil
 }
 
-// IsGitWorktree checks if the given path is a git worktree (not the main repo).
+// IsGitWorktree checks if the given path is a linked git worktree (not the
+// main one).
 //
 // A worktree's .git is a FILE (not directory) containing:
 // "gitdir: /path/to/main-repo/.git/worktrees/worktree-name"
@@ -571,14 +603,32 @@ func IsGitWorktree(path string) (bool, error) {
 		gitDir = filepath.Clean(gitDir)
 	}
 
-	// Check if it matches the worktree pattern: <parent-repo>/.git/worktrees/<name>
-	sep := string(filepath.Separator)
-	pattern := sep + ".git" + sep + "worktrees" + sep
-	if strings.Contains(gitDir, pattern) {
+	// The git dir of a linked worktree is <git dir>/worktrees/<name>, of a repo
+	// (.git) or of a bare repo (repo.git), and has a commondir file that
+	// points to the git dir of that repo. The name of the directory doesn't
+	// tell: the git dir of a repo may be anywhere (git init
+	// --separate-git-dir), in a directory named worktrees as well. A
+	// submodule's is <git dir>/modules/<name>, without a commondir.
+	if _, err := os.Stat(filepath.Join(gitDir, "commondir")); err == nil {
+		return true, nil
+	}
+	// A worktree of a repo that is moved or removed: its git dir is gone, and
+	// git can't use it
+	if _, err := os.Stat(gitDir); errors.Is(err, fs.ErrNotExist) {
 		return true, nil
 	}
 
 	return false, nil
+}
+
+// IsGitSubmodule reports whether the repository at path is a submodule of
+// another repository, which manages it. The .git of a submodule is a file.
+func IsGitSubmodule(path string) bool {
+	if info, err := os.Stat(filepath.Join(path, ".git")); err != nil || info.IsDir() {
+		return false
+	}
+	out, err := exec.Command("git", "-C", path, "rev-parse", "--show-superproject-working-tree").Output()
+	return err == nil && strings.TrimSpace(string(out)) != ""
 }
 
 func FindVCSystems(rootPath string) ([]Project, error) {
@@ -586,6 +636,15 @@ func FindVCSystems(rootPath string) ([]Project, error) {
 
 	err := filepath.Walk(rootPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
+			// A directory that can't be read (a volume of a container, for
+			// instance) is skipped. It can't be looked into, and it shouldn't
+			// keep the repositories next to it from being found.
+			if path != rootPath && errors.Is(err, fs.ErrPermission) {
+				if info != nil && info.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 			return err
 		}
 
@@ -600,13 +659,19 @@ func FindVCSystems(rootPath string) ([]Project, error) {
 
 		// Is Directory and Has a Git Dir inside, add to projects and SkipDir
 		gitDir := filepath.Join(path, ".git")
-		if _, err := os.Stat(gitDir); !os.IsNotExist(err) {
+		if _, err := os.Stat(gitDir); err == nil {
 			name := filepath.Base(path)
 			relPath, _ := filepath.Rel(rootPath, path)
 
-			// Check if this is a worktree (skip worktrees, they belong to parent)
+			// Check if this is a worktree (skip worktrees, they belong to parent).
+			// A worktree of a bare repo is skipped as well: a bare repo is not
+			// a project.
 			isWorktree, _ := IsGitWorktree(path)
 			if isWorktree {
+				return filepath.SkipDir
+			}
+			// A submodule belongs to the repo that it is a submodule of
+			if IsGitSubmodule(path) {
 				return filepath.SkipDir
 			}
 

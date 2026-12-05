@@ -1,0 +1,18 @@
+Index: 21
+Name: Prune says when a removed project is still defined in an imported config
+WantErr: false
+Cmd:
+printf 'projects:\n  legacy:\n    url: git@github.com:mani-bot/legacy.git\n' > shared.yaml;
+printf 'import:\n  - shared.yaml\nsources:\n  - source: github/mani-bot\nprojects:\n  alpha:\n    url: git@github.com:mani-bot/alpha.git\n  legacy:\n    url: git@github.com:mani-bot/legacy.git\n' > mani.yaml;
+mani refresh --prune --force --auto-discovery=false --color=false
+
+
+---
+Refreshed /home/test/test/tmp/golden/refresh/golden-21/mani.yaml
+
+Added (1):
+  + beta
+
+Removed (1):
+  - legacy
+`legacy` is still a project: it is defined in /home/test/test/tmp/golden/refresh/golden-21/shared.yaml as well

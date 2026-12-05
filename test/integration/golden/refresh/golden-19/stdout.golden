@@ -1,0 +1,14 @@
+Index: 19
+Name: New repos get the URLs of the protocol of their source
+WantErr: false
+Cmd:
+sed -i 's|^  - source: gitea-org/acme$|  - source: gitea-org/acme\n    protocol: https|' mani.yaml;
+mani refresh --color=false
+
+
+---
+Refreshed /home/test/test/tmp/golden/refresh/golden-19/mani.yaml
+
+Added (2):
+  + tea-one
+  + tea-two

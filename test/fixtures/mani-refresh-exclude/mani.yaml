@@ -1,0 +1,21 @@
+# The source leaves repos out by name and by topic. Topics are matched also
+# when the projects don't get them as tags (tags_from), and without regard to
+# case.
+
+sources:
+  - source: github-org/acme
+    tags_from: []
+    exclude:
+      archived: false
+      repos: ["alp*"]
+      topics: [Go]
+
+projects:
+  # A project that is there already is kept, also when its repo is excluded.
+  alpha:
+    url: git@github.com:acme/alpha.git
+
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

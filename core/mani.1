@@ -1,4 +1,4 @@
-.TH "MANI" "1" "2026 May 15" "v0.32.1" "Mani Manual" "mani"
+.TH "MANI" "1" "2026 June 26" "v0.32.1" "Mani Manual" "mani"
 .SH NAME
 mani - repositories manager and task runner
 
@@ -172,8 +172,69 @@ replace current process
 .B init [flags]
 Initialize a mani repository.
 
-Creates a new mani repository by generating a mani.yaml configuration file 
+Creates a new mani repository by generating a mani.yaml configuration file
 and a .gitignore file in the current directory.
+
+With --source <provider>/<name>, mani fetches repositories from a remote
+source and scaffolds mani.yaml from them. The query is persisted in a
+'sources:' block so 'mani refresh' can pick up new repos later.
+
+Supported providers:
+  - github/<name>                 auto-detect org or user           (requires 'gh')
+  - github-org/<name>             explicit organization             (requires 'gh')
+  - github-user/<name>            explicit user                     (requires 'gh')
+  - gitea/<name>, forgejo/<name>,
+    codeberg/<name>               auto-detect (all Gitea-compatible) (requires 'gt')
+  - gitea-org/<name>, forgejo-org/<name>, codeberg-org/<name>        (requires 'gt')
+  - gitea-user/<name>, forgejo-user/<name>, codeberg-user/<name>    (requires 'gt')
+
+'gt' is the Gitea CLI (https://gitea.com/gitea/cli). codeberg/ lists the
+repositories of codeberg.org, with gt's account there ('gt auth login --host
+https://codeberg.org'). gitea/ and forgejo/ list those of gt's default
+instance.
+
+With --source, the repositories that are cloned locally already are not added,
+unless --auto-discovery is given. Without discovery (with --source, or with
+--auto-discovery=false), 'auto_discovery: false' is written to mani.yaml, so
+that 'mani refresh' doesn't add them either. Set it to true to add them, and
+every repository that is cloned by hand.
+
+A repository whose name or directory is in use is not added, and is listed with
+what is in its way: nothing is renamed to make it fit. That is a repository of
+the source whose directory holds something other than a clone of it (a clone
+of another repository, or a directory of the workspace), or a local repository
+with the name of another project: of two clones of one name, the first one
+found keeps it. A project name can't have a quote or a bracket (' " [ ] { }),
+nor be a name that YAML reads as another value (1.0 is the number 1, True the
+boolean true, ~ null): a repository with such a name is listed as well. With
+--auto-discovery, a repository of the source that is cloned in another
+directory than its own (as with --source-path) is listed too, also when its own
+directory or its name is in use, with the command that adds it in that
+directory: added, it would be cloned a second time.
+
+Archived repositories are left out unless --exclude-archived=false is given,
+and forks are added unless --exclude-forks is given. --exclude-repos leaves
+repositories out by name, and --exclude-topics by topic. They are all written
+to the 'exclude:' block of the source, which 'mani refresh' follows, and a
+clone of a repository that is left out is not added either. Nor is a clone of a
+repository that is gone upstream, as the listing of the account that is logged
+in shows: it is listed, with the command that adds it, as a repository that
+the token of the provider's CLI can't see is missing from the listing as well.
+
+The projects get the URL that the provider's CLI clones with: its git_protocol
+('gh config get git_protocol -h github.com', 'gt config get git_protocol'),
+ssh or https, unless --protocol is given. It is written to the 'protocol:' of
+the source, so that 'mani refresh' gives new projects the same URLs on every
+machine.
+
+The projects get tags from their repository: archived, fork, its visibility
+(public, private, internal) and its topics. --tags-from says which of them, and
+is written to 'tags_from:' of the source.
+
+The provider's CLI must be installed and authenticated before use.
+The auto-detect form (github/, gitea/, …) probes the org endpoint first
+and falls back to the user endpoint; explicit -org/-user forms skip the
+probe and go directly to the right endpoint.
 
 
 .B Available Options:
@@ -181,10 +242,153 @@ and a .gitignore file in the current directory.
 .RS
 .TP
 \fB--auto-discovery[=true]\fR
-automatically discover and add Git repositories to mani.yaml
+discover local Git repositories and add them to mani.yaml (off with --source, unless given)
+.TP
+\fB--exclude-archived[=true]\fR
+leave out the archived repositories of the source (--exclude-archived=false to add them)
+.TP
+\fB--exclude-forks[=false]\fR
+leave out the forks of the source
+.TP
+\fB--exclude-repos=[]\fR
+repositories of the source to leave out, by name or glob pattern (comma-separated)
+.TP
+\fB--exclude-topics=[]\fR
+leave out the repositories of the source with one of these topics (comma-separated)
+.TP
+\fB--limit=1000\fR
+maximum number of repositories to add from the remote source (excluded ones don't count)
+.TP
+\fB--protocol=""\fR
+the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)
+.TP
+\fB--source=""\fR
+remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)
+.TP
+\fB--source-path=""\fR
+common path prefix under which the source's projects are placed
 .TP
 \fB-g, --sync-gitignore[=true]\fR
 synchronize .gitignore file
+.TP
+\fB--tags-from=[archived,fork,visibility,topics]\fR
+the tags that the projects get: archived, fork, visibility and topics (comma-separated, empty for none)
+.RE
+.RE
+.TP
+.B refresh [flags]
+Update the 'projects:' mapping in mani.yaml from two places:
+
+  1. Remote sources — re-query each entry in the 'sources:' block and append
+     any new upstream repositories.
+  2. Local clones — when auto-discovery is on (the config's 'auto_discovery',
+     true when it is not set, or --auto-discovery), walk the config directory
+     for git repositories that aren't listed yet and append them (the same
+     discovery 'mani init' performs). This is how a repo you 'git clone' into
+     the workspace by hand gets picked up. A 'project_dir' outside the config
+     directory is walked as well, unless it holds the config directory (..,
+     ~): that would take in repositories of other workspaces.
+
+Repositories that are projects in an imported config are listed already, and
+are not added. New projects are added to the config that is refreshed, with a
+path relative to its 'project_dir'.
+
+By default, refresh only adds projects. Existing entries are left untouched —
+any local edits (renames, custom tags, env, etc.) are preserved.
+
+A project whose repository is gone upstream is reported as stale; use --prune
+to also remove it. The projects that would be removed are listed first, and you
+are asked to confirm, unless --force is given. Without a terminal to ask on
+(in a script), the refresh stops with an error, and nothing is written: pass
+--force. When the removal is declined, the refresh goes on as it does without
+--prune. A project that a target or a task names is not removed: the refresh
+stops with an error, also with --dry-run, and nothing is written.
+
+A repository is only known to be gone when its source lists everything there
+is: the repositories of the account that is logged in to the provider's CLI
+(github/<you>). An organization, or another user, only lists what that account
+can see, so a private repository may be missing from the listing and still
+exist. Such a project is reported as possibly gone, and is never removed: use
+'mani project rm' if it is gone.
+
+Only projects of the host and owner of a source are considered, so projects
+from a different remote (or discovered locally) are never removed. A repository
+that the source leaves out (archived, a fork, or beyond its limit) still exists
+and is not stale, and nothing is stale when a source returns no repositories.
+
+Projects are matched on their repository, whichever form the URL has: a project
+with an https URL is the same as the ssh URL that a source reports. The host of
+an ssh URL is the one that ssh connects to ('ssh -G'): a clone through a host
+alias of the ssh config (git@work:acme/api.git) is of the repository on the
+host of the alias. A repository of a source that belongs in the directory of a
+project is that project, also when the URLs differ. A repository on disk is a
+project by its directory: a second clone of a remote, in another directory, is
+added as a project of its own. The clone of a repository that is gone upstream
+is not added again: it is listed, with the command that adds it, until the
+clone is deleted or its name is excluded. A repository that the token of the
+provider's CLI can't see (a fine-grained token, or GH_TOKEN in CI) is missing
+from the listing, and is taken for gone as well.
+
+A project has a name and a directory of its own. A new repository whose name
+or directory is in use is not added, and nothing is renamed to make it fit: it
+is listed as not added, with what is in its way. That is the case when two
+sources have a repository of the same name (the first source in the config
+keeps the name), when a project has the name already, or when the directory
+holds something other than a clone of it: a clone of another repository, or
+files that are not a git repository. A project name can't have a quote or a
+bracket (' " [ ] { }), nor be a name that YAML reads as another value (1.0 is
+the number 1, True the boolean true, ~ null), so a repository with such a name
+is not added either. Add such a repository by hand under another name with
+'mani project add', or leave it out with the 'exclude:' block of its source. It
+is listed on every refresh until then. A config with a project of a name that
+YAML reads as another value, quoted or not, is not refreshed: rename the
+project.
+
+A new repository of a source that is cloned in another directory than its own
+(as when the source has a 'path:') is not added either: it would be cloned a
+second time. It is listed with the 'mani project add' command that adds it in
+the directory that it is cloned in, also when its own directory or its name is
+in use.
+
+A source leaves repositories out with its 'exclude:' block: its archived
+repositories (unless 'archived: false'), its forks ('forks: true'), and
+repositories by name (or glob pattern) and by topic. What a source leaves out
+is never added, also not when a clone of it is on disk. A project that is there
+already is kept.
+
+  sources:
+    - source: github/my-org
+      exclude:
+        archived: true
+        forks: true
+        repos: [sandbox, legacy-*]
+        topics: [deprecated]
+
+New projects of a source get the URL of its 'protocol:', ssh or https, and
+without one the URL that the provider's CLI clones with (its git_protocol).
+
+The 'sources:' block is optional: a config from a plain 'mani init' has none,
+and refresh still picks up local clones. Sources do require the provider CLI
+to be installed and authenticated:
+  - github sources need 'gh'
+  - gitea/forgejo/codeberg sources need 'gt' (https://gitea.com/gitea/cli)
+
+
+.B Available Options:
+.RS
+.RS
+.TP
+\fB--auto-discovery[=false]\fR
+discover locally-cloned git repositories and add them to mani.yaml (default: the config's auto_discovery, which is true when it is not set)
+.TP
+\fB--dry-run[=false]\fR
+show what would change but do not modify mani.yaml
+.TP
+\fB-f, --force[=false]\fR
+skip the confirmation prompt of --prune
+.TP
+\fB--prune[=false]\fR
+remove projects whose upstream repository no longer exists, after confirmation
 .RE
 .RE
 .TP
@@ -241,6 +445,78 @@ Edit mani project in $EDITOR.
 .B edit task [task]
 Edit mani task in $EDITOR.
 
+.TP
+.B project
+Add or remove projects in mani.yaml.
+
+Edits are lossless: comments, blank lines, indentation, and any
+hand-customized fields outside the touched entry are preserved
+byte-for-byte. The edited file is validated as YAML before it is written,
+so a failed edit never corrupts the config.
+
+.TP
+.B project add <name|url> [flags]
+Add a project to mani.yaml.
+
+A repository URL is required — either as the argument or via --url:
+
+  - A git URL (https://…, ssh://…, git@host:org/repo.git, host.tld:org/repo.git)
+    is recorded as the project's url and the project name is derived from the
+    repo (the final path segment, minus ".git"). Override the derived name with
+    --name. An ssh host alias without a dot (work:org/repo) is taken for a
+    name: write it as git@work:org/repo, or pass it with --url.
+  - A plain name needs --url to supply the repository.
+
+A project name can't have a quote or a bracket (' " [ ] { }), nor be a name
+that YAML reads as another value (1.0 is the number 1, True the boolean true, ~
+null), and a tag can't have a '.
+
+The project is appended to the 'projects:' mapping and cloned on the next
+'mani sync'. Comments and formatting elsewhere in mani.yaml are preserved.
+
+
+.B Available Options:
+.RS
+.RS
+.TP
+\fB--desc=""\fR
+project description
+.TP
+\fB--name=""\fR
+project name (defaults to the repo name derived from a URL argument)
+.TP
+\fB--path=""\fR
+local directory path, relative to project_dir (defaults to the project name)
+.TP
+\fB--tags=""\fR
+comma-separated tags
+.TP
+\fB--url=""\fR
+git repository URL (cloned on next sync)
+.RE
+.RE
+.TP
+.B project remove <name> [flags]
+Remove a project from mani.yaml.
+
+Only the project entry is removed. Comments above it are kept, as is all other
+formatting. The project's files on disk are NOT deleted. You are prompted for confirmation unless --force is
+given. Without a terminal to confirm on (in a script, or with input from a
+pipe), it is an error unless --force is given.
+
+A project that a target or a task names is not removed, as they would name a
+project that doesn't exist: remove it from them first. One that another
+config defines as well stays a project, and is removed.
+
+
+.B Available Options:
+.RS
+.RS
+.TP
+\fB-f, --force[=false]\fR
+skip the confirmation prompt
+.RE
+.RE
 .TP
 .B list projects [projects] [flags]
 List projects.

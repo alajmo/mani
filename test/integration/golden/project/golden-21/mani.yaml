@@ -1,0 +1,6 @@
+﻿projects:
+  web:
+    url: git@github.com:org/web.git
+
+  new-repo:
+    url: git@github.com:org/new-repo.git

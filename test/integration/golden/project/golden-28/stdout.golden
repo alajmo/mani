@@ -1,0 +1,10 @@
+Index: 28
+Name: Error when removing a project that a target and a task name
+WantErr: true
+Cmd:
+printf 'projects:\n  alpha:\n    url: git@github.com:acme/alpha.git\n  delta:\n    url: git@github.com:acme/delta.git\ntargets:\n  backend:\n    projects: [delta, alpha]\ntasks:\n  hi:\n    cmd: echo hi\n    target:\n      projects: [delta]\n' > mani.yaml;
+mani project rm delta --force --color=false
+
+
+---
+error: project `delta` is named by target `backend`, task `hi`: remove it from there first. Nothing is removed

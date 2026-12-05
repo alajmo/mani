@@ -1,6 +1,7 @@
 package dao
 
 import (
+	"os"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -132,4 +133,47 @@ func TestEnv_MergeEnvs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMain(m *testing.M) {
+	// ssh connects to every host as it is named: the ssh config of the machine
+	// that the tests run on is not read
+	lookupSSHHostName = func(host string) (string, bool) { return host, true }
+	os.Exit(m.Run())
+}
+
+// fakeSSHConfig makes ssh connect to the hosts of aliases for the aliases, and
+// to every other host as it is named. With ok false, ssh can't tell what a
+// host is, as when it isn't installed.
+func fakeSSHConfig(t *testing.T, aliases map[string]string, ok bool) {
+	t.Helper()
+	prev := lookupSSHHostName
+	resetSSHHostNames()
+	lookupSSHHostName = func(host string) (string, bool) {
+		if !ok {
+			return "", false
+		}
+		if h, found := aliases[host]; found {
+			return h, true
+		}
+		return host, true
+	}
+	t.Cleanup(func() {
+		lookupSSHHostName = prev
+		resetSSHHostNames()
+	})
+}
+
+// resetSSHHostNames forgets what ssh connects to.
+func resetSSHHostNames() {
+	sshHostNames.Lock()
+	defer sshHostNames.Unlock()
+	sshHostNames.names = map[string]sshHostNameResult{}
+}
+
+// sameRepository reports whether two git URLs are of one repository, also on a
+// guess (see repositoryMatch).
+func sameRepository(a, b string, known func(host string) bool) bool {
+	same, _ := repositoryMatch(a, b, known)
+	return same
 }

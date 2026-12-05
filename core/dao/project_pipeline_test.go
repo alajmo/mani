@@ -473,3 +473,31 @@ func TestProjectUserConfigPathIsCleaned(t *testing.T) {
 		}
 	})
 }
+
+func TestProjectDefinedIn(t *testing.T) {
+	// A project knows the configs that define it: removing it from one of
+	// them leaves it a project
+	config, dir, err := readTestConfig(t, map[string]string{
+		"mani.yaml":   "import: [shared.yaml]\nprojects: {app: {tags: [local]}, web: {url: web-repo}}\n",
+		"shared.yaml": "projects: {app: {url: repo}}\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, shared := filepath.Join(dir, "mani.yaml"), filepath.Join(dir, "shared.yaml")
+	for _, p := range config.ProjectList {
+		var want, elsewhere []string
+		switch p.Name {
+		case "app":
+			want, elsewhere = []string{shared, root}, []string{shared}
+		case "web":
+			want = []string{root}
+		}
+		got := p.DefinedIn()
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) || !slices.Equal(p.DefinedElsewhere(root), elsewhere) {
+			t.Errorf("%s: defined in %v, elsewhere %v; want %v, %v", p.Name, got, p.DefinedElsewhere(root), want, elsewhere)
+		}
+	}
+}

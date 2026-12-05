@@ -1,0 +1,8 @@
+Index: 7
+Name: Error on a kind of tag that there is not
+WantErr: true
+Cmd:
+mani init --source github-org/acme --tags-from visibility,topic --sync-gitignore=false --color=false
+
+---
+error: source github-org/acme: tags_from has "topic", which is not a kind of tag: it takes archived, fork, visibility and topics

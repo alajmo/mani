@@ -1,0 +1,33 @@
+Index: 16
+Name: A clone in a directory with a quote in its name is not added
+WantErr: false
+Cmd:
+(mkdir -p "joe's-tools" && cd "joe's-tools" && git init -b main && git remote add origin https://github.com/joe/tools && touch empty);
+(mkdir -p web && cd web && git init -b main && git remote add origin https://github.com/me/web && touch empty);
+mani refresh --color=false;
+mani project add https://github.com/joe/tools --name joes-tools --path "joe's-tools";
+mani project rm web --force;
+mani refresh --color=false;
+rm -rf "joe's-tools"
+
+
+---
+Initialized empty Git repository in /home/test/test/tmp/golden/refresh/golden-16/joe's-tools/.git/
+Initialized empty Git repository in /home/test/test/tmp/golden/refresh/golden-16/web/.git/
+Refreshed /home/test/test/tmp/golden/refresh/golden-16/mani.yaml
+
+Added (1):
+  + web
+
+Not added (1) — the name or the directory can't be used:
+  ! joe's-tools  https://github.com/joe/tools  (on disk)
+      the name joe's-tools has a `'`, and a project name can't have a quote or a bracket
+
+To add one, give it a name that is free:
+  mani project add <name> --url https://github.com/joe/tools --path 'joe'\''s-tools'
+Added project `joes-tools` to /home/test/test/tmp/golden/refresh/golden-16/mani.yaml
+Removed project `web` from /home/test/test/tmp/golden/refresh/golden-16/mani.yaml
+Refreshed /home/test/test/tmp/golden/refresh/golden-16/mani.yaml
+
+Added (1):
+  + web

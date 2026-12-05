@@ -1,0 +1,8 @@
+Index: 12
+Name: Error when adding a project with the path of another project
+WantErr: true
+Cmd:
+mani project add git@github.com:org/new-repo.git --path ./alpha --color=false
+
+---
+error: the path `./alpha` is the directory of project `alpha`: pass another --path

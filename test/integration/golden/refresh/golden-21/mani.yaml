@@ -1,0 +1,12 @@
+import:
+  - shared.yaml
+sources:
+  - source: github/mani-bot
+projects:
+  alpha:
+    url: git@github.com:mani-bot/alpha.git
+
+  beta:
+    url: git@github.com:mani-bot/beta.git
+    desc: Beta worker
+    tags: [private]

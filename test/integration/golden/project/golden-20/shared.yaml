@@ -1,0 +1,3 @@
+projects:
+  api:
+    url: git@github.com:org/api.git

@@ -6,7 +6,16 @@
 
 - Added `project_dir`, a per-config base directory for relative project paths.
 - Combine project definitions across imports: merge tags, env, remotes and worktrees, with importing configs overriding individual fields.
+- Added `mani init --source <provider>/<name>` to create a config from a GitHub, Gitea, Forgejo or Codeberg organization or user, through the [`gh`](https://cli.github.com) and [`gt`](https://gitea.com/gitea/cli) CLIs
+- Added `mani refresh` to add new repositories from the sources and from local clones to the config
+- Added `mani project add` and `mani project rm` to edit the projects of a config
 - Added `json`, `jsonl` and `yaml` output formats for `mani run` and `mani exec`, and `json` and `yaml` for `mani list` [#99](https://github.com/alajmo/mani/issues/99)
+
+### Breaking
+
+- A config with a YAML document marker (`---` or `...`) is an error: a mani config is one YAML document. Remove the marker line.
+- `mani init` no longer renames repositories that have the same name to their path: the first one that is found keeps the name, and the others are listed as not added, with the command that adds them under another name.
+- A project name can't be a name that YAML reads as another value as a key without quotes (`1.0` is the number 1, `True` the boolean true, `null` and `~` are null, `2024-01-01` is a timestamp). `mani init` lists a repository with such a name as not added, where it wrote the key without quotes before. `mani project add`, `mani project rm` and `mani refresh` don't edit a config with a project of such a name, quoted or not: rename the project.
 
 ### Fixes
 
@@ -16,6 +25,7 @@
 - Show the stream output option in the TUI when the default spec has an output that the TUI doesn't support
 - Evaluate project env after merging and validation, preserving the source of errors and skipping overridden commands.
 - Resolve displayed project paths relative to the root config.
+- Don't add git submodules, or the worktrees of a bare repository, as projects in `mani init`
 
 ## 0.32.1
 

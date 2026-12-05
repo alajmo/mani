@@ -48,6 +48,7 @@ type projectDefinition struct {
 	env, remotes                   []projectEntry[string]
 	worktrees                      []projectEntry[Worktree]
 	pathCandidates                 []projectValue[string] // populated by stage 2
+	files                          []string               // the files of the definitions, populated by stage 2
 }
 
 // projectYAML is a project as it's written in a config. The YAML library decodes it, which
@@ -271,6 +272,11 @@ func mergeProjectDefinitions(definitions []projectDefinition, overrides func(str
 func (m *projectMerge) merge(paths []projectValue[string]) projectDefinition {
 	owner := m.defs[0]
 	def := projectDefinition{name: m.name, source: owner.source, path: owner.path, pathCandidates: paths}
+	for _, d := range m.defs {
+		if !slices.Contains(def.files, d.source.file) {
+			def.files = append(def.files, d.source.file)
+		}
+	}
 
 	def.desc = mergeProjectField(m, "desc", func(d projectDefinition) projectValue[string] { return d.desc })
 	def.url = mergeProjectField(m, "url", func(d projectDefinition) projectValue[string] { return d.url })
@@ -448,7 +454,7 @@ func resolveProjects(definitions []projectDefinition, rootDir string) ([]Project
 	for _, def := range definitions {
 		project := Project{Name: def.name, Desc: def.desc.value, URL: def.url.value,
 			Clone: def.clone.value, Branch: def.branch.value, Tags: def.tags,
-			context: def.source.file, contextLine: def.source.line,
+			context: def.source.file, contextLine: def.source.line, definedIn: def.files,
 			Sync: core.Ptr(true), SingleBranch: core.Ptr(false)}
 		var resolved []projectValue[string]
 		for _, candidate := range def.pathCandidates {

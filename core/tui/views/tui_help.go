@@ -65,9 +65,10 @@ func createShortcutsTable() (*tview.Flex, *tview.Table) {
 			title: "--- Global ---",
 			shortcuts: [][2]string{
 				{"?", "Show this help"},
-				{"q, Ctrl + c", "Quits program"},
+				{"q", "Quits program, or closes the modal in front (not while a task runs)"},
+				{"Ctrl + c", "Quits program, also while a task runs"},
 				{"F5", "Reload app"},
-				{"F6", "Re-sync screen buffer"},
+				{"R, F6", "Re-sync screen buffer"},
 			},
 		},
 		{

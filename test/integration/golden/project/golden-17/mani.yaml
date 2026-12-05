@@ -1,0 +1,4 @@
+projects: # none yet
+  new-repo:
+    url: git@github.com:org/new-repo.git
+tasks: {}

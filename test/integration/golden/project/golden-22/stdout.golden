@@ -1,0 +1,14 @@
+Index: 22
+Name: Add and remove projects of a config with an apostrophe in a project name
+WantErr: false
+Cmd:
+printf "projects:\n  it's:\n    url: git@github.com:org/web.git\n  api:\n    url: git@github.com:org/api.git\n" > mani.yaml;
+mani project add git@github.com:org/new-repo.git --color=false;
+mani project rm api --force --color=false;
+mani project rm "it's" --force --color=false
+
+
+---
+Added project `new-repo` to /home/test/test/tmp/golden/project/golden-22/mani.yaml
+Removed project `api` from /home/test/test/tmp/golden/project/golden-22/mani.yaml
+Removed project `it's` from /home/test/test/tmp/golden/project/golden-22/mani.yaml
