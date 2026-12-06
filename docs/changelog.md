@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.35.0
+
 ### Features
 
 - Added `mani project tag add <tags> [project...]`, `mani project tag rm <tags> [project...]` and `mani project tag clear <tags>`, to add tags to projects of the config and remove them (several separated by commas, `active,wip`), the project of the current directory when none is given. Only the line of the tag is written: the comments in a list of tags are kept, and a list without tags left is removed. A project keeps the tags that other configs that define it give it, which is shown, and `rm` and `clear` warn when a target or a task selects a tag that no project has any longer [#56](https://github.com/alajmo/mani/issues/56)
