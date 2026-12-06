@@ -687,10 +687,8 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		// from the environment (GITLAB_HOST) or the config of glab, and is
 		// checked before anything is listed: a host that a refresh would
 		// refuse is not written.
-		if setHost(context.Background(), &src) {
-			if err := src.Validate(); err != nil {
-				return []Project{}, nil, fmt.Errorf("the host that %s is listed from can't be written to the config: %w. It is the host that glab is set to (GITLAB_HOST, GITLAB_URI, GL_HOST, else 'glab config get host --global'): set it to a host of letters, digits and . - _ : / alone (GITLAB_HOST=gitlab.example.com)", src.Label(), err)
-			}
+		if err := setHost(context.Background(), &src); err != nil {
+			return []Project{}, nil, err
 		}
 
 		listed, err := fetchListing(context.Background(), src)

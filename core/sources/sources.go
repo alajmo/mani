@@ -9,6 +9,7 @@ package sources
 
 import (
 	"fmt"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -508,9 +509,10 @@ func parseProviderName(flag string) (providerName, error) {
 
 // validHost reports whether host is a host, with a port or a path that an
 // instance is served under, as glab takes it: not a URL, nor something that
-// it would read as a flag.
+// it would read as a flag. The name of the host is made of labels split by
+// dots, and a port is a number.
 func validHost(host string) bool {
-	if host == "" || strings.HasPrefix(host, "-") || strings.HasPrefix(host, "/") || strings.HasSuffix(host, "/") {
+	if host == "" || strings.HasPrefix(host, "-") || strings.HasPrefix(host, "/") || strings.HasSuffix(host, "/") || strings.Contains(host, "://") {
 		return false
 	}
 	for _, r := range host {
@@ -519,7 +521,21 @@ func validHost(host string) bool {
 			return false
 		}
 	}
-	return !strings.Contains(host, "://")
+	// url.Parse refuses a port that is not a number
+	u, err := url.Parse("https://" + host)
+	if err != nil || strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	name := u.Hostname()
+	if strings.HasPrefix(name, "-") {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if label == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // validOwnerName reports whether name is a name that the provider allows for a

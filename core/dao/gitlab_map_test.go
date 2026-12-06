@@ -226,7 +226,8 @@ func TestLeavesOut_RepoOfASubgroup(t *testing.T) {
 func TestInitMani_HostThatCantBeWritten(t *testing.T) {
 	// The host of GITLAB_HOST, with a blank in it, would be written to the
 	// config, which every refresh refuses: init fails before it lists
-	// anything, and writes nothing
+	// anything, and writes nothing. A refresh of a source without a host
+	// doesn't give it to glab either.
 	if runtime.GOOS == "windows" {
 		t.Skip("the CLIs are faked with shell scripts")
 	}
@@ -245,7 +246,7 @@ func TestInitMani_HostThatCantBeWritten(t *testing.T) {
 
 	ws := t.TempDir()
 	_, _, err := InitMani([]string{ws}, core.InitFlags{Source: "gitlab/acme", ExcludeArchived: true})
-	if err == nil || !strings.Contains(err.Error(), `the host that gitlab/acme is listed from can't be written to the config: source gitlab/acme: host is "gitlab example.com"`) {
+	if err == nil || !strings.Contains(err.Error(), `the host that gitlab/acme is listed from is not valid: source gitlab/acme: host is "gitlab example.com"`) {
 		t.Fatalf("err = %v, want that the host can't be written", err)
 	}
 	// It says where the host comes from
@@ -254,5 +255,12 @@ func TestInitMani_HostThatCantBeWritten(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(ws, "mani.yaml")); !os.IsNotExist(err) {
 		t.Errorf("mani.yaml is written: %v", err)
+	}
+
+	// A source without a host, as written by hand, is not listed from it on
+	// refresh either
+	_, err = fetchListing(context.Background(), sources.Source{Source: "gitlab/acme"})
+	if err == nil || !strings.Contains(err.Error(), "the host that gitlab/acme is listed from is not valid") {
+		t.Errorf("err = %v, want that the host is not valid", err)
 	}
 }

@@ -175,10 +175,11 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 		return listed, nil
 
 	case "gitlab":
-		listOpts := s.ToGitLabListOptions()
-		if listOpts.Host == "" {
-			listOpts.Host = gitlab.Host(ctx, nil)
+		// A source without a host is listed from the one that glab is set to
+		if err := setHost(ctx, &s); err != nil {
+			return sourceRepos{}, err
 		}
+		listOpts := s.ToGitLabListOptions()
 		repos, partial, err := gitlab.ListAll(ctx, listOpts, nil)
 		if err != nil {
 			return sourceRepos{}, err
@@ -210,13 +211,18 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 }
 
 // setHost sets the host of a GitLab source without one to the host that glab
-// is set to, and reports whether it did.
-func setHost(ctx context.Context, s *sources.Source) bool {
+// is set to: GITLAB_HOST, or the host of its config. It fails when that is not
+// a host, which glab would be given as it is, and a refresh would refuse once
+// it is written to the source.
+func setHost(ctx context.Context, s *sources.Source) error {
 	if s.Provider() != "gitlab" || s.HostName != "" {
-		return false
+		return nil
 	}
 	s.HostName = gitlab.Host(ctx, nil)
-	return true
+	if err := s.Validate(); err != nil {
+		return fmt.Errorf("the host that %s is listed from is not valid: %w. It is the host that glab is set to (GITLAB_HOST, GITLAB_URI, GL_HOST, else 'glab config get host --global'): set it to a host of letters, digits and . - _ : / alone (GITLAB_HOST=gitlab.example.com)", s.Label(), err)
+	}
+	return nil
 }
 
 // protocolError says how to do without the protocol of the provider's CLI,

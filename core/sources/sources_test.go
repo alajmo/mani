@@ -363,6 +363,13 @@ func TestSource_HostOfAGitLabSource(t *testing.T) {
 		{"gitlab/acme", "gitlab.example.com/", "without https://"},
 		{"gitlab/acme", "-x", "without https://"},
 		{"gitlab/acme", "gitlab example.com", "without https://"},
+		{"gitlab/acme", "gitlab.example.com:abc", "without https://"}, // the port is no number
+		{"gitlab/acme", "gitlab.example.com:", "without https://"},
+		{"gitlab/acme", "a:b:c", "without https://"},
+		{"gitlab/acme", ":8443", "without https://"},
+		{"gitlab/acme", "..", "without https://"},
+		{"gitlab/acme", "gitlab..example.com", "without https://"},
+		{"gitlab/acme", "localhost:8080/gitlab", ""},
 		{"github/acme", "github.example.com", "host is only for gitlab sources"},
 	} {
 		s := Source{Source: c.src, HostName: c.host}
