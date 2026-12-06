@@ -348,9 +348,21 @@ func groupRef(ctx context.Context, name string, run Runner) (string, error) {
 				ID string `json:"id"`
 			} `json:"group"`
 		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
 	}
 	if err := json.Unmarshal(out, &resp); err != nil {
 		return "", fmt.Errorf("gitlab: decode response: %w", err)
+	}
+	// A query that fails has no group either, and is not a group that isn't
+	// there
+	if len(resp.Errors) > 0 {
+		var messages []string
+		for _, e := range resp.Errors {
+			messages = append(messages, e.Message)
+		}
+		return "", fmt.Errorf("gitlab: looking up the group %s failed: %s", name, strings.Join(messages, "; "))
 	}
 	if resp.Data.Group == nil {
 		return "", &notFoundError{kind: "group", name: name}

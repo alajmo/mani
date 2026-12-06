@@ -268,6 +268,7 @@ func TestListAll_NameOfDigits(t *testing.T) {
 		`query=query { group(fullPath: "123456") { id } }`: `{"data":{"group":null}}`,
 		`query=query { group(fullPath: "999") { id } }`:    `{"data":{"group":null}}`,
 		"users?username=999":                               `[]`,
+		`query=query { group(fullPath: "4242") { id } }`:   `{"errors":[{"message":"Field 'group' doesn't exist"}],"data":null}`,
 	}}
 	got, _, err := ListAll(context.Background(), ListOptions{Name: "2048"}, f.run)
 	if err != nil || !reflect.DeepEqual(names(got), []string{"2048/web"}) {
@@ -287,6 +288,13 @@ func TestListAll_NameOfDigits(t *testing.T) {
 	_, _, err = ListAll(context.Background(), ListOptions{Name: "999"}, f.run)
 	if err == nil || !strings.Contains(err.Error(), "999 is neither a group nor a user") || !strings.Contains(err.Error(), "there is no group 999; there is no user 999") {
 		t.Fatalf("err = %v, want that 999 is neither a group nor a user", err)
+	}
+
+	// A query that fails is no group that isn't there: the user is not
+	// looked up
+	_, _, err = ListAll(context.Background(), ListOptions{Name: "4242"}, f.run)
+	if err == nil || !strings.Contains(err.Error(), "looking up the group 4242 failed: Field 'group' doesn't exist") || strings.Contains(err.Error(), "neither") {
+		t.Fatalf("err = %v, want that the query failed", err)
 	}
 
 	// A name with digits and others is a path, as is a subgroup of digits
