@@ -140,6 +140,14 @@ func (c *TagInvalid) Error() string {
 	return fmt.Sprintf("invalid tag `%s`: %s", c.Name, c.Reason)
 }
 
+// NoCwdProject is returned when a command that takes projects is given none,
+// and the current directory is not in one.
+type NoCwdProject struct{}
+
+func (c *NoCwdProject) Error() string {
+	return "the current directory is not in a project: name the projects"
+}
+
 type ProjectNameInvalid struct {
 	Name string
 	Char rune // the character that a project name can't have

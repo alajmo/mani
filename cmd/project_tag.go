@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -194,7 +193,7 @@ func tagProjectNames(config *dao.Config, args []string) []string {
 		project, err := config.GetCwdProject()
 		core.CheckIfError(err)
 		if project.Name == "" {
-			core.CheckIfError(errors.New("the current directory is not in a project: name the projects"))
+			core.CheckIfError(&core.NoCwdProject{})
 		}
 		names = []string{project.Name}
 	}
@@ -272,16 +271,23 @@ func warnTagUnused(config *dao.Config, tag string, changed []string) {
 }
 
 // tagProjectCompletions returns the projects to complete after the tags
-// (args[0]), and the projects given: those that miss one of the tags, or with
-// has those that have one of them.
+// (args[0]), and the projects given: of the projects that the config defines
+// itself, those that miss one of the tags, or with has those that have one of
+// them in the config.
 func tagProjectCompletions(config *dao.Config, args []string, has bool) []string {
-	tags := tagsArg(args[0])
+	tags := tagArg(args[0])
+	inConfig, err := dao.ConfigProjectTags(config.Path)
+	if len(tags) == 0 || err != nil {
+		return []string{}
+	}
+
 	return config.GetProjectNameAndDescWhere(func(p dao.Project) bool {
-		if slices.Contains(args[1:], p.Name) {
+		projectTags, ok := inConfig[p.Name]
+		if !ok || slices.Contains(args[1:], p.Name) {
 			return false
 		}
 		for _, tag := range tags {
-			if slices.Contains(p.Tags, tag) == has {
+			if slices.Contains(projectTags, tag) == has {
 				return true
 			}
 		}
@@ -322,7 +328,7 @@ func tagArg(arg string) []string {
 func tagsArg(arg string) []string {
 	tags := tagArg(arg)
 	if len(tags) == 0 {
-		core.CheckIfError(errors.New("no tag is given"))
+		core.CheckIfError(&core.TagInvalid{Name: arg, Reason: "no tag is given"})
 	}
 	return tags
 }

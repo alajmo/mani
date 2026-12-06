@@ -121,7 +121,7 @@ func editProjectTag(configPath string, raw []byte, tag string, names []string, a
 
 		// A project that has the tag already, or doesn't have it, is left as
 		// it is, whatever the layout of its fields
-		if hasTag(oldProjects[name], tag) == add {
+		if slices.Contains(projectTags(node), tag) == add {
 			continue
 		}
 
@@ -130,7 +130,7 @@ func editProjectTag(configPath string, raw []byte, tag string, names []string, a
 			return nil, nil, fmt.Errorf("%s: project `%s`: %w", configPath, name, err)
 		}
 		if did {
-			expected[name] = withTag(oldProjects[name], tag, add)
+			expected[name] = withTag(oldProjects[name], findChild(node, "tags"), tag, add)
 			changed = append(changed, name)
 		}
 	}
@@ -339,22 +339,24 @@ func (e tagEdit) blockList(lines []string, keyLine int, tagsNode *yaml.Node) ([]
 	return out, nil
 }
 
-// hasTag reports whether a decoded project has the tag.
-func hasTag(project any, tag string) bool {
-	fields, _ := project.(map[string]any)
-	tags, _ := fields["tags"].([]any)
-	for _, t := range tags {
-		if fmt.Sprint(t) == tag {
-			return true
-		}
+// projectTags returns the tags of a project, as mani reads them: as they are
+// written (an unquoted 1.0 is the tag 1.0, not the number 1), with the fields
+// that are merged in (<<).
+func projectTags(node *yaml.Node) []string {
+	var p struct {
+		Tags []string `yaml:"tags"`
 	}
-	return false
+	if err := node.Decode(&p); err != nil {
+		return nil
+	}
+	return p.Tags
 }
 
 // withTag returns the decoded project with tag added to its tags, or removed
-// from them, as it is read back after the edit. A project left without fields
-// is null.
-func withTag(project any, tag string, add bool) any {
+// from them, as it is read back after the edit. tagsNode is its list of tags,
+// as it is written: the tag is removed where an item is written as it. A
+// project left without fields is null.
+func withTag(project any, tagsNode *yaml.Node, tag string, add bool) any {
 	fields := map[string]any{}
 	if m, ok := project.(map[string]any); ok {
 		for k, v := range m {
@@ -364,8 +366,9 @@ func withTag(project any, tag string, add bool) any {
 
 	old, _ := fields["tags"].([]any)
 	var tags []any
-	for _, t := range old {
-		if add || fmt.Sprint(t) != tag {
+	for i, t := range old {
+		removed := !add && tagsNode != nil && i < len(tagsNode.Content) && tagsNode.Content[i].Value == tag
+		if !removed {
 			tags = append(tags, t)
 		}
 	}
@@ -415,7 +418,9 @@ func flowItems(line string, open int) (close int, items []string, ok bool) {
 			case '"':
 				inQuote = 0
 			}
-		case c == '\'' || c == '"':
+		// A quote starts a quoted scalar at the start of an item, and is a
+		// character of a plain one elsewhere (don't)
+		case (c == '\'' || c == '"') && strings.TrimSpace(line[start:i]) == "":
 			inQuote = c
 		case c == '[' || c == '{':
 			return 0, nil, false
@@ -486,4 +491,25 @@ func TagSetIn(files []string, name string, tag string) []string {
 		}
 	}
 	return in
+}
+
+// ConfigProjectTags returns the projects that the config at configPath defines
+// itself, each with the tags that it gives it.
+func ConfigProjectTags(configPath string) (map[string][]string, error) {
+	configPath, raw, err := readConfigFile(configPath)
+	if err != nil {
+		return nil, err
+	}
+	var root yaml.Node
+	if err := yaml.Unmarshal(raw, &root); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", configPath, err)
+	}
+
+	projects := map[string][]string{}
+	if n := findChild(documentNode(&root), "projects"); n != nil && n.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			projects[n.Content[i].Value] = projectTags(n.Content[i+1])
+		}
+	}
+	return projects, nil
 }
