@@ -68,6 +68,11 @@ func createNav() *tview.Flex {
 		misc.App.SetFocus(*misc.ExecLastFocus)
 	})
 
+	misc.OverviewBtn = components.CreateButton("Overview")
+	misc.OverviewBtn.SetSelectedFunc(func() {
+		views.ShowOverviewModal()
+	})
+
 	misc.HelpBtn = components.CreateButton("Help")
 	misc.HelpBtn.SetSelectedFunc(func() {
 		views.ShowHelpModal()
@@ -84,14 +89,16 @@ func createNav() *tview.Flex {
 	// Right
 	right := tview.NewFlex().
 		SetDirection(tview.FlexColumn).
-		AddItem(misc.HelpBtn, 5, 0, false)
+		AddItem(misc.OverviewBtn, 8, 0, false).
+		AddItem(nil, 4, 0, false).
+		AddItem(misc.HelpBtn, 4, 0, false)
 
 		// Nav
 	navPane := tview.NewFlex().
 		SetDirection(tview.FlexColumn).
 		AddItem(left, 0, 1, false).
 		AddItem(nil, 0, 1, false).
-		AddItem(right, 4, 0, false)
+		AddItem(right, 16, 0, false)
 	navPane.SetBorderPadding(0, 1, 1, 1)
 
 	return navPane
@@ -105,6 +112,7 @@ func SwitchToPage(pageName string) {
 		components.SetActiveButtonStyle(misc.ProjectBtn)
 
 		components.SetInactiveButtonStyle(misc.HelpBtn)
+		components.SetInactiveButtonStyle(misc.OverviewBtn)
 		components.SetInactiveButtonStyle(misc.RunBtn)
 		components.SetInactiveButtonStyle(misc.TaskBtn)
 		components.SetInactiveButtonStyle(misc.ExecBtn)
@@ -112,6 +120,7 @@ func SwitchToPage(pageName string) {
 		components.SetActiveButtonStyle(misc.TaskBtn)
 
 		components.SetInactiveButtonStyle(misc.HelpBtn)
+		components.SetInactiveButtonStyle(misc.OverviewBtn)
 		components.SetInactiveButtonStyle(misc.ProjectBtn)
 		components.SetInactiveButtonStyle(misc.RunBtn)
 		components.SetInactiveButtonStyle(misc.ExecBtn)
@@ -119,6 +128,7 @@ func SwitchToPage(pageName string) {
 		components.SetActiveButtonStyle(misc.RunBtn)
 
 		components.SetInactiveButtonStyle(misc.HelpBtn)
+		components.SetInactiveButtonStyle(misc.OverviewBtn)
 		components.SetInactiveButtonStyle(misc.ProjectBtn)
 		components.SetInactiveButtonStyle(misc.TaskBtn)
 		components.SetInactiveButtonStyle(misc.ExecBtn)
@@ -126,6 +136,7 @@ func SwitchToPage(pageName string) {
 		components.SetActiveButtonStyle(misc.ExecBtn)
 
 		components.SetInactiveButtonStyle(misc.HelpBtn)
+		components.SetInactiveButtonStyle(misc.OverviewBtn)
 		components.SetInactiveButtonStyle(misc.ProjectBtn)
 		components.SetInactiveButtonStyle(misc.TaskBtn)
 		components.SetInactiveButtonStyle(misc.RunBtn)

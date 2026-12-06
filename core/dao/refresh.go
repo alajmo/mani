@@ -38,7 +38,7 @@ type RefreshResult struct {
 	// project still.
 	DefinedElsewhere map[string][]string
 
-	Stale      []Project // upstream-missing but not pruned (so callers can warn)
+	Stale []Project // upstream-missing but not pruned (so callers can warn)
 
 	// Unconfirmed are projects that are missing from the listing of their
 	// source, when that listing can't show every repo: they may be gone, or

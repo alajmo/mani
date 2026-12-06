@@ -668,3 +668,21 @@ tasks:
 		t.Errorf("inline command of zsh: shell = %q, want zsh", cmd.Shell)
 	}
 }
+
+// A completion is a line: "<name>\t<desc>", with the first line of the
+// description, or the name alone.
+func TestCompletionWithDesc(t *testing.T) {
+	for _, c := range []struct {
+		name, desc, want string
+	}{
+		{"api", "the api", "api\tthe api"},
+		{"api", "", "api"},
+		{"api", "  \n", "api"},
+		{"api", "first line\nsecond line\n", "api\tfirst line"},
+		{"api", "with\ttab", "api\twith tab"},
+	} {
+		if got := completionWithDesc(c.name, c.desc); got != c.want {
+			t.Errorf("completionWithDesc(%q, %q) = %q, want %q", c.name, c.desc, got, c.want)
+		}
+	}
+}

@@ -34,7 +34,7 @@ func editProject(config *dao.Config, configErr *error) *cobra.Command {
 				return []string{}, cobra.ShellCompDirectiveDefault
 			}
 
-			values := config.GetProjectNames()
+			values := config.GetProjectNameAndDesc()
 			return values, cobra.ShellCompDirectiveNoFileComp
 		},
 		DisableAutoGenTag: true,

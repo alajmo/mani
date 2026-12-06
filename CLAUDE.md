@@ -15,8 +15,9 @@ make test               # Run unit + integration tests
 make test-unit          # Run unit tests only (go test ./core/...)
 make test-integration   # Run integration tests (requires Docker)
 make update-golden-files # Update golden test outputs
-make gofmt              # Format Go code
-make lint               # Run golangci-lint and deadcode
+make gofmt              # Format Go code (golangci-lint fmt: gofmt + goimports)
+make lint               # Run golangci-lint (with the formatters) and deadcode
+make check              # Check go.mod is tidy, generated docs are up to date (make gen-man), and the version is in step
 make tidy               # Update dependencies
 ```
 

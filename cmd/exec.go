@@ -98,7 +98,7 @@ executed in each directory.`,
 			return []string{}, cobra.ShellCompDirectiveDefault
 		}
 
-		projects := config.GetProjectNames()
+		projects := config.GetProjectNameAndDesc()
 		return projects, cobra.ShellCompDirectiveDefault
 	})
 	core.CheckIfError(err)

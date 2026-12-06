@@ -34,7 +34,7 @@ func listTasksCmd(config *dao.Config, configErr *error, listFlags *core.ListFlag
 				return []string{}, cobra.ShellCompDirectiveDefault
 			}
 
-			values := config.GetTaskNames()
+			values := config.GetTaskNameAndDesc()
 			return values, cobra.ShellCompDirectiveNoFileComp
 		},
 		DisableAutoGenTag: true,

@@ -475,19 +475,10 @@ func (c Config) GetTasksByNames(names []string) ([]Task, error) {
 	return filteredTasks, nil
 }
 
-func (c Config) GetTaskNames() []string {
-	taskNames := []string{}
-	for _, task := range c.TaskList {
-		taskNames = append(taskNames, task.Name)
-	}
-
-	return taskNames
-}
-
 func (c Config) GetTaskNameAndDesc() []string {
 	taskNames := []string{}
 	for _, task := range c.TaskList {
-		taskNames = append(taskNames, fmt.Sprintf("%s\t%s", task.Name, task.Desc))
+		taskNames = append(taskNames, completionWithDesc(task.Name, task.Desc))
 	}
 
 	return taskNames

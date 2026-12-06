@@ -52,7 +52,7 @@ func describeProjectsCmd(
 				return []string{}, cobra.ShellCompDirectiveDefault
 			}
 
-			projectNames := config.GetProjectNames()
+			projectNames := config.GetProjectNameAndDesc()
 			return projectNames, cobra.ShellCompDirectiveNoFileComp
 		},
 		DisableAutoGenTag: true,
