@@ -177,8 +177,11 @@ projects:
 			t.Errorf("config has no %q:\n%s", line, out)
 		}
 	}
-	if strings.Contains(out, "old:") || strings.Contains(out, "legacy") && !strings.Contains(out, "repos: [legacy/*]") {
-		t.Errorf("config:\n%s", out)
+	// old is pruned, and legacy/db, which the source excludes, is not added
+	for _, key := range []string{"  old:\n", "  legacy/db:\n"} {
+		if strings.Contains(out, key) {
+			t.Errorf("config has %q:\n%s", key, out)
+		}
 	}
 
 	// The project named team/api is read back, in its directory
