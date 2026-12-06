@@ -409,7 +409,7 @@ func TestGitProtocol(t *testing.T) {
 		{"https\n", "https", false},
 		{"ssh\n", "ssh", false},
 		{"http\n", "https", false}, // the http URL of the repo
-		{"\n", "ssh", false}, // not set: glab clones with ssh
+		{"\n", "ssh", false},       // not set: glab clones with ssh
 		{"git\n", "", true},
 	} {
 		run := func(_ context.Context, args ...string) ([]byte, error) {
