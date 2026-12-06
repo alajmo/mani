@@ -1,6 +1,10 @@
 FROM alpine:3.21.0
 
 ENV GOCACHE=/go/cache
+# Outside of $HOME, which the repository is mounted on in a test run: the
+# modules that are downloaded here would be hidden by it, and downloaded again
+# into the repository
+ENV GOMODCACHE=/go/mod
 ENV GO111MODULE=on
 ENV PATH="/usr/local/go/bin:${PATH}"
 ENV USER="test"

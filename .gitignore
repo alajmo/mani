@@ -27,3 +27,6 @@ assets
 .config
 
 res/go
+
+# The module cache of a test run in Docker, from before GOMODCACHE was set
+/go/
