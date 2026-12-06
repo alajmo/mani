@@ -144,6 +144,7 @@ tasks:
     commands:
       - task: checkout
       - cmd: echo $inline
+    cmd: echo done
 `
 	path := filepath.Join(dir, "mani.yaml")
 	if err := os.WriteFile(path, []byte(config), 0644); err != nil {
@@ -153,7 +154,7 @@ tasks:
 	if err != nil {
 		t.Fatal(err)
 	}
-	tasks, _, err := dao.ParseManyTasks([]string{"wrapper", "checkout"}, &core.RunFlags{Projects: []string{"a"}}, &core.SetRunFlags{}, &cfg)
+	tasks, _, err := dao.ParseManyTasks([]string{"wrapper", "checkout", "wrapper"}, &core.RunFlags{Projects: []string{"a"}}, &core.SetRunFlags{}, &cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,14 +164,19 @@ tasks:
 	}
 
 	cmds := exec.Tasks[0].Commands
-	if len(cmds) != 3 {
-		t.Fatalf("commands = %d, want 3: the two of wrapper, and checkout", len(cmds))
+	if len(cmds) != 7 {
+		t.Fatalf("commands = %d, want 7: the two of wrapper and its cmd, checkout, and wrapper again", len(cmds))
 	}
 	for i, want := range [][]string{
 		// The env of wrapper is evaluated once, as when it is run on its own
 		{"N=1", "branch=shopping", "inline=wrapper"}, // checkout, referenced by wrapper
 		{"N=1", "branch=shopping", "inline=wrapper"}, // the inline command of wrapper
+		{"N=1", "branch=shopping", "inline=wrapper"}, // the cmd of wrapper, after its commands
 		{"branch="}, // checkout, run on its own
+		// wrapper, named again, is evaluated again, as when it is run twice
+		{"N=2", "branch=shopping", "inline=wrapper"},
+		{"N=2", "branch=shopping", "inline=wrapper"},
+		{"N=2", "branch=shopping", "inline=wrapper"},
 	} {
 		env := append([]string{}, cmds[i].EnvList...)
 		sort.Strings(env)

@@ -33,9 +33,9 @@ type Command struct {
 	// which overrides the env of the task that it references
 	RefEnv yaml.Node `yaml:"-"`
 
-	// The env of the task that the command is one of, and the name of that
-	// task, when tasks are run together (`mani run a b`) as the commands of
-	// one task
+	// The env of the task that the command is one of, and which of the tasks
+	// that are run together it is (`mani run a b`, as the commands of one
+	// task)
 	TaskEnv   yaml.Node `yaml:"-"`
 	TaskEnvOf string    `yaml:"-"`
 
@@ -131,7 +131,10 @@ func (t *Task) ParseTask(config Config, taskErrors *ResourceErrors[Task]) {
 			if cmd.Shell != "" {
 				ref.Shell = cmd.Shell
 			}
-			ref.TTY = ref.TTY || cmd.TTY
+			// A command with tty replaces mani, and ends the run: the tty
+			// of the referenced task is not taken, only one written on the
+			// reference, as on an inline command
+			ref.TTY = cmd.TTY
 
 			t.Commands[j] = ref
 		}
@@ -516,7 +519,6 @@ func (c Config) GetCommand(taskName string) (*Command, error) {
 				EnvList: cmd.EnvList,
 				Shell:   cmd.Shell,
 				Cmd:     cmd.Cmd,
-				TTY:     cmd.TTY,
 			}
 
 			return cmdRef, nil
@@ -619,21 +621,25 @@ func ParseManyTasks(
 	taskErrors := make([]ResourceErrors[Task], 1)
 	parentTask.ParseTask(*config, &taskErrors[0])
 
-	for _, taskName := range taskNames {
+	for i, taskName := range taskNames {
 		task, err := config.GetTask(taskName)
 		core.CheckIfError(err)
 
+		// As when the task is run on its own: its commands, then its cmd.
+		// They keep the env of their task, which the task they are run under
+		// doesn't have, evaluated once for each time the task is named
+		of := fmt.Sprintf("%d %s", i, task.Name)
+		for _, cmd := range task.Commands {
+			cmd.TaskEnv = task.Env
+			cmd.TaskEnvOf = of
+			parentTask.Commands = append(parentTask.Commands, cmd)
+		}
 		if task.Cmd != "" {
 			cmd := task.ConvertTaskToCommand()
+			cmd.Env = yaml.Node{}
+			cmd.TaskEnv = task.Env
+			cmd.TaskEnvOf = of
 			parentTask.Commands = append(parentTask.Commands, cmd)
-		} else if len(task.Commands) > 0 {
-			// The commands keep the env of their task, which the task they
-			// are run under doesn't have
-			for _, cmd := range task.Commands {
-				cmd.TaskEnv = task.Env
-				cmd.TaskEnvOf = task.Name
-				parentTask.Commands = append(parentTask.Commands, cmd)
-			}
 		}
 	}
 

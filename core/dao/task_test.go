@@ -599,7 +599,8 @@ tasks:
 // A referenced task without a shell is run with the shell of the config, as it
 // is on its own, whether it is defined before or after the task that
 // references it. An inline command without a shell is run with the shell of
-// its task. What is written on a reference overrides the referenced task.
+// its task. What is written on a reference overrides the referenced task, and
+// `tty: true` on a reference runs it with a TTY, but not the tty of the task.
 func TestReadConfig_CommandsOfATask(t *testing.T) {
 	path := writeConfig(t, `shell: sh -c
 projects:
@@ -645,7 +646,8 @@ tasks:
 		{"before", "", "sh -c", "sh", false},
 		{"after", "", "sh -c", "sh", false},
 		{"", "", "sh -c", "sh", false},
-		{"interactive", "", "sh -c", "sh", true},
+		// The tty of a referenced task is not taken: it would end the run
+		{"interactive", "", "sh -c", "sh", false},
 		{"renamed", "written on the reference", "zsh", "zsh", true},
 	}
 	if len(task.Commands) != len(want) {

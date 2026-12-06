@@ -950,9 +950,12 @@ Below is a config file detailing all of the available options and their defaults
      # wrapping task (or its CLI flags), so referenced tasks compose
      # cleanly without recursing through `mani run`. A referenced task
      # must have a `cmd` and no `commands:`: a reference to any other
-     # task is an error. `name`, `desc`, `shell`, `tty` and `env` written
-     # on a reference override those of the referenced task. An inline
-     # command without a `shell` is run with the `shell` of its task.
+     # task is an error. `name`, `desc`, `shell` and `env` written on a
+     # reference override those of the referenced task. The `tty` of the
+     # referenced task is not taken, as a command with `tty` replaces
+     # mani and ends the run: write `tty: true` on the reference, as on an
+     # inline command. An inline command without a `shell` is run with the
+     # `shell` of its task.
      commands:
        # Inline command with a custom shell
        - name: node-example
