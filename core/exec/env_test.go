@@ -17,13 +17,7 @@ import (
 // task's. An inline command's own env overrides the task's (gh-128).
 func TestParseTask_EnvOfReferencedTask(t *testing.T) {
 	dir := t.TempDir()
-	// No user config: its env would be imported
-	t.Setenv("MANI_USER_CONFIG", "")
-	if err := os.Unsetenv("MANI_USER_CONFIG"); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	noUserConfig(t, dir)
 	config := `env:
   FROM_CONFIG: config
   OTHER: config
@@ -112,5 +106,82 @@ tasks:
 				}
 			}
 		})
+	}
+}
+
+// noUserConfig keeps the user config out of a test: its env would be imported.
+func noUserConfig(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("MANI_USER_CONFIG", "")
+	if err := os.Unsetenv("MANI_USER_CONFIG"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+}
+
+// Tasks that are run together (`mani run wrapper other`) are run as the
+// commands of one task, without an env: the commands of a task keep the env of
+// their task.
+func TestParseTask_EnvOfTasksRunTogether(t *testing.T) {
+	dir := t.TempDir()
+	noUserConfig(t, dir)
+	// Counts how often the env of wrapper is evaluated
+	counter := filepath.Join(dir, "counter")
+	config := `projects:
+  a:
+    path: .
+tasks:
+  checkout:
+    env:
+      branch: ''
+    cmd: echo $branch
+  wrapper:
+    env:
+      branch: shopping
+      inline: wrapper
+      N: $(echo >> ` + counter + `; wc -l < ` + counter + ` | tr -d ' ')
+    commands:
+      - task: checkout
+      - cmd: echo $inline
+    cmd: echo done
+`
+	path := filepath.Join(dir, "mani.yaml")
+	if err := os.WriteFile(path, []byte(config), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := dao.ReadConfig(path, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tasks, _, err := dao.ParseManyTasks([]string{"wrapper", "checkout", "wrapper"}, &core.RunFlags{Projects: []string{"a"}}, &core.SetRunFlags{}, &cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := Exec{Tasks: tasks, Config: cfg}
+	if err := exec.ParseTask(nil, &core.RunFlags{}, &core.SetRunFlags{}); err != nil {
+		t.Fatal(err)
+	}
+
+	cmds := exec.Tasks[0].Commands
+	if len(cmds) != 7 {
+		t.Fatalf("commands = %d, want 7: the two of wrapper and its cmd, checkout, and wrapper again", len(cmds))
+	}
+	for i, want := range [][]string{
+		// The env of wrapper is evaluated once, as when it is run on its own
+		{"N=1", "branch=shopping", "inline=wrapper"}, // checkout, referenced by wrapper
+		{"N=1", "branch=shopping", "inline=wrapper"}, // the inline command of wrapper
+		{"N=1", "branch=shopping", "inline=wrapper"}, // the cmd of wrapper, after its commands
+		{"branch="}, // checkout, run on its own
+		// wrapper, named again, is evaluated again, as when it is run twice
+		{"N=2", "branch=shopping", "inline=wrapper"},
+		{"N=2", "branch=shopping", "inline=wrapper"},
+		{"N=2", "branch=shopping", "inline=wrapper"},
+	} {
+		env := append([]string{}, cmds[i].EnvList...)
+		sort.Strings(env)
+		if !reflect.DeepEqual(env, want) {
+			t.Errorf("command %d: env = %v, want %v", i, env, want)
+		}
 	}
 }
