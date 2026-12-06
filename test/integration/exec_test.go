@@ -105,6 +105,18 @@ func TestExec(t *testing.T) {
 			`,
 			WantErr: true,
 		},
+
+		{
+			// As a command without a TTY: in the directory of the project,
+			// with its env
+			TestName:   "Should exec with a TTY in the directory of the project",
+			InputFiles: []string{"mani-advanced/mani.yaml", "mani-advanced/.gitignore"},
+			TestCmd: `
+				mani sync
+				mani exec --tty -p template-generator 'echo "$(basename "$PWD") branch=$branch VERSION=$VERSION"'
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

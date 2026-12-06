@@ -127,7 +127,7 @@ func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataM
 		}
 
 		if cmd.TTY {
-			return ExecTTY(cmd.Cmd, cmd.EnvList)
+			return ExecTTY(cmd.Cmd, dao.MergeEnvs(client.Env, cmd.EnvList), client.Path)
 		}
 
 		err := RunTableCmd(args, data, dataMutex, &wg)
@@ -149,7 +149,7 @@ func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataM
 		}
 
 		if task.TTY {
-			return ExecTTY(task.Cmd, task.EnvList)
+			return ExecTTY(task.Cmd, dao.MergeEnvs(client.Env, task.EnvList), client.Path)
 		}
 
 		err := RunTableCmd(args, data, dataMutex, &wg)
