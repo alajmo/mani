@@ -42,6 +42,11 @@ type TProject struct {
 	ProjectPathsSelected   map[string]bool
 	projectPathFilterValue *string
 
+	// The titles of the panes, without the number of items
+	projectTitleName string
+	tagTitleName     string
+	pathTitleName    string
+
 	// Misc
 	Emitter *misc.EventEmitter
 }
@@ -91,13 +96,13 @@ func CreateProjectsData(
 		p.ProjectPathsSelected[projectPath] = false
 	}
 
-	title := ""
 	if showTitle && prefixNumber > 0 {
-		title = fmt.Sprintf("[%d] Projects (%d)", prefixNumber, len(projects))
+		p.projectTitleName = fmt.Sprintf("[%d] Projects", prefixNumber)
 		prefixNumber += 1
 	} else if showTitle {
-		title = fmt.Sprintf("Projects (%d)", len(projects))
+		p.projectTitleName = "Projects"
 	}
+	title := paneTitle(p.projectTitleName, len(projects), len(projects))
 
 	rows := p.getTableRows()
 	projectTable := p.CreateProjectsTable(selectEnabled, title, headers, rows)
@@ -108,27 +113,25 @@ func CreateProjectsData(
 	p.ProjectTreeView = projectTree
 
 	if showTags {
-		tagTitle := ""
 		if showTitle && prefixNumber > 0 {
-			tagTitle = fmt.Sprintf("[%d] Tags (%d)", prefixNumber, len(projectTags))
+			p.tagTitleName = fmt.Sprintf("[%d] Tags", prefixNumber)
 			prefixNumber += 1
 		} else {
-			tagTitle = fmt.Sprintf("Tags (%d)", len(projectTags))
+			p.tagTitleName = "Tags"
 		}
 
-		tagsList := p.CreateProjectsTagsList(tagTitle)
+		tagsList := p.CreateProjectsTagsList(paneTitle(p.tagTitleName, len(projectTags), len(projectTags)))
 		p.TagView = tagsList
 	}
 
 	if showPaths {
-		pathTitle := ""
 		if showTitle && prefixNumber > 0 {
-			pathTitle = fmt.Sprintf("[%d] Paths (%d)", prefixNumber, len(projectPaths))
+			p.pathTitleName = fmt.Sprintf("[%d] Paths", prefixNumber)
 		} else {
-			pathTitle = fmt.Sprintf("Paths (%d)", len(projectPaths))
+			p.pathTitleName = "Paths"
 		}
 
-		pathsList := p.CreateProjectsPathsList(pathTitle)
+		pathsList := p.CreateProjectsPathsList(paneTitle(p.pathTitleName, len(projectPaths), len(projectPaths)))
 		p.PathView = pathsList
 	}
 
@@ -363,6 +366,10 @@ func (p *TProject) filterProjects() {
 	}
 	p.ProjectsFiltered = finalProjects
 
+	title := paneTitle(p.projectTitleName, len(p.ProjectsFiltered), len(p.Projects))
+	p.ProjectTableView.SetTitle(title)
+	p.ProjectTreeView.SetTitle(title)
+
 	// Table
 	rows := p.getTableRows()
 	p.ProjectTableView.Update(p.Headers, rows)
@@ -385,6 +392,7 @@ func (p *TProject) filterTags() {
 	}
 	p.ProjectTagsFiltered = finalTags
 	p.TagView.Update(p.ProjectTagsFiltered)
+	p.TagView.SetTitle(paneTitle(p.tagTitleName, len(p.ProjectTagsFiltered), len(p.ProjectTags)))
 }
 
 func (p *TProject) filterPaths() {
@@ -396,6 +404,7 @@ func (p *TProject) filterPaths() {
 	}
 	p.ProjectPathsFiltered = finalPaths
 	p.PathView.Update(p.ProjectPathsFiltered)
+	p.PathView.SetTitle(paneTitle(p.pathTitleName, len(p.ProjectPathsFiltered), len(p.ProjectPaths)))
 }
 
 func (p *TProject) selectAllProjects() {

@@ -52,62 +52,16 @@ func titleRow(title string) (*tview.TableCell, *tview.TableCell) {
 	return r1, r2
 }
 
-func createShortcutsTable() (*tview.Flex, *tview.Table) {
-	table := tview.NewTable()
-	table.SetEvaluateAllRows(true)
-	table.SetBackgroundColor(misc.STYLE_DEFAULT.Bg)
+// tableSection is a section of a modal that shows rows of a label and its text,
+// as the help modal does
+type tableSection struct {
+	title string
+	rows  [][2]string
+}
 
-	sections := []struct {
-		title     string
-		shortcuts [][2]string
-	}{
-		{
-			title: "--- Global ---",
-			shortcuts: [][2]string{
-				{"?", "Show this help"},
-				{"q", "Quits program, or closes the modal in front (not while a task runs)"},
-				{"Ctrl + c", "Quits program, also while a task runs"},
-				{"F5", "Reload app"},
-				{"R, F6", "Re-sync screen buffer"},
-			},
-		},
-		{
-			title: "--- Navigation ---",
-			shortcuts: [][2]string{
-				{"r, F1", "Switch to run page"},
-				{"e, F2", "Switch to exec page"},
-				{"p, F3", "Switch to projects page"},
-				{"t, F4", "Switch to tasks page"},
-				{"1-9", "Focus specific pane"},
-				{"Tab", "Focus next pane"},
-				{"Shift + Tab", "Focus previous pane"},
-				{"g", "Go to first item in the current pane"},
-				{"G", "Go to last item in the current pane"},
-				{"Ctrl + o", "Show task options"},
-				{"Ctrl + s", "Toggle between selection and output view"},
-				{"Ctrl + e", "Toggle between Table and Tree view"},
-			},
-		},
-		{
-			title: "--- Actions ---",
-			shortcuts: [][2]string{
-				{"Escape", "Close"},
-				{"/", "Free text search"},
-				{"f", "Filter items for the current pane"},
-				{"F", "Clear filter for the current selected pane"},
-				{"a", "Select all items in the current pane"},
-				{"c", "Clear all selections in the current pane"},
-				{"C", "Clear all filters and selections"},
-				{"d", "Describe the selected item"},
-				{"o", "Open the current selected item in $EDITOR"},
-				{"Space, Enter", "Toggle selection"},
-				{"Ctrl + r", "Run tasks"},
-				{"Ctrl + x", "Clear"},
-			},
-		},
-	}
-
-	// Populate table with sections
+// fillSectionsTable adds the sections to the table, with their titles, and an
+// empty row between two sections
+func fillSectionsTable(table *tview.Table, sections []tableSection) {
 	currentRow := 0
 	for i, section := range sections {
 		// Add spacing between sections except for the first one
@@ -124,14 +78,69 @@ func createShortcutsTable() (*tview.Flex, *tview.Table) {
 		table.SetCell(currentRow, 1, r2)
 		currentRow++
 
-		// Add shortcuts for this section
-		for _, shortcut := range section.shortcuts {
-			r1, r2 := shortcutRow(shortcut[0], shortcut[1])
+		// Add the rows of this section
+		for _, row := range section.rows {
+			r1, r2 := shortcutRow(row[0], row[1])
 			table.SetCell(currentRow, 0, r1)
 			table.SetCell(currentRow, 1, r2)
 			currentRow++
 		}
 	}
+}
+
+func createShortcutsTable() (*tview.Flex, *tview.Table) {
+	table := tview.NewTable()
+	table.SetEvaluateAllRows(true)
+	table.SetBackgroundColor(misc.STYLE_DEFAULT.Bg)
+
+	sections := []tableSection{
+		{
+			title: "--- Global ---",
+			rows: [][2]string{
+				{"?", "Show this help"},
+				{"q", "Quits program, or closes the modal in front (not while a task runs)"},
+				{"Ctrl + c", "Quits program, also while a task runs"},
+				{"F5", "Reload app"},
+				{"R, F6", "Re-sync screen buffer"},
+			},
+		},
+		{
+			title: "--- Navigation ---",
+			rows: [][2]string{
+				{"r, F1", "Switch to run page"},
+				{"e, F2", "Switch to exec page"},
+				{"p, F3", "Switch to projects page"},
+				{"t, F4", "Switch to tasks page"},
+				{"1-9", "Focus specific pane"},
+				{"Tab", "Focus next pane"},
+				{"Shift + Tab", "Focus previous pane"},
+				{"g", "Go to first item in the current pane"},
+				{"G", "Go to last item in the current pane"},
+				{"Ctrl + o", "Show task options"},
+				{"Ctrl + s", "Toggle between selection and output view"},
+				{"Ctrl + e", "Toggle between Table and Tree view"},
+			},
+		},
+		{
+			title: "--- Actions ---",
+			rows: [][2]string{
+				{"Escape", "Close"},
+				{"/", "Free text search"},
+				{"f", "Filter items for the current pane"},
+				{"F", "Clear filter for the current selected pane"},
+				{"a", "Select all items in the current pane"},
+				{"c", "Clear all selections in the current pane"},
+				{"C", "Clear all filters and selections"},
+				{"d", "Describe the selected item"},
+				{"o", "Open the current selected item in $EDITOR"},
+				{"Space, Enter", "Toggle selection"},
+				{"Ctrl + r", "Run tasks"},
+				{"Ctrl + x", "Clear"},
+			},
+		},
+	}
+
+	fillSectionsTable(table, sections)
 
 	versionString := fmt.Sprintf("[-:-:b]Mani %s", Version)
 	text := tview.NewTextView()

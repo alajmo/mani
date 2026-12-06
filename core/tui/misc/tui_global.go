@@ -35,6 +35,7 @@ var TaskBtn *tview.Button
 var RunBtn *tview.Button
 var ExecBtn *tview.Button
 var HelpBtn *tview.Button
+var OverviewBtn *tview.Button
 
 var ProjectsLastFocus *tview.Primitive
 var TasksLastFocus *tview.Primitive

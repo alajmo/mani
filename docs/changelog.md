@@ -5,6 +5,8 @@
 ### Features
 
 - A reference to a task in `commands:` takes an `env:` of its own (`- task: checkout` with `env: {branch: main}`), which overrides the `env` of the referenced task and of the task that references it, and a `name`, `desc`, `shell` and `tty` of its own: `name`, `desc` and `shell` override those of the referenced task, and `tty: true` runs it with a TTY, as on an inline command. They were ignored.
+- An Overview button in the TUI, next to Help, shows the config files that are read (the config, the user config and the imports), and how many projects, tasks, tags, paths, specs, targets, themes and env variables there are
+- The panes of the TUI show how many items a filter leaves, out of how many there are: `Projects (3/10)`. They showed the number of all items
 
 ### Breaking
 

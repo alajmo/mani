@@ -26,6 +26,8 @@ type TTask struct {
 	ShowHeaders     bool
 	TaskStyle       string
 	taskFilterValue *string
+	// The title of the task panes, without the number of tasks
+	titleName string
 
 	// Misc
 	Emitter *misc.EventEmitter
@@ -55,12 +57,12 @@ func CreateTasksData(
 		t.TasksSelected[task.Name] = false
 	}
 
-	title := ""
 	if showTitle && prefixNumber > 0 {
-		title = fmt.Sprintf("[%d] Tasks (%d)", prefixNumber, len(tasks))
+		t.titleName = fmt.Sprintf("[%d] Tasks", prefixNumber)
 	} else if showTitle {
-		title = fmt.Sprintf("Tasks (%d)", len(tasks))
+		t.titleName = "Tasks"
 	}
+	title := paneTitle(t.titleName, len(tasks), len(tasks))
 
 	rows := t.getTableRows()
 	taskTable := t.CreateTasksTable(selectEnabled, title, headers, rows)
@@ -239,6 +241,10 @@ func (t *TTask) filterTasks() {
 		}
 	}
 	t.TasksFiltered = finalTasks
+
+	title := paneTitle(t.titleName, len(t.TasksFiltered), len(t.Tasks))
+	t.TaskTableView.SetTitle(title)
+	t.TaskTreeView.SetTitle(title)
 
 	// Table
 	rows := t.getTableRows()
