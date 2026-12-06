@@ -105,6 +105,37 @@ func TestExec(t *testing.T) {
 			`,
 			WantErr: true,
 		},
+
+		{
+			// As a command without a TTY: in the directory of the project,
+			// with its env
+			TestName:   "Should exec with a TTY in the directory of the project",
+			InputFiles: []string{"mani-advanced/mani.yaml", "mani-advanced/.gitignore"},
+			TestCmd: `
+				mani sync
+				mani exec --tty -p template-generator 'echo "$(basename "$PWD") branch=$branch VERSION=$VERSION"'
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "Should only show a TTY command on a dry run",
+			InputFiles: []string{"mani-advanced/mani.yaml", "mani-advanced/.gitignore"},
+			TestCmd: `
+				mani sync
+				mani exec --tty --dry-run -p template-generator 'touch ran'
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "Should show why a TTY command can't run in a project that doesn't exist",
+			InputFiles: []string{"mani-advanced/mani.yaml", "mani-advanced/.gitignore"},
+			TestCmd: `
+				mani exec --tty --ignore-non-existing -p pinto pwd
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

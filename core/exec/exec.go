@@ -194,8 +194,8 @@ func (exec *Exec) SetClients(
 // task that references it, override it.
 //
 // The env of the project is put above all of these when the command is run
-// (MergeEnvs(client.Env, cmd.EnvList)), user provided arguments included. A
-// command with tty: true is run without it (ExecTTY).
+// (MergeEnvs(client.Env, cmd.EnvList)), user provided arguments included, as
+// it is for a command with tty: true (ExecTTY).
 func (exec *Exec) ParseTask(userArgs []string, runFlags *core.RunFlags, setRunFlags *core.SetRunFlags) error {
 	configEnv, err := dao.EvaluateEnv(exec.Config.EnvList)
 	if err != nil {

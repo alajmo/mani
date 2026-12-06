@@ -23,6 +23,8 @@
 - A task referenced with `commands: - task: <name>` without a `shell` is run with the `shell` of the config, as it is on its own: it was run with bash when it was defined after the task that references it
 - A `desc` of more than one line, of a task, broke the shell completion of task names: each of its lines was a completion. A completion shows the first line of the `desc`
 - A config whose tasks reference other tasks (`commands: - task: <name>`) loads faster: the time grew with the square of the number of tasks, as each reference copied every task it looked at. With 4,000 tasks, every command took 0.65s to read the config, and now takes 0.09s
+- A command with `tty: true` (or `--tty`) runs in the directory of the project, with the `env` of the project, as a command without a TTY does: it ran in the directory mani was run from, without the project's `env`, so `-p <project>` had no effect on it. On Windows, a command with a TTY still isn't run
+- `--dry-run` shows a command with `tty: true` (or `--tty`) instead of running it, and a TTY command that can't be run, in a project whose directory doesn't exist (with `ignore_non_existing`), shows why
 
 ## 0.34.0
 
