@@ -963,7 +963,7 @@ func existingConfig(dir string) string {
 
 // trimAll trims the blanks around each of values, which are given
 // comma-separated: --exclude-repos 'a, b' is a and b. An empty one is left
-// empty, for the source to refuse. A list that is given empty (--tags-from '')
+// empty, for the source to refuse. A list that is given empty (--tags-from ”)
 // stays empty, and nil when it is not given.
 func trimAll(values []string) []string {
 	if values == nil {
