@@ -5,6 +5,7 @@
 ### Features
 
 - A reference to a task in `commands:` takes an `env:` of its own (`- task: checkout` with `env: {branch: main}`), which overrides the `env` of the referenced task and of the task that references it, and a `name`, `desc`, `shell` and `tty` of its own: `name`, `desc` and `shell` override those of the referenced task, and `tty: true` runs it with a TTY, as on an inline command. They were ignored.
+- Shell completion of `mani run <task>` suggests the variables of the task, as `name=` with the value the task gives them, so they can be set on the command line (`mani run checkout branch=dev`). The variables of a task are those of its `env` and of the `env` of its commands [#110](https://github.com/alajmo/mani/issues/110)
 - An Overview button in the TUI, next to Help, shows the config files that are read (the config, the user config and the imports), and how many projects, tasks, tags, paths, specs, targets, themes and env variables there are
 - The panes of the TUI show how many items a filter leaves, out of how many there are: `Projects (3/10)`. They showed the number of all items
 - Shell completion of project names shows their `desc`, for `describe projects`, `list projects`, `edit project`, `project rm`, `sync`, and `--projects` of `run` and `exec`, as the completion of task names for `run` did. So does the completion of task names for `describe tasks`, `list tasks` and `edit task`
