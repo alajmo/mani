@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/alajmo/mani/core"
 	"gopkg.in/yaml.v3"
@@ -458,6 +460,14 @@ func resolveProjects(definitions []projectDefinition, rootDir string) ([]Project
 			Sync: core.Ptr(true), SingleBranch: core.Ptr(false)}
 		var resolved []projectValue[string]
 		for _, candidate := range def.pathCandidates {
+			// A path that is set and expands to nothing, of a variable that
+			// isn't set, would be taken for a path that isn't set: the
+			// directory of the name, which then wins over the path of
+			// another definition
+			if candidate.value != "" && strings.TrimSpace(os.ExpandEnv(candidate.value)) == "" {
+				problems = append(problems, candidate.source.problem(fmt.Errorf("the `path` of project `%s` is `%s`, which is empty: set the variable, or remove the path", def.name, candidate.value)))
+				continue
+			}
 			base, err := core.GetAbsolutePath(filepath.Dir(candidate.source.file), candidate.source.projectDir, "")
 			if err == nil {
 				candidate.value, err = core.GetAbsolutePath(base, candidate.value, def.name)
@@ -497,11 +507,28 @@ func resolveProjects(definitions []projectDefinition, rootDir string) ([]Project
 		for _, remote := range def.remotes {
 			project.RemoteList = append(project.RemoteList, Remote{Name: remote.key, URL: remote.value})
 		}
+		// Worktrees are merged by their path as written, which a path that
+		// is relative to the project and an absolute one spell differently.
+		// The directory is what identifies a worktree, as sync creates it
+		var dirs []string
+		var dirEntries []projectEntry[Worktree]
 		for _, entry := range def.worktrees {
 			worktree := entry.value
 			if worktree.Branch == "" {
 				worktree.Branch = filepath.Base(worktree.Path)
 			}
+			dir := filepath.Clean(worktree.Path)
+			if !filepath.IsAbs(dir) {
+				dir = filepath.Join(project.Path, dir)
+			}
+			if i := slices.Index(dirs, dir); i >= 0 {
+				if other := project.WorktreeList[i]; other.Branch != worktree.Branch {
+					problems = append(problems, entry.source.problem(fmt.Errorf("project `%s` has conflicting worktrees in `%s`: branch `%s` here and `%s` in %s, set the worktree in one of the definitions", def.name, dir, worktree.Branch, other.Branch, dirEntries[i].source.location())))
+				}
+				continue
+			}
+			dirs = append(dirs, dir)
+			dirEntries = append(dirEntries, entry)
 			project.WorktreeList = append(project.WorktreeList, worktree)
 		}
 		projects = append(projects, project)

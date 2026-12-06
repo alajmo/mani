@@ -719,3 +719,27 @@ tasks:
 		t.Fatalf("user config: %v", err)
 	}
 }
+
+func TestGetUserConfigFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "user.yaml")
+	if err := os.WriteFile(path, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := getUserConfigFile(path)
+	if err != nil || got == nil || *got != path {
+		t.Fatalf("got %v, %v", got, err)
+	}
+
+	t.Setenv("MANI_TEST_DIR", dir)
+	got, err = getUserConfigFile("$MANI_TEST_DIR/user.yaml")
+	if err != nil || got == nil || *got != path {
+		t.Fatalf("with a variable: got %v, %v", got, err)
+	}
+
+	// A typo isn't taken for no user config
+	if _, err := getUserConfigFile(filepath.Join(dir, "persnal.yaml")); err == nil || !strings.Contains(err.Error(), "doesn't exist") {
+		t.Fatalf("err = %v", err)
+	}
+}

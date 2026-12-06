@@ -118,28 +118,40 @@ func (c Config) GetEnvList() []string {
 	return envs
 }
 
-func getUserConfigFile(userConfigPath string) *string {
+// getUserConfigFile returns the user config: the one of the flag, which must
+// exist, of MANI_USER_CONFIG, or the default one when it exists. A `~` at the
+// start of the path, and environment variables, are expanded.
+func getUserConfigFile(userConfigPath string) (*string, error) {
 	// Flag
 	if userConfigPath != "" {
-		if _, err := os.Stat(userConfigPath); err == nil {
-			return &userConfigPath
+		resolved, err := core.ResolveTildePath(userConfigPath)
+		if err != nil {
+			return nil, err
 		}
+		if _, err := os.Stat(resolved); err != nil {
+			return nil, &core.UserConfigNotFound{Path: userConfigPath}
+		}
+		return &resolved, nil
 	}
 
 	// Env
 	val, present := os.LookupEnv("MANI_USER_CONFIG")
 	if present {
-		return &val
+		resolved, err := core.ResolveTildePath(val)
+		if err != nil {
+			return nil, err
+		}
+		return &resolved, nil
 	}
 
 	// Default
 	defaultUserConfigDir, _ := os.UserConfigDir()
 	defaultUserConfigPath := filepath.Join(defaultUserConfigDir, "mani", "config.yaml")
 	if _, err := os.Stat(defaultUserConfigPath); err == nil {
-		return &defaultUserConfigPath
+		return &defaultUserConfigPath, nil
 	}
 
-	return nil
+	return nil, nil
 }
 
 // checkDocumentMarkers returns an error for a YAML document marker (`---` or
@@ -170,11 +182,18 @@ func ReadConfig(configFilepath string, userConfigPath string, colorFlag bool) (C
 	color := CheckUserColor(colorFlag)
 	var configPath string
 
-	userConfigFile := getUserConfigFile(userConfigPath)
+	userConfigFile, err := getUserConfigFile(userConfigPath)
+	if err != nil {
+		return Config{}, err
+	}
 
 	// Try to find config file in current directory and all parents
 	if configFilepath != "" {
-		filename, err := filepath.Abs(configFilepath)
+		filename, err := core.ResolveTildePath(configFilepath)
+		if err != nil {
+			return Config{}, err
+		}
+		filename, err = filepath.Abs(filename)
 		if err != nil {
 			return Config{}, err
 		}

@@ -8,8 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -302,12 +302,22 @@ func (c Config) GetProjectsByName(projectNames []string) ([]Project, error) {
 // GetProjectsByPath Projects must have all dirs to match.
 // If user provides a path which does not exist, then return error containing
 // all the paths it didn't find.
-// Supports glob patterns:
-// - '*' matches any sequence of non-separator characters
-// - '**' matches any sequence of characters including separators
+// A path with a '*' is a glob pattern, matched against the path of a project
+// relative to the config, a directory at a time:
+// - '*' matches any sequence of non-separator characters, '?' one of them
+// - '[...]' matches a character of a class, and '\' escapes a character
+// - '**', as a whole directory, matches any number of directories
+//
+// A path without one matches a project whose path holds it.
 func (c Config) GetProjectsByPath(dirs []string) ([]Project, error) {
 	if len(dirs) == 0 {
 		return c.ProjectList, nil
+	}
+
+	for _, dir := range dirs {
+		if err := checkPathPattern(dir); err != nil {
+			return []Project{}, err
+		}
 	}
 
 	foundDirs := make(map[string]bool)
@@ -320,57 +330,7 @@ func (c Config) GetProjectsByPath(dirs []string) ([]Project, error) {
 		// Variable use to check that all dirs are matched
 		var numMatched = 0
 		for _, dir := range dirs {
-
-			matchPath := func(dir string, path string) (bool, error) {
-				// Handle glob pattern
-				if strings.Contains(dir, "*") {
-					// Handle '**' glob pattern
-					if strings.Contains(dir, "**") {
-						// Convert the glob pattern to a regex pattern
-						regexPattern := strings.ReplaceAll(dir, "**/", "<glob>")
-						regexPattern = strings.ReplaceAll(regexPattern, "*", "[^/]*")
-						regexPattern = strings.ReplaceAll(regexPattern, "?", ".")
-						regexPattern = strings.ReplaceAll(regexPattern, "<glob>", "(.*/)*")
-						regexPattern = "^" + regexPattern + "$"
-
-						matched, err := regexp.MatchString(regexPattern, path)
-
-						if err != nil {
-							return false, err
-						}
-
-						if matched {
-							return true, nil
-						}
-					}
-
-					// Handle standard glob pattern
-					matched, err := filepath.Match(dir, path)
-
-					if err != nil {
-						return false, err
-					}
-
-					if matched {
-						return true, nil
-					}
-				}
-
-				// Try matching as a partial path
-				if strings.Contains(path, dir) {
-					return true, nil
-				}
-
-				return false, nil
-			}
-
-			matched, err := matchPath(dir, project.RelPath)
-
-			if err != nil {
-				return []Project{}, err
-			}
-
-			if matched {
+			if matchProjectPath(dir, project.RelPath) {
 				foundDirs[dir] = true
 				numMatched++
 			}
@@ -393,6 +353,53 @@ func (c Config) GetProjectsByPath(dirs []string) ([]Project, error) {
 	}
 
 	return projects, nil
+}
+
+// checkPathPattern returns an error for a glob pattern that is malformed, such
+// as one with a class that isn't closed ([a-).
+func checkPathPattern(pattern string) error {
+	if !strings.Contains(pattern, "*") {
+		return nil
+	}
+	for _, segment := range strings.Split(pattern, "/") {
+		if _, err := path.Match(segment, ""); err != nil {
+			return &core.PathPatternInvalid{Pattern: pattern}
+		}
+	}
+	return nil
+}
+
+// matchProjectPath reports whether the path of a project relative to the
+// config matches pattern, see GetProjectsByPath.
+func matchProjectPath(pattern string, relPath string) bool {
+	relPath = filepath.ToSlash(relPath)
+	if strings.Contains(pattern, "*") && matchSegments(strings.Split(pattern, "/"), strings.Split(relPath, "/")) {
+		return true
+	}
+	return strings.Contains(relPath, pattern)
+}
+
+// matchSegments reports whether the directories of a path match those of a
+// glob pattern: `**` matches any number of them, and another pattern one.
+func matchSegments(pattern []string, segments []string) bool {
+	for len(pattern) > 0 {
+		if pattern[0] == "**" {
+			for i := 0; i <= len(segments); i++ {
+				if matchSegments(pattern[1:], segments[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(segments) == 0 {
+			return false
+		}
+		if ok, err := path.Match(pattern[0], segments[0]); err != nil || !ok {
+			return false
+		}
+		pattern, segments = pattern[1:], segments[1:]
+	}
+	return len(segments) == 0
 }
 
 // GetProjectsByTags Projects must have all tags to match. For instance, if --tags frontend,backend

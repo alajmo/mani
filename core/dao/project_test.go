@@ -602,3 +602,49 @@ func TestFindVCSystems_RootThatIsASymlink(t *testing.T) {
 		t.Fatalf("projects = %+v, want foo in sub/foo", projects)
 	}
 }
+
+func TestProject_GetProjectsByPathPatterns(t *testing.T) {
+	config := Config{
+		ProjectList: []Project{
+			{Name: "ax", RelPath: "svc/deep/a-x"},
+			{Name: "q", RelPath: "svc/q"},
+			{Name: "star", RelPath: "a*/x/b"},
+			{Name: "dot", RelPath: "web/app1"},
+		},
+	}
+
+	tests := []struct {
+		name  string
+		paths []string
+		want  []string
+		err   string
+	}{
+		{name: "a class", paths: []string{"**/[ab]-x"}, want: []string{"ax"}},
+		// Is malformed, which is said once, and not while the projects are
+		// matched
+		{name: "a class without an end", paths: []string{"**/[a-]-x"}, err: "invalid path pattern `**/[a-]-x`"},
+		{name: "? doesn't match a /", paths: []string{"**/svc?q"}, err: "cannot find paths"},
+		{name: "? matches a character", paths: []string{"**/sv?/q"}, want: []string{"q"}},
+		{name: ". is a dot", paths: []string{"**/app.*"}, err: "cannot find paths"},
+		{name: "an escaped *", paths: []string{`a\*/**/b`}, want: []string{"star"}},
+		{name: "** at the end", paths: []string{"svc/**"}, want: []string{"ax", "q"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			projects, err := config.GetProjectsByPath(tt.paths)
+			if tt.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.err) {
+					t.Fatalf("err = %v, want one with %q", err, tt.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := getProjectNames(projects); !equalStringSlices(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
