@@ -221,12 +221,16 @@ func (e *Exclude) UnmarshalYAML(n *yaml.Node) error {
 // name of the repository itself (api), in whichever subgroup it is. A pattern
 // with a / is matched against the path, and against the subgroups that the
 // repository is in: backend/* leaves out the repositories of the subgroups of
-// backend (backend/team/api) as well, as a * doesn't match a /.
+// backend (backend/team/api) as well, as a * doesn't match a /. A pattern that
+// ends with a / is the same: backend/ leaves out what is in backend.
 func (s Source) ExcludesRepo(repo string) bool {
 	repo = strings.ToLower(repo)
 	base := path.Base(repo)
 	for _, pattern := range s.Exclude.Repos {
 		pattern = strings.ToLower(pattern)
+		if strings.HasSuffix(pattern, "/") {
+			pattern += "*"
+		}
 		if !strings.Contains(pattern, "/") {
 			if ok, err := path.Match(pattern, base); err == nil && ok {
 				return true

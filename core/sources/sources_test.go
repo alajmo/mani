@@ -329,6 +329,13 @@ func TestSource_ExcludesRepoOfASubgroup(t *testing.T) {
 			t.Errorf("ExcludesRepo(%q) of backend/api = %v, want %v", repo, got, want)
 		}
 	}
+	// A pattern that ends with a / leaves out what is in the subgroup
+	dir := Source{Source: "gitlab/acme", Exclude: Exclude{Repos: []string{"Backend/"}}}
+	for repo, want := range map[string]bool{"backend/api": true, "backend/team/api": true, "backend": false, "api": false, "other/backend/api": false} {
+		if got := dir.ExcludesRepo(repo); got != want {
+			t.Errorf("ExcludesRepo(%q) of backend/ = %v, want %v", repo, got, want)
+		}
+	}
 	for repo, want := range map[string]bool{
 		"sandbox":          true,
 		"team/sandbox":     true, // by the name of the repo itself

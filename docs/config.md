@@ -529,8 +529,9 @@ out:
 - `repos` — names of repositories, or glob patterns that match a whole name
   (`legacy-*`, `v[0-9]`). Names are compared without regard to case. A
   repository of a GitLab subgroup is matched by its name (`api`) and by its
-  path in the group of the source (`backend/api`), so `backend/*` leaves out
-  the repositories of the subgroup `backend`, and of its subgroups. A name
+  path in the group of the source (`backend/api`), so `backend/*` (or
+  `backend/`) leaves out the repositories of the subgroup `backend`, and of
+  its subgroups. A name
   without a `/` leaves out the repositories of that name in every subgroup:
   `api` leaves out `api`, `backend/api` and `frontend/api`. Give the path to
   leave out one of them (`backend/api`).
