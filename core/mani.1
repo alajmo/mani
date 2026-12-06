@@ -532,26 +532,27 @@ skip the confirmation prompt
 .RE
 .TP
 .B project tag
-Add or remove a tag of projects in mani.yaml.
+Add or remove tags of projects in mani.yaml.
 
 Only the tags of a project are edited, and of a list of tags only the line of
 the tag: comments and formatting are kept. Tags that a project gets from
 another config that defines it are edited there.
 
 .TP
-.B project tag add <tag> [project...]
-Add a tag to projects, or to the project of the current directory when none
-is given.
+.B project tag add <tags> [project...]
+Add tags to projects, or to the project of the current directory when none
+is given. Several tags are separated by commas.
 
 .TP
-.B project tag clear <tag>
-Remove a tag from all projects of mani.yaml.
+.B project tag clear <tags>
+Remove tags from all projects of mani.yaml. Several tags are separated by
+commas.
 
 .TP
-.B project tag remove <tag> [project...]
-Remove a tag from projects, or from the project of the current directory when
-none is given. A list of tags that is left without tags is removed, with its
-key.
+.B project tag remove <tags> [project...]
+Remove tags from projects, or from the project of the current directory when
+none is given. Several tags are separated by commas. A list of tags that is
+left without tags is removed, with its key.
 
 .TP
 .B list projects [projects] [flags]

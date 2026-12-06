@@ -16,8 +16,8 @@ import (
 func projectTagCmd(config *dao.Config, configErr *error) *cobra.Command {
 	cmd := cobra.Command{
 		Use:   "tag",
-		Short: "Add or remove a tag of projects in mani.yaml",
-		Long: `Add or remove a tag of projects in mani.yaml.
+		Short: "Add or remove tags of projects in mani.yaml",
+		Long: `Add or remove tags of projects in mani.yaml.
 
 Only the tags of a project are edited, and of a list of tags only the line of
 the tag: comments and formatting are kept. Tags that a project gets from
@@ -48,27 +48,31 @@ another config that defines it are edited there.`,
 
 func projectTagAddCmd(config *dao.Config, configErr *error) *cobra.Command {
 	cmd := cobra.Command{
-		Use:   "add <tag> [project...]",
-		Short: "Add a tag to projects",
-		Long: `Add a tag to projects, or to the project of the current directory when none
-is given.`,
+		Use:   "add <tags> [project...]",
+		Short: "Add tags to projects",
+		Long: `Add tags to projects, or to the project of the current directory when none
+is given. Several tags are separated by commas.`,
 		Example: `  mani project tag add active
-  mani project tag add active pinto dashgrid`,
+  mani project tag add active pinto dashgrid
+  mani project tag add active,wip pinto`,
 		Args: cobra.MinimumNArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
 			core.CheckIfError(*configErr)
 
-			tag := args[0]
+			tags := tagsArg(args[0])
 			names := tagProjectNames(config, args[1:])
-			changed, err := dao.EditProjectTag(config.Path, tag, names, true)
+			changes, err := dao.EditProjectTags(config.Path, tags, names, true)
 			core.CheckIfError(err)
 
-			if len(changed) > 0 {
-				fmt.Printf("Added tag `%s` to %s in %s\n", tag, quoteNames(changed), config.Path)
-			}
-			for _, name := range names {
-				if !slices.Contains(changed, name) {
-					fmt.Printf("`%s` has tag `%s` already\n", name, tag)
+			for _, tag := range tags {
+				changed := changedBy(changes, tag)
+				if len(changed) > 0 {
+					fmt.Printf("Added tag `%s` to %s in %s\n", tag, quoteNames(changed), config.Path)
+				}
+				for _, name := range names {
+					if !slices.Contains(changed, name) {
+						fmt.Printf("`%s` has tag `%s` already\n", name, tag)
+					}
 				}
 			}
 		},
@@ -77,7 +81,7 @@ is given.`,
 				return []string{}, cobra.ShellCompDirectiveNoFileComp
 			}
 			if len(args) == 0 {
-				return config.GetTags(), cobra.ShellCompDirectiveNoFileComp
+				return tagCompletions(config, toComplete), cobra.ShellCompDirectiveNoFileComp
 			}
 			return tagProjectCompletions(config, args, false), cobra.ShellCompDirectiveNoFileComp
 		},
@@ -90,38 +94,42 @@ is given.`,
 func projectTagRemoveCmd(config *dao.Config, configErr *error) *cobra.Command {
 	cmd := cobra.Command{
 		Aliases: []string{"rm"},
-		Use:     "remove <tag> [project...]",
-		Short:   "Remove a tag from projects",
-		Long: `Remove a tag from projects, or from the project of the current directory when
-none is given. A list of tags that is left without tags is removed, with its
-key.`,
+		Use:     "remove <tags> [project...]",
+		Short:   "Remove tags from projects",
+		Long: `Remove tags from projects, or from the project of the current directory when
+none is given. Several tags are separated by commas. A list of tags that is
+left without tags is removed, with its key.`,
 		Example: `  mani project tag rm active
-  mani project tag rm active pinto dashgrid`,
+  mani project tag rm active pinto dashgrid
+  mani project tag rm active,wip pinto`,
 		Args: cobra.MinimumNArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
 			core.CheckIfError(*configErr)
 
-			tag := args[0]
+			tags := tagsArg(args[0])
 			names := tagProjectNames(config, args[1:])
-			changed, err := dao.EditProjectTag(config.Path, tag, names, false)
+			changes, err := dao.EditProjectTags(config.Path, tags, names, false)
 			core.CheckIfError(err)
 
-			if len(changed) > 0 {
-				fmt.Printf("Removed tag `%s` from %s in %s\n", tag, quoteNames(changed), config.Path)
-			}
-			for _, name := range names {
-				if !printTagElsewhere(config, name, tag) && !slices.Contains(changed, name) {
-					fmt.Printf("`%s` doesn't have tag `%s`\n", name, tag)
+			for _, tag := range tags {
+				changed := changedBy(changes, tag)
+				if len(changed) > 0 {
+					fmt.Printf("Removed tag `%s` from %s in %s\n", tag, quoteNames(changed), config.Path)
 				}
+				for _, name := range names {
+					if !printTagElsewhere(config, name, tag) && !slices.Contains(changed, name) {
+						fmt.Printf("`%s` doesn't have tag `%s`\n", name, tag)
+					}
+				}
+				warnTagUnused(config, tag, changed)
 			}
-			warnTagUnused(config, tag, changed)
 		},
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			if *configErr != nil {
 				return []string{}, cobra.ShellCompDirectiveNoFileComp
 			}
 			if len(args) == 0 {
-				return config.GetTags(), cobra.ShellCompDirectiveNoFileComp
+				return tagCompletions(config, toComplete), cobra.ShellCompDirectiveNoFileComp
 			}
 			return tagProjectCompletions(config, args, true), cobra.ShellCompDirectiveNoFileComp
 		},
@@ -133,33 +141,38 @@ key.`,
 
 func projectTagClearCmd(config *dao.Config, configErr *error) *cobra.Command {
 	cmd := cobra.Command{
-		Use:     "clear <tag>",
-		Short:   "Remove a tag from all projects",
-		Long:    `Remove a tag from all projects of mani.yaml.`,
-		Example: `  mani project tag clear active`,
-		Args:    cobra.ExactArgs(1),
+		Use:   "clear <tags>",
+		Short: "Remove tags from all projects",
+		Long: `Remove tags from all projects of mani.yaml. Several tags are separated by
+commas.`,
+		Example: `  mani project tag clear active
+  mani project tag clear active,wip`,
+		Args: cobra.ExactArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
 			core.CheckIfError(*configErr)
 
-			tag := args[0]
-			changed, err := dao.EditProjectTag(config.Path, tag, nil, false)
+			tags := tagsArg(args[0])
+			changes, err := dao.EditProjectTags(config.Path, tags, nil, false)
 			core.CheckIfError(err)
 
-			if len(changed) > 0 {
-				fmt.Printf("Removed tag `%s` from %s in %s\n", tag, quoteNames(changed), config.Path)
-			} else {
-				fmt.Printf("No project has tag `%s` in %s\n", tag, config.Path)
+			for _, tag := range tags {
+				changed := changedBy(changes, tag)
+				if len(changed) > 0 {
+					fmt.Printf("Removed tag `%s` from %s in %s\n", tag, quoteNames(changed), config.Path)
+				} else {
+					fmt.Printf("No project has tag `%s` in %s\n", tag, config.Path)
+				}
+				for _, p := range config.ProjectList {
+					printTagElsewhere(config, p.Name, tag)
+				}
+				warnTagUnused(config, tag, changed)
 			}
-			for _, p := range config.ProjectList {
-				printTagElsewhere(config, p.Name, tag)
-			}
-			warnTagUnused(config, tag, changed)
 		},
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			if *configErr != nil || len(args) > 0 {
 				return []string{}, cobra.ShellCompDirectiveNoFileComp
 			}
-			return config.GetTags(), cobra.ShellCompDirectiveNoFileComp
+			return tagCompletions(config, toComplete), cobra.ShellCompDirectiveNoFileComp
 		},
 		DisableAutoGenTag: true,
 	}
@@ -258,13 +271,70 @@ func warnTagUnused(config *dao.Config, tag string, changed []string) {
 	}
 }
 
-// tagProjectCompletions returns the projects to complete after the tag
-// (args[0]), and the projects given: those that don't have the tag, or with
-// has those that have it.
+// tagProjectCompletions returns the projects to complete after the tags
+// (args[0]), and the projects given: those that miss one of the tags, or with
+// has those that have one of them.
 func tagProjectCompletions(config *dao.Config, args []string, has bool) []string {
+	tags := tagsArg(args[0])
 	return config.GetProjectNameAndDescWhere(func(p dao.Project) bool {
-		return !slices.Contains(args[1:], p.Name) && slices.Contains(p.Tags, args[0]) == has
+		if slices.Contains(args[1:], p.Name) {
+			return false
+		}
+		for _, tag := range tags {
+			if slices.Contains(p.Tags, tag) == has {
+				return true
+			}
+		}
+		return false
 	})
+}
+
+// tagCompletions returns the tags to complete the comma-separated tags of
+// toComplete with: after its last comma, the tags that it doesn't have yet.
+func tagCompletions(config *dao.Config, toComplete string) []string {
+	prefix := ""
+	if i := strings.LastIndex(toComplete, ","); i >= 0 {
+		prefix = toComplete[:i+1]
+	}
+	given := tagArg(prefix)
+
+	var out []string
+	for _, tag := range config.GetTags() {
+		if !slices.Contains(given, tag) {
+			out = append(out, prefix+tag)
+		}
+	}
+	return out
+}
+
+// tagArg returns the comma-separated tags of an argument, each once.
+func tagArg(arg string) []string {
+	var tags []string
+	for _, tag := range splitTags(arg) {
+		if !slices.Contains(tags, tag) {
+			tags = append(tags, tag)
+		}
+	}
+	return tags
+}
+
+// tagsArg returns the tags of the argument, of which there must be one.
+func tagsArg(arg string) []string {
+	tags := tagArg(arg)
+	if len(tags) == 0 {
+		core.CheckIfError(errors.New("no tag is given"))
+	}
+	return tags
+}
+
+// changedBy returns the projects that the change of the tag changed.
+func changedBy(changes []dao.TagChange, tag string) []string {
+	for _, c := range changes {
+		if c.Tag == tag {
+			return c.Projects
+		}
+	}
+	return nil
 }
 
 // quoteNames returns the names, each in backticks, separated by commas.

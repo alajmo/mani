@@ -12,11 +12,18 @@ import (
 	"github.com/alajmo/mani/core/yamledit"
 )
 
-// EditProjectTag adds tag to the projects names of the config at configPath, or
-// removes it from them (add false), in one edit of the file. With names nil, the
-// tag is removed from every project of the config. A project that has the tag
-// already, or doesn't have it, is left as it is. It returns the projects that
-// were changed, and writes nothing when there are none.
+// TagChange is a tag that an edit added to projects, or removed from them.
+type TagChange struct {
+	Tag      string
+	Projects []string
+}
+
+// EditProjectTags adds the tags to the projects names of the config at
+// configPath, or removes them from them (add false), in one write of the file.
+// With names nil, the tags are removed from every project of the config. A
+// project that has a tag already, or doesn't have it, is left as it is. It
+// returns, for each tag, the projects that were changed, and writes nothing
+// when there are none.
 //
 // Only the tags that the config gives a project are edited: a project that
 // other configs define as well has their tags too.
@@ -24,13 +31,18 @@ import (
 // The rest of the config is kept as it is, comments and all: of a list of
 // tags, only the line of a tag that is added or removed is written. A list
 // without tags left is removed, with its key.
-func EditProjectTag(configPath string, tag string, names []string, add bool) ([]string, error) {
-	if strings.TrimSpace(tag) == "" {
-		return nil, &core.TagInvalid{Name: tag, Reason: "a tag can't be empty"}
+func EditProjectTags(configPath string, tags []string, names []string, add bool) ([]TagChange, error) {
+	if len(tags) == 0 {
+		return nil, &core.TagInvalid{Name: "", Reason: "a tag can't be empty"}
 	}
-	if add {
-		if err := validateTag(tag); err != nil {
-			return nil, err
+	for _, tag := range tags {
+		if strings.TrimSpace(tag) == "" {
+			return nil, &core.TagInvalid{Name: tag, Reason: "a tag can't be empty"}
+		}
+		if add {
+			if err := validateTag(tag); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -39,19 +51,41 @@ func EditProjectTag(configPath string, tag string, names []string, add bool) ([]
 		return nil, err
 	}
 
+	// A tag at a time, each edit of the one before it checked on its own
+	var changes []TagChange
+	edited := raw
+	for _, tag := range tags {
+		next, changed, err := editProjectTag(configPath, edited, tag, names, add)
+		if err != nil {
+			return nil, err
+		}
+		if len(changed) > 0 {
+			changes = append(changes, TagChange{Tag: tag, Projects: changed})
+			edited = next
+		}
+	}
+	if len(changes) == 0 {
+		return nil, nil
+	}
+	return changes, atomicWrite(configPath, edited)
+}
+
+// editProjectTag returns raw with tag added to the projects names, or removed
+// from them, and the projects that were changed.
+func editProjectTag(configPath string, raw []byte, tag string, names []string, add bool) ([]byte, []string, error) {
 	opened := openFlowProjects(raw)
 	ydoc, err := yamledit.Parse(opened)
 	if err != nil {
-		return nil, fmt.Errorf("parsing %s for editing: %w", configPath, err)
+		return nil, nil, fmt.Errorf("parsing %s for editing: %w", configPath, err)
 	}
 	projects, err := editableProjects(ydoc, opened)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
+		return nil, nil, fmt.Errorf("%s: %w", configPath, err)
 	}
 
 	var root yaml.Node
 	if err := yaml.Unmarshal(opened, &root); err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", configPath, err)
+		return nil, nil, fmt.Errorf("parsing %s: %w", configPath, err)
 	}
 	projectsNode := findChild(documentNode(&root), "projects")
 
@@ -63,7 +97,7 @@ func EditProjectTag(configPath string, tag string, names []string, add bool) ([]
 
 	old, err := decodeConfig(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%s: config is not valid YAML: %w", configPath, err)
+		return nil, nil, fmt.Errorf("%s: config is not valid YAML: %w", configPath, err)
 	}
 	oldProjects, _ := projectsOf(old)
 
@@ -82,7 +116,7 @@ func EditProjectTag(configPath string, tag string, names []string, add bool) ([]
 		}
 		node := findChild(projectsNode, name)
 		if entry == nil || node == nil {
-			return nil, &core.ProjectNotFound{Name: []string{name}}
+			return nil, nil, &core.ProjectNotFound{Name: []string{name}}
 		}
 
 		// A project that has the tag already, or doesn't have it, is left as
@@ -93,7 +127,7 @@ func EditProjectTag(configPath string, tag string, names []string, add bool) ([]
 
 		did, err := e.project(projects, entry, node)
 		if err != nil {
-			return nil, fmt.Errorf("%s: project `%s`: %w", configPath, name, err)
+			return nil, nil, fmt.Errorf("%s: project `%s`: %w", configPath, name, err)
 		}
 		if did {
 			expected[name] = withTag(oldProjects[name], tag, add)
@@ -101,14 +135,14 @@ func EditProjectTag(configPath string, tag string, names []string, add bool) ([]
 		}
 	}
 	if len(changed) == 0 {
-		return nil, nil
+		return raw, nil, nil
 	}
 
 	edited := ydoc.Bytes()
 	if err := verifyProjectEdit(raw, edited, nil, nil, expected); err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
+		return nil, nil, fmt.Errorf("%s: %w", configPath, err)
 	}
-	return changed, atomicWrite(configPath, edited)
+	return edited, changed, nil
 }
 
 // tagEdit is the edit of the tags of the projects of a config: tag is added

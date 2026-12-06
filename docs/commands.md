@@ -673,11 +673,11 @@ project remove <name> [flags]
 
 ## project tag
 
-Add or remove a tag of projects in mani.yaml
+Add or remove tags of projects in mani.yaml
 
 ### Synopsis
 
-Add or remove a tag of projects in mani.yaml.
+Add or remove tags of projects in mani.yaml.
 
 Only the tags of a project are edited, and of a list of tags only the line of
 the tag: comments and formatting are kept. Tags that a project gets from
@@ -706,15 +706,15 @@ another config that defines it are edited there.
 
 ## project tag add
 
-Add a tag to projects
+Add tags to projects
 
 ### Synopsis
 
-Add a tag to projects, or to the project of the current directory when none
-is given.
+Add tags to projects, or to the project of the current directory when none
+is given. Several tags are separated by commas.
 
 ```
-project tag add <tag> [project...] [flags]
+project tag add <tags> [project...] [flags]
 ```
 
 ### Examples
@@ -722,6 +722,7 @@ project tag add <tag> [project...] [flags]
 ```
   mani project tag add active
   mani project tag add active pinto dashgrid
+  mani project tag add active,wip pinto
 ```
 
 ### Options
@@ -732,20 +733,22 @@ project tag add <tag> [project...] [flags]
 
 ## project tag clear
 
-Remove a tag from all projects
+Remove tags from all projects
 
 ### Synopsis
 
-Remove a tag from all projects of mani.yaml.
+Remove tags from all projects of mani.yaml. Several tags are separated by
+commas.
 
 ```
-project tag clear <tag> [flags]
+project tag clear <tags> [flags]
 ```
 
 ### Examples
 
 ```
   mani project tag clear active
+  mani project tag clear active,wip
 ```
 
 ### Options
@@ -756,16 +759,16 @@ project tag clear <tag> [flags]
 
 ## project tag remove
 
-Remove a tag from projects
+Remove tags from projects
 
 ### Synopsis
 
-Remove a tag from projects, or from the project of the current directory when
-none is given. A list of tags that is left without tags is removed, with its
-key.
+Remove tags from projects, or from the project of the current directory when
+none is given. Several tags are separated by commas. A list of tags that is
+left without tags is removed, with its key.
 
 ```
-project tag remove <tag> [project...] [flags]
+project tag remove <tags> [project...] [flags]
 ```
 
 ### Examples
@@ -773,6 +776,7 @@ project tag remove <tag> [project...] [flags]
 ```
   mani project tag rm active
   mani project tag rm active pinto dashgrid
+  mani project tag rm active,wip pinto
 ```
 
 ### Options

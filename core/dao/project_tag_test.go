@@ -2,6 +2,7 @@ package dao
 
 import (
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -199,7 +200,7 @@ func TestEditProjectTag(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			path := writeConfig(t, tt.input)
-			changed, err := EditProjectTag(path, tt.tag, tt.names, tt.add)
+			changed, err := editTag(path, tt.tag, tt.names, tt.add)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -217,10 +218,48 @@ func TestEditProjectTag(t *testing.T) {
 	}
 }
 
+// editTag edits a tag, and returns the projects that were changed.
+func editTag(path string, tag string, names []string, add bool) ([]string, error) {
+	changes, err := EditProjectTags(path, []string{tag}, names, add)
+	if err != nil || len(changes) == 0 {
+		return nil, err
+	}
+	return changes[0].Projects, nil
+}
+
+func TestEditProjectTags_Several(t *testing.T) {
+	path := writeConfig(t, "projects:\n  a:\n    tags:\n      - b  # main\n  c:\n    tags: [active]\n")
+
+	changes, err := EditProjectTags(path, []string{"active", "wip"}, []string{"a", "c"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []TagChange{{Tag: "active", Projects: []string{"a"}}, {Tag: "wip", Projects: []string{"a", "c"}}}
+	if !reflect.DeepEqual(changes, want) {
+		t.Errorf("changes %v, want %v", changes, want)
+	}
+	got, _ := os.ReadFile(path)
+	if w := "projects:\n  a:\n    tags:\n      - b  # main\n      - active\n      - wip\n  c:\n    tags: [active, wip]\n"; string(got) != w {
+		t.Errorf("got:\n%q\nwant:\n%q", got, w)
+	}
+
+	changes, err = EditProjectTags(path, []string{"active", "wip", "b"}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 3 {
+		t.Errorf("changes %v", changes)
+	}
+	got, _ = os.ReadFile(path)
+	if w := "projects:\n  a:\n  c:\n"; string(got) != w {
+		t.Errorf("got:\n%q\nwant:\n%q", got, w)
+	}
+}
+
 func TestEditProjectTag_EmptyTag(t *testing.T) {
 	path := writeConfig(t, "projects:\n  a:\n")
 	for _, tag := range []string{"", " "} {
-		if _, err := EditProjectTag(path, tag, []string{"a"}, true); err == nil {
+		if _, err := editTag(path, tag, []string{"a"}, true); err == nil {
 			t.Errorf("tag %q was added", tag)
 		}
 	}
@@ -274,7 +313,7 @@ func TestEditProjectTag_Refused(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			path := writeConfig(t, tt.input)
-			_, err := EditProjectTag(path, "active", tt.names, tt.add)
+			_, err := editTag(path, "active", tt.names, tt.add)
 			if err == nil || !strings.Contains(err.Error(), tt.err) {
 				t.Fatalf("err = %v, want one with %q", err, tt.err)
 			}

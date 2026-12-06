@@ -335,6 +335,16 @@ second line" --color=false
 			TestCmd:    "mani project tag add wip shared-lib --color=false",
 			WantErr:    true,
 		},
+
+		{
+			TestName:   "Add and remove several tags",
+			InputFiles: []string{"mani-project-tag/mani.yaml", "mani-project-tag/shared.yaml"},
+			TestCmd: `
+			mani project tag add active,wip alpha gamma --color=false;
+			mani project tag rm go,wip alpha beta --color=false
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {
