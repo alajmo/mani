@@ -266,6 +266,10 @@ func (exec *Exec) ParseTask(userArgs []string, runFlags *core.RunFlags, setRunFl
 		}
 		exec.Tasks[i].EnvList = dao.MergeEnvs(userArgs, taskEnv, configEnv)
 
+		// The env of each task whose commands are run together with those of
+		// other tasks, evaluated once, as the env of a task run on its own
+		ownEnvs := map[string][]string{}
+
 		// Set environment variables for sub-commands
 		for j, cmd := range exec.Tasks[i].Commands {
 			cmdEnv, err := dao.EvaluateEnv(dao.ParseNodeEnv(cmd.Env))
@@ -275,10 +279,13 @@ func (exec *Exec) ParseTask(userArgs []string, runFlags *core.RunFlags, setRunFl
 			// The env of the task that the command is one of, when tasks are
 			// run together
 			ownTaskEnv := taskEnv
-			if len(cmd.TaskEnv.Content) > 0 {
-				env, err := dao.EvaluateEnv(dao.ParseNodeEnv(cmd.TaskEnv))
-				if err != nil {
-					return err
+			if cmd.TaskEnvOf != "" {
+				env, ok := ownEnvs[cmd.TaskEnvOf]
+				if !ok {
+					if env, err = dao.EvaluateEnv(dao.ParseNodeEnv(cmd.TaskEnv)); err != nil {
+						return err
+					}
+					ownEnvs[cmd.TaskEnvOf] = env
 				}
 				ownTaskEnv = dao.MergeEnvs(env, taskEnv)
 			}

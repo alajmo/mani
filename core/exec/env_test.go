@@ -126,6 +126,8 @@ func noUserConfig(t *testing.T, dir string) {
 func TestParseTask_EnvOfTasksRunTogether(t *testing.T) {
 	dir := t.TempDir()
 	noUserConfig(t, dir)
+	// Counts how often the env of wrapper is evaluated
+	counter := filepath.Join(dir, "counter")
 	config := `projects:
   a:
     path: .
@@ -138,6 +140,7 @@ tasks:
     env:
       branch: shopping
       inline: wrapper
+      N: $(echo >> ` + counter + `; wc -l < ` + counter + ` | tr -d ' ')
     commands:
       - task: checkout
       - cmd: echo $inline
@@ -164,9 +167,10 @@ tasks:
 		t.Fatalf("commands = %d, want 3: the two of wrapper, and checkout", len(cmds))
 	}
 	for i, want := range [][]string{
-		{"branch=shopping", "inline=wrapper"}, // checkout, referenced by wrapper
-		{"branch=shopping", "inline=wrapper"}, // the inline command of wrapper
-		{"branch="},                           // checkout, run on its own
+		// The env of wrapper is evaluated once, as when it is run on its own
+		{"N=1", "branch=shopping", "inline=wrapper"}, // checkout, referenced by wrapper
+		{"N=1", "branch=shopping", "inline=wrapper"}, // the inline command of wrapper
+		{"branch="}, // checkout, run on its own
 	} {
 		env := append([]string{}, cmds[i].EnvList...)
 		sort.Strings(env)

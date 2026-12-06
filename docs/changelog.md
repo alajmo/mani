@@ -4,7 +4,12 @@
 
 ### Features
 
-- A reference to a task in `commands:` takes an `env:` of its own (`- task: checkout` with `env: {branch: main}`), which overrides the `env` of the referenced task and of the task that references it. It was ignored.
+- A reference to a task in `commands:` takes an `env:` of its own (`- task: checkout` with `env: {branch: main}`), which overrides the `env` of the referenced task and of the task that references it, and a `name`, `desc`, `shell` and `tty` of its own, which override those of the referenced task. They were ignored.
+
+### Breaking
+
+- A reference to a task (`commands: - task: <name>`) without a `cmd`, or with `commands:`, is an error, which stops every command from loading the config, as a reference to a task that doesn't exist does. It ran only the `cmd` of the task without a word: an empty command, which did nothing, or the `cmd` without the `commands`. Reference a task with a `cmd` and no `commands:`, or list its commands.
+- An inline command of `commands:` without a `shell` is run with the `shell` of its task, which is the `shell` of the config unless the task has one: it was run with bash. Set `shell: bash` on a command that needs bash.
 
 ### Fixes
 
@@ -12,7 +17,7 @@
 - The `env` of a task that is referenced with `commands: - task: <name>` gives defaults, which the `env` of the task that references it overrides [#128](https://github.com/alajmo/mani/issues/128). This changes what v0.33.0 and v0.34.0 do, where the referenced task's own `env` took precedence: a variable that both tasks set now has the value of the task that references it, as before v0.33.0, which dropped the referenced task's `env`.
 - `mani run a b` runs the commands of a task with `commands:` with the `env` of that task: they were run without it
 - A task referenced with `commands: - task: <name>` without a `shell` is run with the `shell` of the config, as it is on its own: it was run with bash when it was defined after the task that references it
-- A reference to a task with `commands:` (`- task: <name>`) is an error: it ran an empty command, which did nothing, without a word. Reference a task with `cmd`, or list its commands
+- A task referenced with `commands: - task: <name>` keeps its `tty`
 
 ## 0.34.0
 

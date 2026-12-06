@@ -570,30 +570,37 @@ func TestReadConfig_EnvThatIsNotAMapping(t *testing.T) {
 	}
 }
 
-// A reference to a task with `commands:` runs only its cmd, which is empty: it
-// is an error, and not a command that does nothing.
-func TestReadConfig_ReferenceToTaskWithCommands(t *testing.T) {
-	path := writeConfig(t, `projects:
+// A reference to a task runs only its cmd: a reference to a task without a
+// cmd, or with commands, is an error, and not a command that does nothing or
+// leaves out the commands.
+func TestReadConfig_ReferenceToTaskWithoutCmd(t *testing.T) {
+	for _, c := range []struct{ task, want string }{
+		{"commands:\n      - cmd: make", "task `build` has `commands:`"},
+		{"cmd: make\n    commands:\n      - cmd: make test", "task `build` has `commands:`"},
+		{"desc: nothing", "task `build` has no `cmd`"},
+	} {
+		path := writeConfig(t, `projects:
   a:
     path: .
 tasks:
   build:
-    commands:
-      - cmd: make
+    `+c.task+`
   ci:
     commands:
       - task: build
 `)
-	_, err := ReadConfig(path, "", true)
-	if err == nil || !strings.Contains(err.Error(), "task `build` has `commands:`") {
-		t.Fatalf("err = %v, want that build has commands", err)
+		_, err := ReadConfig(path, "", true)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("build with %q: err = %v, want %q", c.task, err, c.want)
+		}
 	}
 }
 
 // A referenced task without a shell is run with the shell of the config, as it
 // is on its own, whether it is defined before or after the task that
-// references it.
-func TestReadConfig_ShellOfReferencedTask(t *testing.T) {
+// references it. An inline command without a shell is run with the shell of
+// its task. What is written on a reference overrides the referenced task.
+func TestReadConfig_CommandsOfATask(t *testing.T) {
 	path := writeConfig(t, `shell: sh -c
 projects:
   a:
@@ -605,8 +612,22 @@ tasks:
     commands:
       - task: before
       - task: after
+      - cmd: echo inline
+      - task: interactive
+      - task: before
+        name: renamed
+        desc: written on the reference
+        shell: zsh
+        tty: true
+  zsh:
+    shell: zsh
+    commands:
+      - cmd: echo inline
   after:
     cmd: echo after
+  interactive:
+    tty: true
+    cmd: vim
 `)
 	config, err := ReadConfig(path, "", true)
 	if err != nil {
@@ -616,9 +637,32 @@ tasks:
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, cmd := range task.Commands {
-		if cmd.Shell != "sh -c" || cmd.ShellProgram != "sh" {
-			t.Errorf("%s: shell = %q (%q), want sh -c", cmd.TaskRef, cmd.Shell, cmd.ShellProgram)
+	type got struct {
+		Name, Desc, Shell, Program string
+		TTY                        bool
+	}
+	want := []got{
+		{"before", "", "sh -c", "sh", false},
+		{"after", "", "sh -c", "sh", false},
+		{"", "", "sh -c", "sh", false},
+		{"interactive", "", "sh -c", "sh", true},
+		{"renamed", "written on the reference", "zsh", "zsh", true},
+	}
+	if len(task.Commands) != len(want) {
+		t.Fatalf("commands = %d, want %d", len(task.Commands), len(want))
+	}
+	for i, cmd := range task.Commands {
+		if g := (got{cmd.Name, cmd.Desc, cmd.Shell, cmd.ShellProgram, cmd.TTY}); g != want[i] {
+			t.Errorf("command %d = %+v, want %+v", i, g, want[i])
 		}
+	}
+
+	// The inline command of a task with a shell of its own
+	task, err = config.GetTask("zsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd := task.Commands[0]; cmd.ShellProgram != "zsh" {
+		t.Errorf("inline command of zsh: shell = %q, want zsh", cmd.Shell)
 	}
 }

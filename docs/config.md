@@ -238,8 +238,10 @@ tasks:
     # the `env` of the project). `target` and `spec` come from the
     # wrapping task (or its CLI flags), so referenced tasks compose
     # cleanly without recursing through `mani run`. A referenced task
-    # must have a `cmd` and no `commands:`: a reference to another task
-    # is an error.
+    # must have a `cmd` and no `commands:`: a reference to any other
+    # task is an error. `name`, `desc`, `shell`, `tty` and `env` written
+    # on a reference override those of the referenced task. An inline
+    # command without a `shell` is run with the `shell` of its task.
     commands:
       # Inline command with a custom shell
       - name: node-example
@@ -251,6 +253,7 @@ tasks:
 
       # Reference with env of its own, for this reference only
       - task: simple-1
+        name: simple-main
         env:
           branch: main
 
