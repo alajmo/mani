@@ -68,6 +68,24 @@ func FormatErrors(re Resource, errs []error) error {
 
 // ENV
 
+// checkEnv returns an error for an env that is not a mapping of names to
+// values (`env: {branch: main}`), which ParseNodeEnv would read in pairs: a
+// list of one entry would make it read past its end.
+func checkEnv(node yaml.Node) error {
+	n := &node
+	if n.Kind == yaml.AliasNode && n.Alias != nil {
+		n = n.Alias
+	}
+	if n.Kind == 0 || n.Kind == yaml.MappingNode || n.Tag == "!!null" {
+		return nil
+	}
+	got := "a single value"
+	if n.Kind == yaml.SequenceNode {
+		got = "a list"
+	}
+	return fmt.Errorf("line %d: env is %s: it takes names and their values, as `env: {branch: main}`", node.Line, got)
+}
+
 func ParseNodeEnv(node yaml.Node) []string {
 	var envs []string
 	count := len(node.Content)

@@ -230,10 +230,14 @@ tasks:
 
     # Multiple commands. Use either `cmd` or `commands`, not both.
     # Each entry is either an inline command or a reference to another
-    # task via `task:`. When referencing a task, only its `cmd`/`shell`
-    # are reused — `target`, `spec` and `env` come from the wrapping
-    # task (or its CLI flags), so referenced tasks compose cleanly
-    # without recursing through `mani run`.
+    # task via `task:`. When referencing a task, its `cmd`/`shell` are
+    # reused, and its `env` gives defaults: the `env` written on the
+    # reference, then the `env` of the wrapping task, override it. Env
+    # given on the command line overrides all of them, and the `env` of
+    # the project overrides that (a command with `tty: true` doesn't get
+    # the `env` of the project). `target` and `spec` come from the
+    # wrapping task (or its CLI flags), so referenced tasks compose
+    # cleanly without recursing through `mani run`.
     commands:
       # Inline command with a custom shell
       - name: node-example
@@ -242,6 +246,11 @@ tasks:
 
       # Reference to another task defined above
       - task: simple-1
+
+      # Reference with env of its own, for this reference only
+      - task: simple-1
+        env:
+          branch: main
 
 # List of themes
 # Styling Options:
