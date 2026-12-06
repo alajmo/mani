@@ -245,6 +245,10 @@ func TestInitMani_HostThatCantBeWritten(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `the host that gitlab/acme is listed from can't be written to the config: source gitlab/acme: host is "gitlab example.com"`) {
 		t.Fatalf("err = %v, want that the host can't be written", err)
 	}
+	// It says where the host comes from
+	if !strings.Contains(err.Error(), "GITLAB_HOST, GITLAB_URI, GL_HOST, else 'glab config get host --global'") {
+		t.Errorf("err = %v, want where the host is set", err)
+	}
 	if _, err := os.Stat(filepath.Join(ws, "mani.yaml")); !os.IsNotExist(err) {
 		t.Errorf("mani.yaml is written: %v", err)
 	}

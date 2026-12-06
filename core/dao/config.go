@@ -689,7 +689,7 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		// refuse is not written.
 		if setHost(context.Background(), &src) {
 			if err := src.Validate(); err != nil {
-				return []Project{}, nil, fmt.Errorf("the host that %s is listed from can't be written to the config: %w. Set the host of glab without a blank (GITLAB_HOST=gitlab.example.com)", src.Label(), err)
+				return []Project{}, nil, fmt.Errorf("the host that %s is listed from can't be written to the config: %w. It is the host that glab is set to (GITLAB_HOST, GITLAB_URI, GL_HOST, else 'glab config get host --global'): set it to a host of letters, digits and . - _ : / alone (GITLAB_HOST=gitlab.example.com)", src.Label(), err)
 			}
 		}
 
