@@ -118,28 +118,55 @@ func (c Config) GetEnvList() []string {
 	return envs
 }
 
-func getUserConfigFile(userConfigPath string) *string {
+// getUserConfigFile returns the user config: the one of the flag, which must
+// exist, of MANI_USER_CONFIG, or the default one when it exists.
+//
+// The path of the flag is relative to the current directory, as a path given
+// on the command line is, and a `~` at its start is the home directory, also
+// when it's quoted. It's returned absolute, as it is read from wherever the
+// config is.
+func getUserConfigFile(userConfigPath string) (*string, error) {
 	// Flag
 	if userConfigPath != "" {
-		if _, err := os.Stat(userConfigPath); err == nil {
-			return &userConfigPath
+		resolved, err := filepath.Abs(expandHome(userConfigPath))
+		if err != nil {
+			return nil, err
 		}
+		if _, err := os.Stat(resolved); err != nil {
+			return nil, &core.UserConfigNotFound{Path: userConfigPath}
+		}
+		return &resolved, nil
 	}
 
 	// Env
 	val, present := os.LookupEnv("MANI_USER_CONFIG")
 	if present {
-		return &val
+		return &val, nil
 	}
 
 	// Default
 	defaultUserConfigDir, _ := os.UserConfigDir()
 	defaultUserConfigPath := filepath.Join(defaultUserConfigDir, "mani", "config.yaml")
 	if _, err := os.Stat(defaultUserConfigPath); err == nil {
-		return &defaultUserConfigPath
+		return &defaultUserConfigPath, nil
 	}
 
-	return nil
+	return nil, nil
+}
+
+// expandHome returns path with a `~` at its start replaced by the home
+// directory, as a shell does with one that isn't quoted. Variables are not
+// expanded: a path given on the command line has been expanded by the shell
+// already, and a `$` in it is a character of the path.
+func expandHome(path string) string {
+	if path != "~" && !strings.HasPrefix(path, "~/") && !strings.HasPrefix(path, "~"+string(filepath.Separator)) {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return path
+	}
+	return filepath.Join(home, path[1:])
 }
 
 // checkDocumentMarkers returns an error for a YAML document marker (`---` or
@@ -170,11 +197,14 @@ func ReadConfig(configFilepath string, userConfigPath string, colorFlag bool) (C
 	color := CheckUserColor(colorFlag)
 	var configPath string
 
-	userConfigFile := getUserConfigFile(userConfigPath)
+	userConfigFile, err := getUserConfigFile(userConfigPath)
+	if err != nil {
+		return Config{}, err
+	}
 
 	// Try to find config file in current directory and all parents
 	if configFilepath != "" {
-		filename, err := filepath.Abs(configFilepath)
+		filename, err := filepath.Abs(expandHome(configFilepath))
 		if err != nil {
 			return Config{}, err
 		}

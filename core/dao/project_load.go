@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -49,6 +50,10 @@ type projectDefinition struct {
 	worktrees                      []projectEntry[Worktree]
 	pathCandidates                 []projectValue[string] // populated by stage 2
 	files                          []string               // the files of the definitions, populated by stage 2
+
+	// overrides returns true if config file a overrides config file b, populated by stage 2 for
+	// stage 3, which merges the worktrees again by their directory
+	overrides func(a string, b string) bool
 }
 
 // projectYAML is a project as it's written in a config. The YAML library decodes it, which
@@ -271,7 +276,7 @@ func mergeProjectDefinitions(definitions []projectDefinition, overrides func(str
 // merged by name.
 func (m *projectMerge) merge(paths []projectValue[string]) projectDefinition {
 	owner := m.defs[0]
-	def := projectDefinition{name: m.name, source: owner.source, path: owner.path, pathCandidates: paths}
+	def := projectDefinition{name: m.name, source: owner.source, path: owner.path, pathCandidates: paths, overrides: m.overrides}
 	for _, d := range m.defs {
 		if !slices.Contains(def.files, d.source.file) {
 			def.files = append(def.files, d.source.file)
@@ -458,6 +463,14 @@ func resolveProjects(definitions []projectDefinition, rootDir string) ([]Project
 			Sync: core.Ptr(true), SingleBranch: core.Ptr(false)}
 		var resolved []projectValue[string]
 		for _, candidate := range def.pathCandidates {
+			// A path that is set and expands to nothing, of a variable that
+			// isn't set, would be taken for a path that isn't set: the
+			// directory of the name, which then wins over the path of
+			// another definition
+			if candidate.value != "" && os.ExpandEnv(candidate.value) == "" {
+				problems = append(problems, candidate.source.problem(&core.ProjectPathEmpty{Name: def.name, Path: candidate.value}))
+				continue
+			}
 			base, err := core.GetAbsolutePath(filepath.Dir(candidate.source.file), candidate.source.projectDir, "")
 			if err == nil {
 				candidate.value, err = core.GetAbsolutePath(base, candidate.value, def.name)
@@ -497,16 +510,52 @@ func resolveProjects(definitions []projectDefinition, rootDir string) ([]Project
 		for _, remote := range def.remotes {
 			project.RemoteList = append(project.RemoteList, Remote{Name: remote.key, URL: remote.value})
 		}
-		for _, entry := range def.worktrees {
-			worktree := entry.value
-			if worktree.Branch == "" {
-				worktree.Branch = filepath.Base(worktree.Path)
-			}
-			project.WorktreeList = append(project.WorktreeList, worktree)
-		}
+		project.WorktreeList = resolveWorktrees(def, project.Path, &problems)
 		projects = append(projects, project)
 	}
 	return projects, problems
+}
+
+// resolveWorktrees returns the worktrees of a project, with their branch. They're merged by their
+// path as it's written, which spells one directory differently relative to the project (staging)
+// and absolute (/repos/api/staging). So they're merged again by their directory, which is what
+// sync creates: one that's in a config that overrides the other wins, and others with different
+// branches are a conflict.
+func resolveWorktrees(def projectDefinition, projectPath string, problems *[]ResourceErrors[projectSource]) []Worktree {
+	var entries []projectEntry[Worktree]
+	for _, entry := range def.worktrees {
+		if entry.value.Branch == "" {
+			entry.value.Branch = filepath.Base(entry.value.Path)
+		}
+		dir := filepath.Clean(entry.value.Path)
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(projectPath, dir)
+		}
+
+		// One config that has it twice, as when it's spelled the same, see parseProjectWorktrees
+		first := slices.IndexFunc(entries, func(other projectEntry[Worktree]) bool {
+			return other.key == dir && other.source.file == entry.source.file
+		})
+		if first >= 0 {
+			if entries[first].value.Branch != entry.value.Branch {
+				*problems = append(*problems, entry.source.problem(fmt.Errorf("worktree `%s` is set more than once with different branches (first at %s)", dir, entries[first].source.location())))
+			}
+			continue
+		}
+		entries = append(entries, projectEntry[Worktree]{key: dir, projectValue: entry.projectValue})
+	}
+
+	overrides := def.overrides
+	if overrides == nil {
+		overrides = func(string, string) bool { return false }
+	}
+	m := &projectMerge{name: def.name, overrides: overrides, problems: problems}
+
+	var worktrees []Worktree
+	for _, entry := range mergeProjectWorktrees(m, entries) {
+		worktrees = append(worktrees, entry.value)
+	}
+	return worktrees
 }
 
 func evaluateProjectEnv(projects []Project, definitions []projectDefinition) []ResourceErrors[projectSource] {

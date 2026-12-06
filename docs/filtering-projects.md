@@ -25,6 +25,20 @@ For `mani run/exec` the precedence is:
 
 The default target is named `default` and can be overridden by defining a target named `default` in the config. This only applies for sub-commands `run` and `exec`.
 
+## Paths
+
+A path selects the projects whose path, relative to the config, holds it: `--paths frontend` selects `frontend/app` and `frontend/nested/lib`.
+
+A path with a `*` is a glob pattern, matched against the whole path a directory at a time:
+
+- `*`: any characters in a directory name, and `?` one of them
+- `[...]`: a character of a class (`[ab]`, `[a-z]`, `[^a]`), and `\` makes the next character literal (`a\*`)
+- `**`, as a whole directory: any number of directories, none included
+
+For example, `frontend/**/app*` selects `frontend/app1` and `frontend/nested/app2`, and `**/api` selects every project in a directory named `api`. A pattern that is malformed, such as `[a-*`, is an error.
+
+On Windows, `\` separates directories, as `/` does, and doesn't make the next character literal.
+
 ## Tags Expression
 
 Tag expressions allow filtering projects using boolean operations on their tags.

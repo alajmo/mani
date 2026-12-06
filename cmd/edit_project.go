@@ -22,7 +22,8 @@ func editProject(config *dao.Config, configErr *error) *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			err := *configErr
 			switch e := err.(type) {
-			case *core.ConfigNotFound:
+			// Without a config to edit
+			case *core.ConfigNotFound, *core.UserConfigNotFound:
 				core.CheckIfError(e)
 			default:
 				runEditProject(args, *config)

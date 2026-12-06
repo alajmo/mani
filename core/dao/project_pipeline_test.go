@@ -501,3 +501,66 @@ func TestProjectDefinedIn(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectPathThatExpandsToEmpty(t *testing.T) {
+	t.Setenv("MANI_TEST_EMPTY_PATH", "")
+	_, _, err := readTestConfig(t, map[string]string{
+		"mani.yaml": "import: [b.yaml]\nprojects:\n  app:\n    path: $MANI_TEST_EMPTY_PATH\n",
+		"b.yaml":    "projects:\n  app:\n    path: x\n",
+	})
+	if err == nil || !strings.Contains(err.Error(), "is `$MANI_TEST_EMPTY_PATH`, which is empty") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestProjectWorktreesInOneDirectory(t *testing.T) {
+	relative := "projects:\n  api:\n    worktrees:\n      - path: staging\n        branch: main\n"
+	absolute := func(branch string) string {
+		return "projects:\n  api:\n    worktrees:\n      - path: {dir}/api/staging\n        branch: " + branch + "\n"
+	}
+
+	for _, test := range []struct {
+		name   string
+		files  map[string]string
+		want   string // the error, or the branch of the one worktree
+		source string
+	}{
+		{
+			name:  "of configs that neither overrides, with different branches, conflict",
+			files: map[string]string{"mani.yaml": "import: [a.yaml, b.yaml]\n", "a.yaml": relative, "b.yaml": absolute("dev")},
+			want:  "conflicting worktree", source: "a.yaml:4",
+		},
+		{
+			name:  "of configs that neither overrides, with the same branch, are one",
+			files: map[string]string{"mani.yaml": "import: [a.yaml, b.yaml]\n", "a.yaml": relative, "b.yaml": absolute("main")},
+			want:  "main",
+		},
+		{
+			name:  "of one config, with different branches, are set twice",
+			files: map[string]string{"mani.yaml": "projects:\n  api:\n    worktrees:\n      - path: staging\n        branch: main\n      - path: {dir}/api/staging\n        branch: dev\n"},
+			want:  "is set more than once with different branches", source: "mani.yaml:6",
+		},
+		{
+			// As it does when both are spelled the same
+			name:  "the config that imports the other wins",
+			files: map[string]string{"mani.yaml": "import: [b.yaml]\n" + relative, "b.yaml": absolute("dev")},
+			want:  "main",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config, dir, err := readTestConfig(t, test.files)
+			if test.source != "" {
+				if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), filepath.Join(dir, test.source)) {
+					t.Fatalf("err = %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := config.ProjectList[0].WorktreeList; len(got) != 1 || got[0].Branch != test.want {
+				t.Errorf("worktrees %v", got)
+			}
+		})
+	}
+}

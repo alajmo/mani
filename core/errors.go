@@ -140,6 +140,37 @@ func (c *TagInvalid) Error() string {
 	return fmt.Sprintf("invalid tag `%s`: %s", c.Name, c.Reason)
 }
 
+// ProjectPathEmpty is returned for a project path that is set, and expands to
+// nothing: of a variable that isn't set.
+type ProjectPathEmpty struct {
+	Name string
+	Path string
+}
+
+func (c *ProjectPathEmpty) Error() string {
+	return fmt.Sprintf("the `path` of project `%s` is `%s`, which is empty: set the variable, or remove the path", c.Name, c.Path)
+}
+
+// UserConfigNotFound is returned when the user config of --user-config
+// doesn't exist.
+type UserConfigNotFound struct {
+	Path string
+}
+
+func (c *UserConfigNotFound) Error() string {
+	return fmt.Sprintf("user config `%s` doesn't exist", c.Path)
+}
+
+// PathPatternInvalid is returned for a glob pattern of project paths that is
+// malformed.
+type PathPatternInvalid struct {
+	Pattern string
+}
+
+func (c *PathPatternInvalid) Error() string {
+	return fmt.Sprintf("invalid path pattern `%s`: a `[...]` or a `\\` in it is not complete", c.Pattern)
+}
+
 // NoCwdProject is returned when a command that takes projects is given none,
 // and the current directory is not in one.
 type NoCwdProject struct{}
