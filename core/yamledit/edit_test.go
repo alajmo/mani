@@ -496,3 +496,36 @@ func TestBytes_DocumentOfOnlyComments(t *testing.T) {
 		}
 	}
 }
+
+func TestEntry_SetTextKeepsTheCommentsAboveIt(t *testing.T) {
+	src := "projects:\n  a:\n    url: u\n\n    # the tags\n    tags: [b]  # c\n    desc: d\n"
+	doc := mustParse(t, src)
+	fields := projectsOf(t, doc).Entry("a").EnsureMapping(4)
+	tags := fields.Entry("tags")
+
+	if got := tags.KeyLine(); got != 6 {
+		t.Errorf("KeyLine() = %d, want 6", got)
+	}
+	if got := tags.Text(); got != "    tags: [b]  # c\n" {
+		t.Errorf("Text() = %q", got)
+	}
+
+	tags.SetText("    tags: [b, x]  # c\n")
+	want := "projects:\n  a:\n    url: u\n\n    # the tags\n    tags: [b, x]  # c\n    desc: d\n"
+	if got := string(doc.Bytes()); got != want {
+		t.Errorf("got:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestMapping_InsertEntryValue(t *testing.T) {
+	doc := mustParse(t, "projects:\n  a:\n    url: u\n  b:\n")
+	projectsOf(t, doc).Entry("a").EnsureMapping(4).InsertEntryValue("tags", "[x]")
+
+	want := "projects:\n  a:\n    url: u\n    tags: [x]\n  b:\n"
+	if got := string(doc.Bytes()); got != want {
+		t.Errorf("got:\n%q\nwant:\n%q", got, want)
+	}
+	if !strings.Contains(strings.Join(projectsOf(t, doc).Entry("a").EnsureMapping(4).Keys(), ","), "tags") {
+		t.Error("the inserted entry is not found")
+	}
+}

@@ -48,6 +48,9 @@ type Entry struct {
 	inserted bool
 	text     string // fully rendered text, including the trailing newline
 
+	// Existing entries whose key line and value are replaced by text
+	replaced bool
+
 	// Removed entries that leave trivia behind: src[headStart:keptEnd] is the
 	// part of the head trivia that isn't about the entry and stays in place.
 	removed bool

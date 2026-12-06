@@ -1,0 +1,21 @@
+# Acme workspace: the tags are edited, and nothing else
+import:
+  - shared.yaml
+
+projects:
+  # alpha has its tags in a list of its own
+  alpha:
+    url: git@github.com:acme/alpha.git
+    tags:
+      # what it is
+      - api  # public
+      - go
+      - active
+
+  beta:
+    url: git@github.com:acme/beta.git
+    tags: [go, active]
+
+  gamma:
+    url: git@github.com:acme/gamma.git
+    tags: [active]

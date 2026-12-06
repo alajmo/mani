@@ -548,11 +548,11 @@ edit task [task] [flags]
 
 ## project
 
-Add or remove projects in mani.yaml
+Add or remove projects, and their tags, in mani.yaml
 
 ### Synopsis
 
-Add or remove projects in mani.yaml.
+Add or remove projects, and their tags, in mani.yaml.
 
 Edits are lossless: comments, blank lines, indentation, and any
 hand-customized fields outside the touched entry are preserved
@@ -567,6 +567,9 @@ so a failed edit never corrupts the config.
 
   # Remove a project
   mani project rm my-repo
+
+  # Tag projects
+  mani project tag add active my-repo other-repo
 ```
 
 ### Options
@@ -666,6 +669,116 @@ project remove <name> [flags]
 ```
   -f, --force   skip the confirmation prompt
   -h, --help    help for remove
+```
+
+## project tag
+
+Add or remove a tag of projects in mani.yaml
+
+### Synopsis
+
+Add or remove a tag of projects in mani.yaml.
+
+Only the tags of a project are edited, and of a list of tags only the line of
+the tag: comments and formatting are kept. Tags that a project gets from
+another config that defines it are edited there.
+
+### Examples
+
+```
+  # Tag the project of the current directory
+  mani project tag add active
+
+  # Tag projects, and run a task on them
+  mani project tag add active pinto dashgrid
+  mani run build --tags active
+
+  # Remove the tag from a project, or from all of them
+  mani project tag rm active pinto
+  mani project tag clear active
+```
+
+### Options
+
+```
+  -h, --help   help for tag
+```
+
+## project tag add
+
+Add a tag to projects
+
+### Synopsis
+
+Add a tag to projects, or to the project of the current directory when none
+is given.
+
+```
+project tag add <tag> [project...] [flags]
+```
+
+### Examples
+
+```
+  mani project tag add active
+  mani project tag add active pinto dashgrid
+```
+
+### Options
+
+```
+  -h, --help   help for add
+```
+
+## project tag clear
+
+Remove a tag from all projects
+
+### Synopsis
+
+Remove a tag from all projects of mani.yaml.
+
+```
+project tag clear <tag> [flags]
+```
+
+### Examples
+
+```
+  mani project tag clear active
+```
+
+### Options
+
+```
+  -h, --help   help for clear
+```
+
+## project tag remove
+
+Remove a tag from projects
+
+### Synopsis
+
+Remove a tag from projects, or from the project of the current directory when
+none is given. A list of tags that is left without tags is removed, with its
+key.
+
+```
+project tag remove <tag> [project...] [flags]
+```
+
+### Examples
+
+```
+  mani project tag rm active
+  mani project tag rm active pinto dashgrid
+```
+
+### Options
+
+```
+  -h, --help   help for remove
 ```
 
 ## list projects

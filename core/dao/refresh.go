@@ -361,7 +361,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		}
 		edited, err := applyProjectEdits(raw, nil, gone, true)
 		if err == nil {
-			err = verifyProjectEdit(raw, edited, nil, projectNames(gone))
+			err = verifyProjectEdit(raw, edited, nil, projectNames(gone), nil)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", configPath, err)
@@ -668,7 +668,7 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 	// yamledit bug degrades to "refresh refused to write", never "refresh
 	// corrupted my config". A dry run goes through the same checks, so that it
 	// doesn't report changes that the real run would refuse.
-	if err := verifyProjectEdit(raw, edited, result.Added, projectNames(result.Removed)); err != nil {
+	if err := verifyProjectEdit(raw, edited, result.Added, projectNames(result.Removed), nil); err != nil {
 		return nil, fmt.Errorf("%s: %w", configPath, err)
 	}
 	if dryRun {

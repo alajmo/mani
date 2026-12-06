@@ -169,11 +169,16 @@ mani init --source codeberg/some-user   # codeberg.org (needs gt, logged in with
 
 This fetches the org's repositories via the provider's CLI ([`gh`](https://cli.github.com) for GitHub, [`glab`](https://gitlab.com/gitlab-org/cli) for GitLab, [`gt`](https://gitea.com/gitea/cli) for Gitea-compatible hosts), writes them to `mani.yaml` with synthesized tags (archived, fork, visibility, topics) and the URL that the CLI clones with (its `git_protocol`, or `--protocol ssh|https`), and records the query, with that protocol, in a `sources:` block. Run `mani refresh` later to pick up any new repositories.
 
-To add or remove individual projects without hand-editing the file, use `mani project add` and `mani project rm`. Both edit `mani.yaml` losslessly — comments, blank lines, and formatting outside the touched entry are preserved.
+To add or remove individual projects without hand-editing the file, use `mani project add` and `mani project rm`, and `mani project tag` for their tags. They edit `mani.yaml` losslessly — comments, blank lines, and formatting outside the touched entry are preserved.
 
 ```bash
 mani project add my-repo --url git@github.com:org/my-repo.git --tags backend
 mani project rm my-repo
+
+# Tag the projects you're working on, and run tasks on them
+mani project tag add active my-repo other-repo
+mani run build --tags active
+mani project tag clear active
 ```
 
 ### Example Commands

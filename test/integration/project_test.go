@@ -283,6 +283,58 @@ second line" --color=false
 			`,
 			WantErr: true,
 		},
+
+		{
+			// alpha's list of tags keeps its comments, gamma gets one, and
+			// beta has the tag already
+			TestName:   "Add a tag to projects, keeping comments and formatting",
+			InputFiles: []string{"mani-project-tag/mani.yaml", "mani-project-tag/shared.yaml"},
+			TestCmd:    "mani project tag add active alpha beta gamma --color=false",
+			WantErr:    false,
+		},
+
+		{
+			// beta keeps the tag that shared.yaml gives it
+			TestName:   "Remove a tag from projects",
+			InputFiles: []string{"mani-project-tag/mani.yaml", "mani-project-tag/shared.yaml"},
+			TestCmd:    "mani project tag rm go alpha beta gamma --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "Clear a tag, which projects keep from an imported config",
+			InputFiles: []string{"mani-project-tag/mani.yaml", "mani-project-tag/shared.yaml"},
+			TestCmd:    "mani project tag clear active --color=false",
+			WantErr:    false,
+		},
+
+		{
+			// A run of the target fails while no project has the tag
+			TestName:   "Clear a tag that a target selects",
+			InputFiles: []string{},
+			TestCmd: `
+			printf 'projects:\n  alpha:\n    tags:\n      - active\n  beta:\n    tags: [go, active]\ntargets:\n  current:\n    tags: [active]\n' > mani.yaml;
+			mani project tag clear active --color=false
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "Tag the project of the current directory",
+			InputFiles: []string{"mani-project-tag/mani.yaml", "mani-project-tag/shared.yaml"},
+			TestCmd: `
+			mkdir alpha && touch alpha/empty && cd alpha;
+			mani project tag add wip --color=false
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "Error when tagging a project of an imported config",
+			InputFiles: []string{"mani-project-tag/mani.yaml", "mani-project-tag/shared.yaml"},
+			TestCmd:    "mani project tag add wip shared-lib --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

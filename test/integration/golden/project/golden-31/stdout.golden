@@ -1,0 +1,10 @@
+Index: 31
+Name: Clear a tag, which projects keep from an imported config
+WantErr: false
+Cmd:
+mani project tag clear active --color=false
+
+---
+Removed tag `active` from `beta` in /home/test/test/tmp/golden/project/golden-31/mani.yaml
+`beta` still has tag `active`, from /home/test/test/tmp/golden/project/golden-31/shared.yaml
+`shared-lib` still has tag `active`, from /home/test/test/tmp/golden/project/golden-31/shared.yaml

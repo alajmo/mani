@@ -78,6 +78,10 @@ func (e *Entry) write(w *writer, headLo int) {
 		return
 	}
 	w.source(headLo, e.keyStart)
+	if e.replaced {
+		w.text(e.text)
+		return
+	}
 	if e.child != nil {
 		w.source(e.keyStart, e.childStart)
 		e.child.write(w)

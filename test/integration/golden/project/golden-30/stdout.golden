@@ -1,0 +1,9 @@
+Index: 30
+Name: Remove a tag from projects
+WantErr: false
+Cmd:
+mani project tag rm go alpha beta gamma --color=false
+
+---
+Removed tag `go` from `alpha`, `beta` in /home/test/test/tmp/golden/project/golden-30/mani.yaml
+`gamma` doesn't have tag `go`

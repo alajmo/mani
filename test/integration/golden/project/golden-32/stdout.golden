@@ -1,0 +1,11 @@
+Index: 32
+Name: Clear a tag that a target selects
+WantErr: false
+Cmd:
+printf 'projects:\n  alpha:\n    tags:\n      - active\n  beta:\n    tags: [go, active]\ntargets:\n  current:\n    tags: [active]\n' > mani.yaml;
+mani project tag clear active --color=false
+
+
+---
+Removed tag `active` from `alpha`, `beta` in /home/test/test/tmp/golden/project/golden-32/mani.yaml
+warning: no project has tag `active` now, and it is selected by target `current`

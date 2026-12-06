@@ -460,7 +460,7 @@ Edit mani task in $EDITOR.
 
 .TP
 .B project
-Add or remove projects in mani.yaml.
+Add or remove projects, and their tags, in mani.yaml.
 
 Edits are lossless: comments, blank lines, indentation, and any
 hand-customized fields outside the touched entry are preserved
@@ -530,6 +530,29 @@ config defines as well stays a project, and is removed.
 skip the confirmation prompt
 .RE
 .RE
+.TP
+.B project tag
+Add or remove a tag of projects in mani.yaml.
+
+Only the tags of a project are edited, and of a list of tags only the line of
+the tag: comments and formatting are kept. Tags that a project gets from
+another config that defines it are edited there.
+
+.TP
+.B project tag add <tag> [project...]
+Add a tag to projects, or to the project of the current directory when none
+is given.
+
+.TP
+.B project tag clear <tag>
+Remove a tag from all projects of mani.yaml.
+
+.TP
+.B project tag remove <tag> [project...]
+Remove a tag from projects, or from the project of the current directory when
+none is given. A list of tags that is left without tags is removed, with its
+key.
+
 .TP
 .B list projects [projects] [flags]
 List projects.
