@@ -1,0 +1,10 @@
+Index: 12
+Name: Should show why a TTY command can't run in a project that doesn't exist
+WantErr: false
+Cmd:
+mani exec --tty --ignore-non-existing -p pinto pwd
+
+
+---
+error: chdir /home/test/test/tmp/golden/exec/golden-12/frontend/pinto: no such file or directory
+

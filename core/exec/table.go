@@ -126,8 +126,9 @@ func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataM
 			cmdArr: cmd.CmdArg,
 		}
 
-		if cmd.TTY {
-			return ExecTTY(cmd.Cmd, dao.MergeEnvs(client.Env, cmd.EnvList), client.Path)
+		// A dry run only shows the command
+		if cmd.TTY && !dryRun {
+			return runTTY(cmd.Cmd, dao.MergeEnvs(client.Env, cmd.EnvList), client.Path, os.Stderr)
 		}
 
 		err := RunTableCmd(args, data, dataMutex, &wg)
@@ -148,8 +149,8 @@ func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataM
 			cmdArr: task.CmdArg,
 		}
 
-		if task.TTY {
-			return ExecTTY(task.Cmd, dao.MergeEnvs(client.Env, task.EnvList), client.Path)
+		if task.TTY && !dryRun {
+			return runTTY(task.Cmd, dao.MergeEnvs(client.Env, task.EnvList), client.Path, os.Stderr)
 		}
 
 		err := RunTableCmd(args, data, dataMutex, &wg)

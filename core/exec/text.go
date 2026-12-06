@@ -84,8 +84,9 @@ func (exec *Exec) TextWork(
 			numTasks: numTasks,
 		}
 
-		if cmd.TTY {
-			return ExecTTY(cmd.Cmd, dao.MergeEnvs(client.Env, cmd.EnvList), client.Path)
+		// A dry run only shows the command
+		if cmd.TTY && !dryRun {
+			return runTTY(cmd.Cmd, dao.MergeEnvs(client.Env, cmd.EnvList), client.Path, stderr)
 		}
 
 		err := RunTextCmd(args, task.ThemeData.Stream, prefix, task.SpecData.Parallel, &wg, stdout, stderr)
@@ -109,8 +110,8 @@ func (exec *Exec) TextWork(
 			numTasks: numTasks,
 		}
 
-		if task.TTY {
-			return ExecTTY(task.Cmd, dao.MergeEnvs(client.Env, task.EnvList), client.Path)
+		if task.TTY && !dryRun {
+			return runTTY(task.Cmd, dao.MergeEnvs(client.Env, task.EnvList), client.Path, stderr)
 		}
 
 		err := RunTextCmd(args, task.ThemeData.Stream, prefix, task.SpecData.Parallel, &wg, stdout, stderr)
