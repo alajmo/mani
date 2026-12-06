@@ -484,10 +484,16 @@ func (c Config) GetTaskNameAndDesc() []string {
 	return taskNames
 }
 
+// The lookups of a task read the tasks in place: a Task is large, and copying
+// each one that is looked at made a config whose tasks reference other tasks
+// slow to load, by the square of the number of tasks.
+
+// GetTask returns a copy of the task, which the caller can change.
 func (c Config) GetTask(name string) (*Task, error) {
-	for _, cmd := range c.TaskList {
-		if name == cmd.Name {
-			return &cmd, nil
+	for i := range c.TaskList {
+		if name == c.TaskList[i].Name {
+			task := c.TaskList[i]
+			return &task, nil
 		}
 	}
 
@@ -495,7 +501,8 @@ func (c Config) GetTask(name string) (*Task, error) {
 }
 
 func (c Config) GetCommand(taskName string) (*Command, error) {
-	for _, cmd := range c.TaskList {
+	for i := range c.TaskList {
+		cmd := &c.TaskList[i]
 		if taskName == cmd.Name {
 			// Only the cmd of a task is run by a reference to it: the
 			// commands of a task would be left out, and an empty cmd run
