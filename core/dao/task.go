@@ -74,6 +74,18 @@ func (t *Task) GetContextLine() int {
 // ParseTask parses tasks and builds the correct "AST". Depending on if the data is specified inline,
 // or if it is a reference to resource, it will handle them differently.
 func (t *Task) ParseTask(config Config, taskErrors *ResourceErrors[Task]) {
+	// The env of the task, and of its commands and references to tasks
+	if err := checkEnv(t.Env); err != nil {
+		taskErrors.Errors = append(taskErrors.Errors, err)
+		t.Env = yaml.Node{}
+	}
+	for j := range t.Commands {
+		if err := checkEnv(t.Commands[j].Env); err != nil {
+			taskErrors.Errors = append(taskErrors.Errors, err)
+			t.Commands[j].Env = yaml.Node{}
+		}
+	}
+
 	if t.Shell == "" {
 		t.Shell = config.Shell
 	} else {

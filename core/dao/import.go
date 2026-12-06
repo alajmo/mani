@@ -219,6 +219,9 @@ func parseConfig(path string, dat []byte, ci *ConfigResources) ([]Import, error)
 	if err != nil {
 		return []Import{}, err
 	}
+	if err := checkEnv(config.Env); err != nil {
+		return []Import{}, err
+	}
 
 	config.Path = absPath
 	config.Dir = filepath.Dir(absPath)

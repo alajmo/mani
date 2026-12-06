@@ -229,6 +229,9 @@ func ReadConfig(configFilepath string, userConfigPath string, colorFlag bool) (C
 	if err == nil {
 		err = yaml.Unmarshal(dat, &config)
 	}
+	if err == nil {
+		err = checkEnv(config.Env)
+	}
 	if err != nil {
 		re := ResourceErrors[Config]{Resource: &config, Errors: []error{err}}
 		return config, FormatErrors(re.Resource, re.Errors)

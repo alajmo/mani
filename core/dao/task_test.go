@@ -3,6 +3,7 @@ package dao
 import (
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -542,5 +543,29 @@ func TestTask_ParseTaskInlineSpecOutput(t *testing.T) {
 		if !task.SpecData.Parallel {
 			t.Errorf("%q: the spec was not applied", tt.output)
 		}
+	}
+}
+
+// An env that is not a mapping of names to values is a config error, and not
+// a panic when it is read in pairs: the env of the config, of a task, of a
+// command, and of a reference to a task.
+func TestReadConfig_EnvThatIsNotAMapping(t *testing.T) {
+	for _, c := range []struct{ name, config, want string }{
+		{"config", "env: [a=b]\n", "env is a list"},
+		{"task", "tasks:\n  t:\n    env: [a=b]\n    cmd: echo\n", "env is a list"},
+		{"command", "tasks:\n  t:\n    commands:\n      - cmd: echo\n        env: x\n", "env is a single value"},
+		{"reference", "tasks:\n  r:\n    cmd: echo\n  t:\n    commands:\n      - task: r\n        env: [branch=main]\n", "env is a list"},
+	} {
+		path := writeConfig(t, "projects:\n  a:\n    path: .\n"+c.config)
+		_, err := ReadConfig(path, "", true)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want %q", c.name, err, c.want)
+		}
+	}
+
+	// An empty env is no env
+	path := writeConfig(t, "env:\nprojects:\n  a:\n    path: .\ntasks:\n  t:\n    env:\n    cmd: echo\n")
+	if _, err := ReadConfig(path, "", true); err != nil {
+		t.Errorf("empty env: err = %v", err)
 	}
 }
