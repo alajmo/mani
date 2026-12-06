@@ -272,6 +272,9 @@ func ListAll(ctx context.Context, opts ListOptions, run Runner) ([]Repo, bool, e
 		}
 	case HintUser:
 		repos, partial, err = fetchUserRepos(ctx, opts.Name, run)
+		if err != nil && isNotFound(err) {
+			err = fmt.Errorf("%s is not a user that the account that glab is logged in as can see on %s (%w)", opts.Name, hostOrDefault(opts.Host), err)
+		}
 	default:
 		repos, err = fetchGroupRepos(ctx, opts.Name, run)
 		// A subgroup is never a user

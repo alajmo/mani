@@ -184,6 +184,18 @@ func TestListAll_FallsBackToUser(t *testing.T) {
 	}
 }
 
+func TestListAll_NoUser(t *testing.T) {
+	f := &fakeRunner{errors: map[string]error{
+		userPage("nobody", 1): notFound(userPage("nobody", 1), "User"),
+	}}
+	_, _, err := ListAll(context.Background(), ListOptions{Name: "nobody", Hint: HintUser, Host: "gitlab.example.com"}, f.run)
+	for _, want := range []string{"nobody is not a user that the account that glab is logged in as can see on gitlab.example.com", "404 User Not Found"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to say %q", err, want)
+		}
+	}
+}
+
 func TestListAll_NeitherAGroupNorAUser(t *testing.T) {
 	f := &fakeRunner{errors: map[string]error{
 		groupPage("acme", 1): notFound(groupPage("acme", 1), "Group"),
