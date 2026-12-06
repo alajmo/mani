@@ -569,3 +569,56 @@ func TestReadConfig_EnvThatIsNotAMapping(t *testing.T) {
 		t.Errorf("empty env: err = %v", err)
 	}
 }
+
+// A reference to a task with `commands:` runs only its cmd, which is empty: it
+// is an error, and not a command that does nothing.
+func TestReadConfig_ReferenceToTaskWithCommands(t *testing.T) {
+	path := writeConfig(t, `projects:
+  a:
+    path: .
+tasks:
+  build:
+    commands:
+      - cmd: make
+  ci:
+    commands:
+      - task: build
+`)
+	_, err := ReadConfig(path, "", true)
+	if err == nil || !strings.Contains(err.Error(), "task `build` has `commands:`") {
+		t.Fatalf("err = %v, want that build has commands", err)
+	}
+}
+
+// A referenced task without a shell is run with the shell of the config, as it
+// is on its own, whether it is defined before or after the task that
+// references it.
+func TestReadConfig_ShellOfReferencedTask(t *testing.T) {
+	path := writeConfig(t, `shell: sh -c
+projects:
+  a:
+    path: .
+tasks:
+  before:
+    cmd: echo before
+  ci:
+    commands:
+      - task: before
+      - task: after
+  after:
+    cmd: echo after
+`)
+	config, err := ReadConfig(path, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := config.GetTask("ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range task.Commands {
+		if cmd.Shell != "sh -c" || cmd.ShellProgram != "sh" {
+			t.Errorf("%s: shell = %q (%q), want sh -c", cmd.TaskRef, cmd.Shell, cmd.ShellProgram)
+		}
+	}
+}

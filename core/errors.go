@@ -209,6 +209,17 @@ func (c *TaskNotFound) Error() string {
 	return fmt.Sprintf("cannot find tasks %s", tasks)
 }
 
+// TaskRefHasCommands is the error of a reference (`- task: <name>`) to a task
+// that has `commands:` and no `cmd`: only the `cmd` of a task is run by a
+// reference to it.
+type TaskRefHasCommands struct {
+	Name string
+}
+
+func (c *TaskRefHasCommands) Error() string {
+	return fmt.Sprintf("task `%s` has `commands:`, and a reference to a task (`- task: %s`) runs only its `cmd`: reference a task with `cmd`, or list its commands", c.Name, c.Name)
+}
+
 type ThemeNotFound struct {
 	Name string
 }

@@ -250,7 +250,9 @@ Below is a config file detailing all of the available options and their defaults
      # the project overrides that (a command with `tty: true` doesn't get
      # the `env` of the project). `target` and `spec` come from the
      # wrapping task (or its CLI flags), so referenced tasks compose
-     # cleanly without recursing through `mani run`.
+     # cleanly without recursing through `mani run`. A referenced task
+     # must have a `cmd` and no `commands:`: a reference to another task
+     # is an error.
      commands:
        # Inline command with a custom shell
        - name: node-example

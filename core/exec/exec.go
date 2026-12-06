@@ -272,6 +272,16 @@ func (exec *Exec) ParseTask(userArgs []string, runFlags *core.RunFlags, setRunFl
 			if err != nil {
 				return err
 			}
+			// The env of the task that the command is one of, when tasks are
+			// run together
+			ownTaskEnv := taskEnv
+			if len(cmd.TaskEnv.Content) > 0 {
+				env, err := dao.EvaluateEnv(dao.ParseNodeEnv(cmd.TaskEnv))
+				if err != nil {
+					return err
+				}
+				ownTaskEnv = dao.MergeEnvs(env, taskEnv)
+			}
 			if cmd.TaskRef != "" {
 				// The env of a referenced task holds its defaults, which the
 				// reference and the task that references it set
@@ -279,9 +289,9 @@ func (exec *Exec) ParseTask(userArgs []string, runFlags *core.RunFlags, setRunFl
 				if err != nil {
 					return err
 				}
-				exec.Tasks[i].Commands[j].EnvList = dao.MergeEnvs(userArgs, refEnv, taskEnv, cmdEnv, configEnv)
+				exec.Tasks[i].Commands[j].EnvList = dao.MergeEnvs(userArgs, refEnv, ownTaskEnv, cmdEnv, configEnv)
 			} else {
-				exec.Tasks[i].Commands[j].EnvList = dao.MergeEnvs(userArgs, cmdEnv, taskEnv, configEnv)
+				exec.Tasks[i].Commands[j].EnvList = dao.MergeEnvs(userArgs, cmdEnv, ownTaskEnv, configEnv)
 			}
 		}
 	}

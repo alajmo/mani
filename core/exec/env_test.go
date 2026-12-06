@@ -17,13 +17,7 @@ import (
 // task's. An inline command's own env overrides the task's (gh-128).
 func TestParseTask_EnvOfReferencedTask(t *testing.T) {
 	dir := t.TempDir()
-	// No user config: its env would be imported
-	t.Setenv("MANI_USER_CONFIG", "")
-	if err := os.Unsetenv("MANI_USER_CONFIG"); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	noUserConfig(t, dir)
 	config := `env:
   FROM_CONFIG: config
   OTHER: config
@@ -112,5 +106,72 @@ tasks:
 				}
 			}
 		})
+	}
+}
+
+// noUserConfig keeps the user config out of a test: its env would be imported.
+func noUserConfig(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("MANI_USER_CONFIG", "")
+	if err := os.Unsetenv("MANI_USER_CONFIG"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+}
+
+// Tasks that are run together (`mani run wrapper other`) are run as the
+// commands of one task, without an env: the commands of a task keep the env of
+// their task.
+func TestParseTask_EnvOfTasksRunTogether(t *testing.T) {
+	dir := t.TempDir()
+	noUserConfig(t, dir)
+	config := `projects:
+  a:
+    path: .
+tasks:
+  checkout:
+    env:
+      branch: ''
+    cmd: echo $branch
+  wrapper:
+    env:
+      branch: shopping
+      inline: wrapper
+    commands:
+      - task: checkout
+      - cmd: echo $inline
+`
+	path := filepath.Join(dir, "mani.yaml")
+	if err := os.WriteFile(path, []byte(config), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := dao.ReadConfig(path, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tasks, _, err := dao.ParseManyTasks([]string{"wrapper", "checkout"}, &core.RunFlags{Projects: []string{"a"}}, &core.SetRunFlags{}, &cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := Exec{Tasks: tasks, Config: cfg}
+	if err := exec.ParseTask(nil, &core.RunFlags{}, &core.SetRunFlags{}); err != nil {
+		t.Fatal(err)
+	}
+
+	cmds := exec.Tasks[0].Commands
+	if len(cmds) != 3 {
+		t.Fatalf("commands = %d, want 3: the two of wrapper, and checkout", len(cmds))
+	}
+	for i, want := range [][]string{
+		{"branch=shopping", "inline=wrapper"}, // checkout, referenced by wrapper
+		{"branch=shopping", "inline=wrapper"}, // the inline command of wrapper
+		{"branch="},                           // checkout, run on its own
+	} {
+		env := append([]string{}, cmds[i].EnvList...)
+		sort.Strings(env)
+		if !reflect.DeepEqual(env, want) {
+			t.Errorf("command %d: env = %v, want %v", i, env, want)
+		}
 	}
 }

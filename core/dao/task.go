@@ -33,6 +33,10 @@ type Command struct {
 	// which overrides the env of the task that it references
 	RefEnv yaml.Node `yaml:"-"`
 
+	// The env of the task that the command is one of, when tasks are run
+	// together (`mani run a b`) as the commands of one task
+	TaskEnv yaml.Node `yaml:"-"`
+
 	// Internal
 	ShellProgram string   `yaml:"-"` // should be in the format: <program>, example: "sh", "node"
 	CmdArg       []string `yaml:"-"` // is in the format ["-c echo hello world"] or ["-c", "echo hello world"], it includes the shell flag
@@ -108,6 +112,12 @@ func (t *Task) ParseTask(config Config, taskErrors *ResourceErrors[Task]) {
 			t.Commands[j] = *cmdRef
 			t.Commands[j].TaskRef = cmd.Task
 			t.Commands[j].RefEnv = cmd.Env
+
+			// The shell that the task is run with on its own: the one of the
+			// config, also when the task is parsed after this one
+			if t.Commands[j].Shell == "" {
+				t.Commands[j].Shell = config.Shell
+			}
 		}
 
 		if t.Commands[j].Shell == "" {
@@ -476,6 +486,12 @@ func (c Config) GetTask(name string) (*Task, error) {
 func (c Config) GetCommand(taskName string) (*Command, error) {
 	for _, cmd := range c.TaskList {
 		if taskName == cmd.Name {
+			// Only the cmd of a task is run by a reference to it: the
+			// commands of a task would be left out, and an empty cmd run
+			if cmd.Cmd == "" && len(cmd.Commands) > 0 {
+				return nil, &core.TaskRefHasCommands{Name: taskName}
+			}
+
 			cmdRef := &Command{
 				Name:    cmd.Name,
 				Desc:    cmd.Desc,
@@ -593,7 +609,12 @@ func ParseManyTasks(
 			cmd := task.ConvertTaskToCommand()
 			parentTask.Commands = append(parentTask.Commands, cmd)
 		} else if len(task.Commands) > 0 {
-			parentTask.Commands = append(parentTask.Commands, task.Commands...)
+			// The commands keep the env of their task, which the task they
+			// are run under doesn't have
+			for _, cmd := range task.Commands {
+				cmd.TaskEnv = task.Env
+				parentTask.Commands = append(parentTask.Commands, cmd)
+			}
 		}
 	}
 

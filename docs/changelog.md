@@ -10,6 +10,9 @@
 
 - An `env` that is not a mapping of names to values (`env: [branch=main]`), of the config, a task, a command or a reference to a task, is a config error: mani panicked
 - The `env` of a task that is referenced with `commands: - task: <name>` gives defaults, which the `env` of the task that references it overrides [#128](https://github.com/alajmo/mani/issues/128). This changes what v0.33.0 and v0.34.0 do, where the referenced task's own `env` took precedence: a variable that both tasks set now has the value of the task that references it, as before v0.33.0, which dropped the referenced task's `env`.
+- `mani run a b` runs the commands of a task with `commands:` with the `env` of that task: they were run without it
+- A task referenced with `commands: - task: <name>` without a `shell` is run with the `shell` of the config, as it is on its own: it was run with bash when it was defined after the task that references it
+- A reference to a task with `commands:` (`- task: <name>`) is an error: it ran an empty command, which did nothing, without a word. Reference a task with `cmd`, or list its commands
 
 ## 0.34.0
 
