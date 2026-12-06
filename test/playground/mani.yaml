@@ -68,9 +68,9 @@ tasks:
     desc: git status
     target: tap-report
     spec:
-      output: text
+      output: stream
     commands:
-      - mcd: git status
+      - cmd: git status
       - cmd: git branch
     cmd: echo done
 
@@ -81,7 +81,7 @@ tasks:
       FOO: bar
     target: tap-report
     spec:
-      output: text
+      output: stream
     commands:
       - task: echo
       - cmd: echo lala
