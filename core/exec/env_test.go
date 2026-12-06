@@ -13,9 +13,17 @@ import (
 
 // The env of a task that is referenced with `task:` holds defaults: the env of
 // the task that references it overrides it, and env given on the command line
-// overrides both. An inline command's own env overrides the task's (gh-128).
+// overrides both. The env written on the reference overrides the wrapping
+// task's. An inline command's own env overrides the task's (gh-128).
 func TestParseTask_EnvOfReferencedTask(t *testing.T) {
 	dir := t.TempDir()
+	// No user config: its env would be imported
+	t.Setenv("MANI_USER_CONFIG", "")
+	if err := os.Unsetenv("MANI_USER_CONFIG"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
 	config := `env:
   FROM_CONFIG: config
   OTHER: config
@@ -38,6 +46,9 @@ tasks:
         env:
           inline: command
         cmd: echo $inline
+      - task: checkout
+        env:
+          branch: reference
 `
 	path := filepath.Join(dir, "mani.yaml")
 	if err := os.WriteFile(path, []byte(config), 0644); err != nil {
@@ -49,18 +60,22 @@ tasks:
 		userArgs  []string
 		reference []string
 		inline    []string
+		withEnv   []string
 	}{
 		{
 			name: "the wrapping task sets the env of the referenced task",
 			// OTHER is set by the referenced task, over the config
 			reference: []string{"FROM_CONFIG=config", "OTHER=checkout", "branch=shopping", "inline=wrapper"},
 			inline:    []string{"FROM_CONFIG=config", "OTHER=config", "branch=shopping", "inline=command"},
+			// The env on the reference overrides the wrapping task's
+			withEnv: []string{"FROM_CONFIG=config", "OTHER=checkout", "branch=reference", "inline=wrapper"},
 		},
 		{
 			name:      "the command line sets both",
 			userArgs:  []string{"branch=cli", "inline=cli"},
 			reference: []string{"FROM_CONFIG=config", "OTHER=checkout", "branch=cli", "inline=cli"},
 			inline:    []string{"FROM_CONFIG=config", "OTHER=config", "branch=cli", "inline=cli"},
+			withEnv:   []string{"FROM_CONFIG=config", "OTHER=checkout", "branch=cli", "inline=cli"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -88,6 +103,7 @@ tasks:
 			}{
 				{"reference", cmds[0].EnvList, c.reference},
 				{"inline", cmds[1].EnvList, c.inline},
+				{"reference with env", cmds[2].EnvList, c.withEnv},
 			} {
 				env := append([]string{}, got.env...)
 				sort.Strings(env)

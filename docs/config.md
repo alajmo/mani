@@ -231,8 +231,9 @@ tasks:
     # Multiple commands. Use either `cmd` or `commands`, not both.
     # Each entry is either an inline command or a reference to another
     # task via `task:`. When referencing a task, its `cmd`/`shell` are
-    # reused, and its `env` gives defaults: the `env` of the wrapping
-    # task (and env given on the command line) overrides it. `target`
+    # reused, and its `env` gives defaults: the `env` written on the
+    # reference, then the `env` of the wrapping task, override it (env
+    # given on the command line overrides all of them). `target`
     # and `spec` come from the wrapping task (or its CLI flags), so
     # referenced tasks compose cleanly without recursing through
     # `mani run`.
@@ -244,6 +245,11 @@ tasks:
 
       # Reference to another task defined above
       - task: simple-1
+
+      # Reference with env of its own, for this reference only
+      - task: simple-1
+        env:
+          branch: main
 
 # List of themes
 # Styling Options:

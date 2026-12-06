@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+### Features
+
+- A reference to a task in `commands:` takes an `env:` of its own (`- task: checkout` with `env: {branch: main}`), which overrides the `env` of the referenced task and of the task that references it. It was ignored.
+
 ### Fixes
 
-- The `env` of a task that is referenced with `commands: - task: <name>` gives defaults, which the `env` of the task that references it overrides: the referenced task's own `env` took precedence [#128](https://github.com/alajmo/mani/issues/128)
+- The `env` of a task that is referenced with `commands: - task: <name>` gives defaults, which the `env` of the task that references it overrides [#128](https://github.com/alajmo/mani/issues/128). This changes what v0.33.0 and v0.34.0 do, where the referenced task's own `env` took precedence: a variable that both tasks set now has the value of the task that references it, as before v0.33.0, which dropped the referenced task's `env`.
 
 ## 0.34.0
 

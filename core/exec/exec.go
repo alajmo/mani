@@ -190,7 +190,11 @@ func (exec *Exec) SetClients(
 // 4. Configuration level variables
 //
 // A command that references another task (`task:`) takes the env of that
-// task as defaults: the env of the task that references it overrides it.
+// task as defaults: the env written on the reference, then the env of the
+// task that references it, override it.
+//
+// The env of the project is put above all of these when the command is run
+// (MergeEnvs(client.Env, cmd.EnvList)), user provided arguments included.
 func (exec *Exec) ParseTask(userArgs []string, runFlags *core.RunFlags, setRunFlags *core.SetRunFlags) error {
 	configEnv, err := dao.EvaluateEnv(exec.Config.EnvList)
 	if err != nil {
@@ -269,8 +273,12 @@ func (exec *Exec) ParseTask(userArgs []string, runFlags *core.RunFlags, setRunFl
 			}
 			if cmd.TaskRef != "" {
 				// The env of a referenced task holds its defaults, which the
-				// task that references it sets
-				exec.Tasks[i].Commands[j].EnvList = dao.MergeEnvs(userArgs, taskEnv, cmdEnv, configEnv)
+				// reference and the task that references it set
+				refEnv, err := dao.EvaluateEnv(dao.ParseNodeEnv(cmd.RefEnv))
+				if err != nil {
+					return err
+				}
+				exec.Tasks[i].Commands[j].EnvList = dao.MergeEnvs(userArgs, refEnv, taskEnv, cmdEnv, configEnv)
 			} else {
 				exec.Tasks[i].Commands[j].EnvList = dao.MergeEnvs(userArgs, cmdEnv, taskEnv, configEnv)
 			}

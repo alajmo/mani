@@ -29,6 +29,10 @@ type Command struct {
 	Env     yaml.Node `yaml:"env"`
 	EnvList []string  `yaml:"-"`
 
+	// The env written on the reference to a task (`- task: x` with `env:`),
+	// which overrides the env of the task that it references
+	RefEnv yaml.Node `yaml:"-"`
+
 	// Internal
 	ShellProgram string   `yaml:"-"` // should be in the format: <program>, example: "sh", "node"
 	CmdArg       []string `yaml:"-"` // is in the format ["-c echo hello world"] or ["-c", "echo hello world"], it includes the shell flag
@@ -91,6 +95,7 @@ func (t *Task) ParseTask(config Config, taskErrors *ResourceErrors[Task]) {
 
 			t.Commands[j] = *cmdRef
 			t.Commands[j].TaskRef = cmd.Task
+			t.Commands[j].RefEnv = cmd.Env
 		}
 
 		if t.Commands[j].Shell == "" {
@@ -301,7 +306,11 @@ func ParseTasksEnv(tasks []Task) {
 			envs, err = ParseTaskEnv(tasks[i].Commands[j].Env, []string{}, []string{}, []string{})
 			core.CheckIfError(err)
 
-			tasks[i].Commands[j].EnvList = envs
+			// The env on the reference to a task overrides the env of the task
+			refEnv, err := EvaluateEnv(ParseNodeEnv(tasks[i].Commands[j].RefEnv))
+			core.CheckIfError(err)
+
+			tasks[i].Commands[j].EnvList = MergeEnvs(refEnv, envs)
 		}
 	}
 }
