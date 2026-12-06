@@ -1,0 +1,32 @@
+# Set to true for 'mani refresh' to add the git repositories that are cloned
+# here, as 'mani init --auto-discovery' does.
+auto_discovery: false
+
+sources:
+  - source: gitlab-group/acme/backend
+    host: gitlab.com
+    limit: 1000
+    protocol: https
+    tags_from: [archived, fork, visibility, topics]
+    exclude:
+      archived: false
+      forks: false
+
+projects:
+  api:
+    url: https://gitlab.com/acme/backend/api.git
+    desc: The API
+    tags:
+      - internal
+      - go
+  
+  legacy:
+    url: https://gitlab.com/acme/backend/legacy.git
+    tags:
+      - archived
+      - private
+  
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

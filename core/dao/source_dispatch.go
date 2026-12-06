@@ -8,6 +8,7 @@ import (
 
 	"github.com/alajmo/mani/core/provider/gitea"
 	"github.com/alajmo/mani/core/provider/github"
+	"github.com/alajmo/mani/core/provider/gitlab"
 	"github.com/alajmo/mani/core/sources"
 )
 
@@ -20,6 +21,8 @@ func CheckProviderCLI(s sources.Source) error {
 		return github.CheckGhAvailable()
 	case "gitea":
 		return gitea.CheckGtAvailable()
+	case "gitlab":
+		return gitlab.CheckGlabAvailable()
 	}
 	return fmt.Errorf("source %q has no recognized provider", s.Source)
 }
@@ -64,7 +67,9 @@ type sourceRepos struct {
 
 // add appends a repo to the listing, with what is known of it: whether it is
 // archived or a fork, and its topics (also when the source doesn't write them
-// as tags), which its `exclude:` block may leave it out by.
+// as tags), which its `exclude:` block may leave it out by. The project is
+// named after the path of the repo within the source, which its `exclude:`
+// block leaves it out by as well.
 func (l *sourceRepos) add(s sources.Source, p Project, archived, fork bool, topics []string) {
 	l.Projects = append(l.Projects, p)
 
@@ -168,8 +173,56 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 			listed.add(s, p, r.Archived, r.Fork, r.Topics)
 		}
 		return listed, nil
+
+	case "gitlab":
+		// A source without a host is listed from the one that glab is set to
+		if err := setHost(ctx, &s); err != nil {
+			return sourceRepos{}, err
+		}
+		listOpts := s.ToGitLabListOptions()
+		repos, partial, err := gitlab.ListAll(ctx, listOpts, nil)
+		if err != nil {
+			return sourceRepos{}, err
+		}
+		mapOpts := s.ToGitLabMapOptions()
+		// The protocol that glab is set to for the host that is listed
+		if mapOpts.Protocol == "" && len(repos) > 0 {
+			if mapOpts.Protocol, err = gitlab.GitProtocol(ctx, listOpts.Host, nil); err != nil {
+				return sourceRepos{}, protocolError(err)
+			}
+		}
+		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial, Protocol: mapOpts.Protocol}
+		for _, r := range repos {
+			// A self-managed instance may be served under a path
+			// (https://host/gitlab)
+			if host, path := instancePathOf(r.CloneURL, r.PathWithNamespace); path != "" {
+				if listed.Paths == nil {
+					listed.Paths = map[string]string{}
+				}
+				listed.Paths[host] = path
+			}
+			listed.addSSHHost(r.SSHURL, r.CloneURL)
+			p := applySourcePath(s, ProjectFromGitLabRepo(r, mapOpts))
+			listed.add(s, p, r.Archived, r.Fork(), r.RepoTopics())
+		}
+		return listed, nil
 	}
 	return sourceRepos{}, fmt.Errorf("source %q has no recognized provider", s.Source)
+}
+
+// setHost sets the host of a GitLab source without one to the host that glab
+// is set to: GITLAB_HOST, or the host of its config. It fails when that is not
+// a host, which glab would be given as it is, and a refresh would refuse once
+// it is written to the source.
+func setHost(ctx context.Context, s *sources.Source) error {
+	if s.Provider() != "gitlab" || s.HostName != "" {
+		return nil
+	}
+	s.HostName = gitlab.Host(ctx, nil)
+	if err := s.Validate(); err != nil {
+		return fmt.Errorf("the host that %s is listed from is not valid: %w. It is the host that glab is set to (GITLAB_HOST, GITLAB_URI, GL_HOST, else 'glab config get host --global'): set it to a host of letters, digits and . - _ : / alone (GITLAB_HOST=gitlab.example.com)", s.Label(), err)
+	}
+	return nil
 }
 
 // protocolError says how to do without the protocol of the provider's CLI,

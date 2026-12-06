@@ -32,10 +32,21 @@ Supported providers:
   - github/<name>                 auto-detect org or user           (requires 'gh')
   - github-org/<name>             explicit organization             (requires 'gh')
   - github-user/<name>            explicit user                     (requires 'gh')
+  - gitlab/<name>                 auto-detect group or user         (requires 'glab')
+  - gitlab-group/<name>           explicit group, or a subgroup:
+                                  gitlab-group/<group>/<subgroup>   (requires 'glab')
+  - gitlab-user/<name>            explicit user                     (requires 'glab')
   - gitea/<name>, forgejo/<name>,
     codeberg/<name>               auto-detect (all Gitea-compatible) (requires 'gt')
   - gitea-org/<name>, forgejo-org/<name>, codeberg-org/<name>        (requires 'gt')
   - gitea-user/<name>, forgejo-user/<name>, codeberg-user/<name>    (requires 'gt')
+
+'glab' is the GitLab CLI (https://gitlab.com/gitlab-org/cli). gitlab/ lists the
+repositories of the host that glab is set to: GITLAB_HOST, else the host of its
+config, else gitlab.com. It is written to the 'host:' of the source, so that
+'mani refresh' lists the same instance on every machine. The repositories of a
+group are those of its subgroups as well: a repository is named after its path
+in the group (backend/api), and is cloned in that directory.
 
 'gt' is the Gitea CLI (https://gitea.com/gitea/cli). codeberg/ lists the
 repositories of codeberg.org, with gt's account there ('gt auth login --host
@@ -71,7 +82,8 @@ in shows: it is listed, with the command that adds it, as a repository that
 the token of the provider's CLI can't see is missing from the listing as well.
 
 The projects get the URL that the provider's CLI clones with: its git_protocol
-('gh config get git_protocol -h github.com', 'gt config get git_protocol'),
+('gh config get git_protocol -h github.com', 'glab config get git_protocol
+--host gitlab.com', 'gt config get git_protocol'),
 ssh or https, unless --protocol is given. It is written to the 'protocol:' of
 the source, so that 'mani refresh' gives new projects the same URLs on every
 machine.
@@ -93,6 +105,12 @@ probe and go directly to the right endpoint.`,
 
   # Initialize from a Codeberg user
   mani init --source codeberg/some-user
+
+  # Initialize from a GitLab group, with its subgroups
+  mani init --source gitlab/my-group
+
+  # Initialize from a GitLab subgroup
+  mani init --source gitlab/my-group/backend
 
   # Initialize from a GitHub org, placing all repos under a common path
   mani init --source github/my-org --source-path my-org
@@ -171,7 +189,7 @@ probe and go directly to the right endpoint.`,
 	cmd.Flags().BoolVar(&initFlags.AutoDiscovery, "auto-discovery", true, "discover local Git repositories and add them to mani.yaml (off with --source, unless given)")
 	cmd.Flags().BoolVarP(&initFlags.SyncGitignore, "sync-gitignore", "g", true, "synchronize .gitignore file")
 
-	cmd.Flags().StringVar(&initFlags.Source, "source", "", "remote source to scaffold projects from (e.g. github/my-org, gitea/foo, codeberg/joe)")
+	cmd.Flags().StringVar(&initFlags.Source, "source", "", "remote source to scaffold projects from (e.g. github/my-org, gitlab/my-group, gitea/foo, codeberg/joe)")
 	cmd.Flags().StringVar(&initFlags.SourcePath, "source-path", "", "common path prefix under which the source's projects are placed")
 	cmd.Flags().IntVar(&initFlags.Limit, "limit", 1000, "maximum number of repositories to add from the remote source (excluded ones don't count)")
 	cmd.Flags().StringVar(&initFlags.Protocol, "protocol", "", "the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)")

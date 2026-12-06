@@ -29,7 +29,11 @@ func TestParse(t *testing.T) {
 		{"github", "", "expected <provider>/<name>"},
 		{"github/", "", "expected <provider>/<name>"},
 		{"/my-org", "", "expected <provider>/<name>"},
-		{"gitlab/my-group", "", "unsupported source provider"},
+		{"gitlab/my-group", "gitlab/my-group", ""},
+		{"gitlab-group/my-group", "gitlab-group/my-group", ""},
+		{"gitlab-user/joe", "gitlab-user/joe", ""},
+		{"bitbucket/my-org", "", "unsupported source provider"},
+		{"gitlab-org/my-group", "", "unsupported source provider"},
 		{"github-team/x", "", "unsupported source provider"},
 
 		// Only the names that the provider allows for a user or organization
@@ -45,6 +49,17 @@ func TestParse(t *testing.T) {
 		{"github/-acme", "", `"-acme" is not a user or organization name`},
 		{"gitea/.acme", "", `it takes letters, digits, -, _ and .,`},
 		{"gitea/acme/x", "", `"acme/x" is not a user or organization name`},
+
+		// A group of GitLab may be a subgroup, and a name may start with a _
+		{"gitlab/acme/backend", "gitlab/acme/backend", ""},
+		{"gitlab-group/acme/backend/api_v2.x", "gitlab-group/acme/backend/api_v2.x", ""},
+		{"gitlab/_acme", "gitlab/_acme", ""},
+		{"gitlab/acme/", "", `invalid source "gitlab/acme/": "acme/" is not a user or organization name: it takes letters, digits, -, _ and ., and starts with a letter, a digit or _; a subgroup follows its group after a / (acme/backend)`},
+		{"gitlab/acme//backend", "", `"acme//backend" is not a user or organization name`},
+		{"gitlab/acme/..", "", `"acme/.." is not a user or organization name`},
+		{"gitlab/-acme", "", `"-acme" is not a user or organization name`},
+		{"gitlab/acme?x=1", "", `"acme?x=1" is not a user or organization name`},
+		{"gitlab-user/joe/x", "", `invalid source "gitlab-user/joe/x": "joe/x" is not a user or organization name: it takes letters, digits, -, _ and ., and starts with a letter, a digit or _`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.in, func(t *testing.T) {
@@ -78,6 +93,9 @@ func TestSource_ProviderNameHint(t *testing.T) {
 		{"forgejo/my-org", "gitea", "my-org", ""},     // canonicalized
 		{"codeberg/joe", "gitea", "joe", ""},          // canonicalized
 		{"codeberg-user/joe", "gitea", "joe", "user"}, // canonicalized + hint
+		{"gitlab/acme", "gitlab", "acme", ""},
+		{"gitlab-group/acme/backend", "gitlab", "acme/backend", "org"},
+		{"gitlab-user/joe", "gitlab", "joe", "user"},
 		{"", "", "", ""},
 	}
 	for _, tc := range cases {
@@ -297,6 +315,99 @@ func TestSource_Excludes(t *testing.T) {
 	}
 	if !s.ExcludesRepo("legacy-api") || s.ExcludesRepo("deprecated") {
 		t.Error("ExcludesRepo should only match by name")
+	}
+}
+
+func TestSource_ExcludesRepoOfASubgroup(t *testing.T) {
+	// The name of a repo of a GitLab subgroup is its path in the group
+	s := Source{Source: "gitlab/acme", Exclude: Exclude{Repos: []string{"sandbox", "Legacy/*"}}}
+	// A pattern of a path matches the path, not the name of the repo, and
+	// only the subgroups that the path starts with
+	exact := Source{Source: "gitlab/acme", Exclude: Exclude{Repos: []string{"backend/api"}}}
+	for repo, want := range map[string]bool{"backend/api": true, "backend/api/x": true, "api": false, "other/backend/api": false} {
+		if got := exact.ExcludesRepo(repo); got != want {
+			t.Errorf("ExcludesRepo(%q) of backend/api = %v, want %v", repo, got, want)
+		}
+	}
+	// A pattern that ends with a / leaves out what is in the subgroup
+	dir := Source{Source: "gitlab/acme", Exclude: Exclude{Repos: []string{"Backend/"}}}
+	for repo, want := range map[string]bool{"backend/api": true, "backend/team/api": true, "backend": false, "api": false, "other/backend/api": false} {
+		if got := dir.ExcludesRepo(repo); got != want {
+			t.Errorf("ExcludesRepo(%q) of backend/ = %v, want %v", repo, got, want)
+		}
+	}
+	for repo, want := range map[string]bool{
+		"sandbox":          true,
+		"team/sandbox":     true, // by the name of the repo itself
+		"legacy/api":       true, // by its path
+		"legacy/team/api":  true, // in a subgroup of legacy
+		"legacy":           false,
+		"api":              false,
+		"team/sandbox-two": false,
+		"team/legacy/api":  false,
+	} {
+		if got := s.ExcludesRepo(repo); got != want {
+			t.Errorf("ExcludesRepo(%q) = %v, want %v", repo, got, want)
+		}
+	}
+}
+
+func TestSource_HostOfAGitLabSource(t *testing.T) {
+	for _, c := range []struct {
+		src, host, wantErr string
+	}{
+		{"gitlab/acme", "gitlab.example.com", ""},
+		{"gitlab/acme", "gitlab.example.com:8443", ""},
+		{"gitlab/acme", "example.com/gitlab", ""},
+		{"gitlab/acme", "https://gitlab.example.com", "without https://"},
+		{"gitlab/acme", "gitlab.example.com/", "without https://"},
+		{"gitlab/acme", "-x", "without https://"},
+		{"gitlab/acme", "gitlab example.com", "without https://"},
+		{"gitlab/acme", "gitlab.example.com:abc", "without https://"}, // the port is no number
+		{"gitlab/acme", "gitlab.example.com:", "without https://"},
+		{"gitlab/acme", "a:b:c", "without https://"},
+		{"gitlab/acme", ":8443", "without https://"},
+		{"gitlab/acme", "..", "without https://"},
+		{"gitlab/acme", "gitlab..example.com", "without https://"},
+		{"gitlab/acme", "localhost:8080/gitlab", ""},
+		{"github/acme", "github.example.com", "host is only for gitlab sources"},
+	} {
+		s := Source{Source: c.src, HostName: c.host}
+		err := s.Validate()
+		if c.wantErr == "" && err != nil || c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)) {
+			t.Errorf("%s with host %q: err = %v, want %q", c.src, c.host, err, c.wantErr)
+		}
+	}
+
+	s := Source{Source: "gitlab/acme", HostName: "gitlab.example.com"}
+	if s.Host() != "gitlab.example.com" || s.ToGitLabListOptions().Host != "gitlab.example.com" {
+		t.Errorf("host = %q, list host = %q", s.Host(), s.ToGitLabListOptions().Host)
+	}
+	if got := (Source{Source: "gitlab/acme"}).ToGitLabListOptions().Host; got != "" {
+		t.Errorf("host = %q, want none: the one that glab is set to", got)
+	}
+
+	var srcs []Source
+	if err := yaml.Unmarshal([]byte("- source: gitlab/acme\n  host:\n"), &srcs); err == nil || !strings.Contains(err.Error(), "host has no value") {
+		t.Errorf("err = %v, want that host has no value", err)
+	}
+	if err := yaml.Unmarshal([]byte("- source: gitlab/acme\n  host: gitlab.example.com\n"), &srcs); err != nil || srcs[0].HostName != "gitlab.example.com" {
+		t.Errorf("err = %v, sources = %+v", err, srcs)
+	}
+}
+
+func TestSource_ToGitLabOptions(t *testing.T) {
+	s := Source{Source: "gitlab-group/acme/backend", Limit: 5, Protocol: "https", TagsFrom: &[]string{"topics"}}
+	list := s.ToGitLabListOptions()
+	if list.Name != "acme/backend" || list.Hint != "org" || list.Limit != 5 || list.Excludes == nil {
+		t.Errorf("list options = %+v", list)
+	}
+	if list.Archived == nil || *list.Archived || list.Fork != nil {
+		t.Errorf("archived repos are left out, and forks added: %+v", list)
+	}
+	m := s.ToGitLabMapOptions()
+	if m.Owner != "acme/backend" || m.Protocol != "https" || !m.NoArchivedTag || !m.NoForkTag || !m.NoVisibilityTag || m.NoTopicTags {
+		t.Errorf("map options = %+v", m)
 	}
 }
 

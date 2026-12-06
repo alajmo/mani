@@ -562,6 +562,9 @@ func initProjectItem(p Project) string {
 // initSourceItem is a source as `mani init` writes it, under `sources:`.
 func initSourceItem(s sources.Source) string {
 	txt := "- source: " + yamlQuote(s.Source)
+	if s.HostName != "" {
+		txt += "\n    host: " + yamlQuote(s.HostName)
+	}
 	if s.Limit > 0 {
 		txt += fmt.Sprintf("\n    limit: %d", s.Limit)
 	}
@@ -676,6 +679,15 @@ func InitMani(args []string, initFlags core.InitFlags) ([]Project, []Conflict, e
 		}
 
 		if err := CheckProviderCLI(src); err != nil {
+			return []Project{}, nil, err
+		}
+
+		// The host that a GitLab source is listed from is written to it, so
+		// that a refresh lists the same instance on every machine. It comes
+		// from the environment (GITLAB_HOST) or the config of glab, and is
+		// checked before anything is listed: a host that a refresh would
+		// refuse is not written.
+		if err := setHost(context.Background(), &src); err != nil {
 			return []Project{}, nil, err
 		}
 

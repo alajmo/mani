@@ -29,7 +29,7 @@ func TestInitSource(t *testing.T) {
 		{
 			TestName:   "Error on unsupported source provider",
 			InputFiles: []string{},
-			TestCmd:    "mani init --source gitlab/acme --color=false",
+			TestCmd:    "mani init --source bitbucket/acme --color=false",
 			WantErr:    true,
 		},
 
@@ -205,6 +205,37 @@ func TestInitSource(t *testing.T) {
 			rm -rf old
 			`,
 			WantErr: false,
+		},
+
+		{
+			// The repos of the subgroup backend are named after their path in
+			// the group, and go in a directory of the subgroup
+			TestName:   "Initialize from a GitLab group, with its subgroups",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source gitlab/acme --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "Initialize from a GitLab subgroup, with its archived repos and https URLs",
+			InputFiles: []string{},
+			TestCmd:    "GLAB_MOCK_GIT_PROTOCOL=https mani init --source gitlab-group/acme/backend --exclude-archived=false --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "Initialize from a GitLab group, leaving out a subgroup and the forks",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source gitlab/acme --exclude-repos 'backend/*' --exclude-forks --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			// Neither a group nor a user
+			TestName:   "Error on a GitLab group that is not found",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source gitlab/nope --sync-gitignore=false --color=false",
+			WantErr:    true,
 		},
 	}
 
