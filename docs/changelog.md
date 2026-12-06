@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.35.1
+
 ### Fixes
 
 - A `--paths` pattern with `**` is matched a directory at a time, as one without it is: a `?` matched a `/`, a `.` matched any character, an escaped `*` before `*/` (`a\**/b`) was an error from the regular expression it was turned into, and a pattern with a class that `**` patterns took but others didn't (`**/[a-]-x`) failed with `syntax error in pattern`. A malformed pattern is an error that says so, before any project is matched
