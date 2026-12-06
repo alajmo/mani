@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.34.0
+
 ### Features
 
 - Added GitLab sources: `mani init --source gitlab/<group>` lists a group with its subgroups, or a user, through the [`glab`](https://gitlab.com/gitlab-org/cli) CLI. A repository of a subgroup is named after its path in the group (`backend/api`), and a subgroup is a source of its own (`gitlab/my-group/backend`) [#103](https://github.com/alajmo/mani/issues/103)

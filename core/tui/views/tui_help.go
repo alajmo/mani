@@ -8,7 +8,7 @@ import (
 	"github.com/rivo/tview"
 )
 
-var Version = "v0.33.0"
+var Version = "v0.34.0"
 
 func ShowHelpModal() {
 	t, table := createShortcutsTable()
