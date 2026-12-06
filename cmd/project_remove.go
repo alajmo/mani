@@ -82,7 +82,7 @@ config defines as well stays a project, and is removed.`,
 			if *configErr != nil || len(args) == 1 {
 				return []string{}, cobra.ShellCompDirectiveNoFileComp
 			}
-			return config.GetProjectNames(), cobra.ShellCompDirectiveNoFileComp
+			return config.GetProjectNameAndDesc(), cobra.ShellCompDirectiveNoFileComp
 		},
 		DisableAutoGenTag: true,
 	}

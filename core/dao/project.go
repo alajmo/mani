@@ -520,10 +520,12 @@ func (c Config) GetProjectPaths() []string {
 	return dirs
 }
 
-func (c Config) GetProjectNames() []string {
+// GetProjectNameAndDesc returns the shell completions of the project names,
+// with their descriptions
+func (c Config) GetProjectNameAndDesc() []string {
 	names := []string{}
 	for _, project := range c.ProjectList {
-		names = append(names, project.Name)
+		names = append(names, completionWithDesc(project.Name, project.Desc))
 	}
 
 	return names

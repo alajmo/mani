@@ -7,6 +7,7 @@
 - A reference to a task in `commands:` takes an `env:` of its own (`- task: checkout` with `env: {branch: main}`), which overrides the `env` of the referenced task and of the task that references it, and a `name`, `desc`, `shell` and `tty` of its own: `name`, `desc` and `shell` override those of the referenced task, and `tty: true` runs it with a TTY, as on an inline command. They were ignored.
 - An Overview button in the TUI, next to Help, shows the config files that are read (the config, the user config and the imports), and how many projects, tasks, tags, paths, specs, targets, themes and env variables there are
 - The panes of the TUI show how many items a filter leaves, out of how many there are: `Projects (3/10)`. They showed the number of all items
+- Shell completion of project names shows their `desc`, for `describe projects`, `list projects`, `edit project`, `project rm`, `sync`, and `--projects` of `run` and `exec`, as the completion of task names for `run` did. So does the completion of task names for `describe tasks`, `list tasks` and `edit task`
 
 ### Breaking
 
@@ -19,6 +20,7 @@
 - The `env` of a task that is referenced with `commands: - task: <name>` gives defaults, which the `env` of the task that references it overrides [#128](https://github.com/alajmo/mani/issues/128). This changes what v0.33.0 and v0.34.0 do, where the referenced task's own `env` took precedence: a variable that both tasks set now has the value of the task that references it, as before v0.33.0, which dropped the referenced task's `env`.
 - `mani run a b` runs the commands of a task with `commands:` with the `env` of that task: they were run without it. A task with both `cmd` and `commands:` runs both, as on its own: its `commands` were left out
 - A task referenced with `commands: - task: <name>` without a `shell` is run with the `shell` of the config, as it is on its own: it was run with bash when it was defined after the task that references it
+- A `desc` of more than one line, of a task, broke the shell completion of task names: each of its lines was a completion. A completion shows the first line of the `desc`
 
 ## 0.34.0
 

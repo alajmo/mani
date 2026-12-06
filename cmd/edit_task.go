@@ -34,7 +34,7 @@ func editTask(config *dao.Config, configErr *error) *cobra.Command {
 				return []string{}, cobra.ShellCompDirectiveDefault
 			}
 
-			values := config.GetTaskNames()
+			values := config.GetTaskNameAndDesc()
 			return values, cobra.ShellCompDirectiveNoFileComp
 		},
 		DisableAutoGenTag: true,

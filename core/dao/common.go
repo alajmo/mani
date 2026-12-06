@@ -13,6 +13,19 @@ import (
 	"github.com/alajmo/mani/core"
 )
 
+// completionWithDesc is the shell completion of a name with its description,
+// as cobra takes it: "<name>\t<desc>". A completion is a line, so the
+// description is its first line, and a name without a description is the name
+// alone.
+func completionWithDesc(name string, desc string) string {
+	desc, _, _ = strings.Cut(strings.TrimSpace(desc), "\n")
+	desc = strings.TrimSpace(strings.ReplaceAll(desc, "\t", " "))
+	if desc == "" {
+		return name
+	}
+	return name + "\t" + desc
+}
+
 // Resource Errors
 
 type ResourceErrors[T any] struct {

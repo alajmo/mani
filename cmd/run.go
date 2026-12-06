@@ -126,7 +126,7 @@ The tasks are specified in a mani.yaml file along with the projects you can targ
 		if *configErr != nil {
 			return []string{}, cobra.ShellCompDirectiveDefault
 		}
-		projects := config.GetProjectNames()
+		projects := config.GetProjectNameAndDesc()
 		return projects, cobra.ShellCompDirectiveDefault
 	})
 	core.CheckIfError(err)
