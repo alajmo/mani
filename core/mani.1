@@ -941,10 +941,12 @@ Below is a config file detailing all of the available options and their defaults
 
      # Multiple commands. Use either `cmd` or `commands`, not both.
      # Each entry is either an inline command or a reference to another
-     # task via `task:`. When referencing a task, only its `cmd`/`shell`
-     # are reused — `target`, `spec` and `env` come from the wrapping
-     # task (or its CLI flags), so referenced tasks compose cleanly
-     # without recursing through `mani run`.
+     # task via `task:`. When referencing a task, its `cmd`/`shell` are
+     # reused, and its `env` gives defaults: the `env` of the wrapping
+     # task (and env given on the command line) overrides it. `target`
+     # and `spec` come from the wrapping task (or its CLI flags), so
+     # referenced tasks compose cleanly without recursing through
+     # `mani run`.
      commands:
        # Inline command with a custom shell
        - name: node-example

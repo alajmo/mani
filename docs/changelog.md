@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixes
+
+- The `env` of a task that is referenced with `commands: - task: <name>` gives defaults, which the `env` of the task that references it overrides: the referenced task's own `env` took precedence [#128](https://github.com/alajmo/mani/issues/128)
+
 ## 0.34.0
 
 ### Features
