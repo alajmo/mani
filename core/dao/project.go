@@ -523,9 +523,17 @@ func (c Config) GetProjectPaths() []string {
 // GetProjectNameAndDesc returns the shell completions of the project names,
 // with their descriptions
 func (c Config) GetProjectNameAndDesc() []string {
+	return c.GetProjectNameAndDescWhere(nil)
+}
+
+// GetProjectNameAndDescWhere is GetProjectNameAndDesc for the projects that keep
+// returns true for, or all of them when keep is nil.
+func (c Config) GetProjectNameAndDescWhere(keep func(Project) bool) []string {
 	names := []string{}
 	for _, project := range c.ProjectList {
-		names = append(names, completionWithDesc(project.Name, project.Desc))
+		if keep == nil || keep(project) {
+			names = append(names, completionWithDesc(project.Name, project.Desc))
+		}
 	}
 
 	return names

@@ -177,19 +177,27 @@ func genMan(header *genManHeaders, cmd *cobra.Command, cmds ...*cobra.Command) [
 			manCommand(cbuf, c)
 		}
 
-		if len(c.Commands()) > 0 {
-			for _, cc := range c.Commands() {
-				// Don't include help command
-				if cc.Name() != "help" {
-					manCommand(cbuf, cc)
-				}
-			}
+		for _, cc := range subCommands(c) {
+			manCommand(cbuf, cc)
 		}
 
 		buf.Write(cbuf.Bytes())
 	}
 
 	return buf.Bytes()
+}
+
+// subCommands returns the commands under c, the commands under those after
+// each (project tag, then project tag add), without the help command.
+func subCommands(c *cobra.Command) []*cobra.Command {
+	var out []*cobra.Command
+	for _, cc := range c.Commands() {
+		if cc.Name() != "help" {
+			out = append(out, cc)
+			out = append(out, subCommands(cc)...)
+		}
+	}
+	return out
 }
 
 func genDoc(cmd *cobra.Command, cmds ...*cobra.Command) ([]byte, error) {
@@ -219,20 +227,15 @@ func genDoc(cmd *cobra.Command, cmds ...*cobra.Command) ([]byte, error) {
 			md += cMd
 		}
 
-		if len(c.Commands()) > 0 {
-			for _, cc := range c.Commands() {
-				// Don't include help command
-				if cc.Name() != "help" {
-					ccOut := new(bytes.Buffer)
-					err := doc.GenMarkdown(cc, ccOut)
-					if err != nil {
-						return []byte{}, err
-					}
-					ccMd := ccOut.String()
-					ccMd = strings.Split(ccMd, "### SEE ALSO")[0]
-					md += ccMd
-				}
+		for _, cc := range subCommands(c) {
+			ccOut := new(bytes.Buffer)
+			err := doc.GenMarkdown(cc, ccOut)
+			if err != nil {
+				return []byte{}, err
 			}
+			ccMd := ccOut.String()
+			ccMd = strings.Split(ccMd, "### SEE ALSO")[0]
+			md += ccMd
 		}
 	}
 

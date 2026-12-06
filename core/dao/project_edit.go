@@ -524,7 +524,7 @@ func checkWritable(path string) error {
 // latent yamledit bug therefore degrades to "refused to write", never to a
 // config that is corrupt or has silently lost content.
 func writeValidatedConfig(configPath string, before, edited []byte, added []Project, removed []string) error {
-	if err := verifyProjectEdit(before, edited, added, removed); err != nil {
+	if err := verifyProjectEdit(before, edited, added, removed, nil); err != nil {
 		return fmt.Errorf("%s: %w", configPath, err)
 	}
 	return atomicWrite(configPath, edited)
@@ -534,8 +534,11 @@ func writeValidatedConfig(configPath string, before, edited []byte, added []Proj
 // reads them, that after is before with the added projects added and the
 // removed projects removed, and that nothing else has changed. An added
 // project must be read back with the fields that it is written with.
-func verifyProjectEdit(before, after []byte, added []Project, removed []string) error {
-	err := verifyEdit(before, after, added, removed)
+//
+// changed holds the projects whose fields are edited, each with its value as it
+// is read back after the edit.
+func verifyProjectEdit(before, after []byte, added []Project, removed []string, changed map[string]any) error {
+	err := verifyEdit(before, after, added, removed, changed)
 	if err == nil {
 		return nil
 	}
@@ -546,7 +549,7 @@ func verifyProjectEdit(before, after []byte, added []Project, removed []string) 
 	// what it should be for the same config with a final newline.
 	if len(before) > 0 && before[len(before)-1] != '\n' {
 		terminated := append(bytes.Clone(before), '\n')
-		if verifyEdit(terminated, after, added, removed) == nil {
+		if verifyEdit(terminated, after, added, removed, changed) == nil {
 			return errors.New("the config ends in a multi-line value without a newline at the end of the file, and the edit would change that value. Add a newline at the end of the file, and run again")
 		}
 	}
@@ -554,7 +557,7 @@ func verifyProjectEdit(before, after []byte, added []Project, removed []string) 
 	return err
 }
 
-func verifyEdit(before, after []byte, addedProjects []Project, removed []string) error {
+func verifyEdit(before, after []byte, addedProjects []Project, removed []string, changedProjects map[string]any) error {
 	added := make([]string, len(addedProjects))
 	for i, p := range addedProjects {
 		added[i] = p.Name
@@ -611,7 +614,12 @@ func verifyEdit(before, after []byte, addedProjects []Project, removed []string)
 	}
 	for name, project := range oldProjects {
 		editedProject, ok := editedProjects[name]
+		expected, isChanged := changedProjects[name]
 		switch {
+		case isChanged:
+			if !ok || !reflect.DeepEqual(expected, editedProject) {
+				return changed("other fields of project `" + name + "`")
+			}
 		case slices.Contains(removed, name):
 			// The name of a removed project may be taken by an added one
 			if ok && !slices.Contains(added, name) {

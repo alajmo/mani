@@ -548,11 +548,11 @@ edit task [task] [flags]
 
 ## project
 
-Add or remove projects in mani.yaml
+Add or remove projects, and their tags, in mani.yaml
 
 ### Synopsis
 
-Add or remove projects in mani.yaml.
+Add or remove projects, and their tags, in mani.yaml.
 
 Edits are lossless: comments, blank lines, indentation, and any
 hand-customized fields outside the touched entry are preserved
@@ -567,6 +567,9 @@ so a failed edit never corrupts the config.
 
   # Remove a project
   mani project rm my-repo
+
+  # Tag projects
+  mani project tag add active my-repo other-repo
 ```
 
 ### Options
@@ -666,6 +669,120 @@ project remove <name> [flags]
 ```
   -f, --force   skip the confirmation prompt
   -h, --help    help for remove
+```
+
+## project tag
+
+Add or remove tags of projects in mani.yaml
+
+### Synopsis
+
+Add or remove tags of projects in mani.yaml.
+
+Only the tags of a project are edited, and of a list of tags only the line of
+the tag: comments and formatting are kept. Tags that a project gets from
+another config that defines it are edited there.
+
+### Examples
+
+```
+  # Tag the project of the current directory
+  mani project tag add active
+
+  # Tag projects, and run a task on them
+  mani project tag add active pinto dashgrid
+  mani run build --tags active
+
+  # Remove the tag from a project, or from all of them
+  mani project tag rm active pinto
+  mani project tag clear active
+```
+
+### Options
+
+```
+  -h, --help   help for tag
+```
+
+## project tag add
+
+Add tags to projects
+
+### Synopsis
+
+Add tags to projects, or to the project of the current directory when none
+is given. Several tags are separated by commas.
+
+```
+project tag add <tags> [project...] [flags]
+```
+
+### Examples
+
+```
+  mani project tag add active
+  mani project tag add active pinto dashgrid
+  mani project tag add active,wip pinto
+```
+
+### Options
+
+```
+  -h, --help   help for add
+```
+
+## project tag clear
+
+Remove tags from all projects
+
+### Synopsis
+
+Remove tags from all projects of mani.yaml. Several tags are separated by
+commas.
+
+```
+project tag clear <tags> [flags]
+```
+
+### Examples
+
+```
+  mani project tag clear active
+  mani project tag clear active,wip
+```
+
+### Options
+
+```
+  -h, --help   help for clear
+```
+
+## project tag remove
+
+Remove tags from projects
+
+### Synopsis
+
+Remove tags from projects, or from the project of the current directory when
+none is given. Several tags are separated by commas. A list of tags that is
+left without tags is removed, with its key.
+
+```
+project tag remove <tags> [project...] [flags]
+```
+
+### Examples
+
+```
+  mani project tag rm active
+  mani project tag rm active pinto dashgrid
+  mani project tag rm active,wip pinto
+```
+
+### Options
+
+```
+  -h, --help   help for remove
 ```
 
 ## list projects

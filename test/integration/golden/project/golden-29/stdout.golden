@@ -1,0 +1,9 @@
+Index: 29
+Name: Add a tag to projects, keeping comments and formatting
+WantErr: false
+Cmd:
+mani project tag add active alpha beta gamma --color=false
+
+---
+Added tag `active` to `alpha`, `gamma` in /home/test/test/tmp/golden/project/golden-29/mani.yaml
+`beta` has tag `active` already

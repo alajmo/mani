@@ -420,7 +420,7 @@ func TestVerifyProjectEdit(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		err := verifyProjectEdit([]byte(before), []byte(tt.after), tt.added, tt.removed)
+		err := verifyProjectEdit([]byte(before), []byte(tt.after), tt.added, tt.removed, nil)
 		switch {
 		case tt.wantErr == "" && err != nil:
 			t.Errorf("%s: unexpected error: %v", tt.name, err)
@@ -446,7 +446,7 @@ func TestEdit_ConfigWithANaN(t *testing.T) {
 
 	// A NaN that is changed is a change
 	after := strings.Replace(input, "X: .nan", "X: 1", 1)
-	if err := verifyProjectEdit([]byte(input), []byte(after), nil, nil); err == nil || !strings.Contains(err.Error(), "`env`") {
+	if err := verifyProjectEdit([]byte(input), []byte(after), nil, nil, nil); err == nil || !strings.Contains(err.Error(), "`env`") {
 		t.Fatalf("err = %v; want a change of `env`", err)
 	}
 }

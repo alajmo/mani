@@ -10,8 +10,8 @@ func projectCmd(config *dao.Config, configErr *error) *cobra.Command {
 	cmd := cobra.Command{
 		Aliases: []string{"projects", "proj"},
 		Use:     "project",
-		Short:   "Add or remove projects in mani.yaml",
-		Long: `Add or remove projects in mani.yaml.
+		Short:   "Add or remove projects, and their tags, in mani.yaml",
+		Long: `Add or remove projects, and their tags, in mani.yaml.
 
 Edits are lossless: comments, blank lines, indentation, and any
 hand-customized fields outside the touched entry are preserved
@@ -22,7 +22,10 @@ so a failed edit never corrupts the config.`,
   mani project add my-repo --url git@github.com:org/my-repo.git --tags backend
 
   # Remove a project
-  mani project rm my-repo`,
+  mani project rm my-repo
+
+  # Tag projects
+  mani project tag add active my-repo other-repo`,
 
 		DisableAutoGenTag: true,
 	}
@@ -30,6 +33,7 @@ so a failed edit never corrupts the config.`,
 	cmd.AddCommand(
 		projectAddCmd(config, configErr),
 		projectRemoveCmd(config, configErr),
+		projectTagCmd(config, configErr),
 	)
 
 	return &cmd

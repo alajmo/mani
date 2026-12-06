@@ -101,6 +101,54 @@ func (m *Mapping) insertEntry(key string, valueLines []string, spaced bool) {
 	m.entries = append(m.entries, &Entry{key: parseKey(key + ":"), inserted: true, text: b.String()})
 }
 
+// InsertEntryValue appends a new entry to the mapping with its value on the
+// line of its key (`key: value`). The value is written as given: it must be a
+// value that fits on one line, such as a flow sequence (`[a, b]`).
+func (m *Mapping) InsertEntryValue(key string, value string) {
+	text := strings.Repeat(" ", m.indent) + key + ": " + value + m.doc.eol
+	m.entries = append(m.entries, &Entry{key: parseKey(key + ":"), inserted: true, text: text})
+}
+
+// Text returns the key line and the value of an existing entry, as in the
+// source, or as SetText set it: whole lines, the last one ending in a newline
+// unless the source doesn't end in one. The comments and blank lines above the
+// entry are not part of it.
+func (e *Entry) Text() string {
+	if e.inserted || e.replaced {
+		return e.text
+	}
+	return string(e.doc.src[e.keyStart:e.bodyEnd])
+}
+
+// KeyLine returns the line number of the key of an existing entry in the
+// source, counted from 1, as yaml.v3 counts them, or 0 for an inserted entry.
+func (e *Entry) KeyLine() int {
+	if e.inserted {
+		return 0
+	}
+	for i, l := range e.doc.lines {
+		if l.start == e.keyStart {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// SetText replaces the key line and the value of an existing entry with text,
+// which is whole lines written at the indentation of the source. The comments
+// and blank lines above the entry stay where they are, as does the entry among
+// the others. What is in the value is replaced, its comments too: the caller
+// keeps what it wants to keep, starting from Text.
+func (e *Entry) SetText(text string) {
+	if e.inserted {
+		e.text = text
+		return
+	}
+	e.replaced = true
+	e.text = text
+	e.child = nil
+}
+
 // RemoveEntry removes the entry with the given key. It reports whether an
 // entry was actually removed.
 //
