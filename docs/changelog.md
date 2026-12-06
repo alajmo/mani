@@ -21,6 +21,7 @@
 - `mani run a b` runs the commands of a task with `commands:` with the `env` of that task: they were run without it. A task with both `cmd` and `commands:` runs both, as on its own: its `commands` were left out
 - A task referenced with `commands: - task: <name>` without a `shell` is run with the `shell` of the config, as it is on its own: it was run with bash when it was defined after the task that references it
 - A `desc` of more than one line, of a task, broke the shell completion of task names: each of its lines was a completion. A completion shows the first line of the `desc`
+- A config whose tasks reference other tasks (`commands: - task: <name>`) loads faster: the time grew with the square of the number of tasks, as each reference copied every task it looked at. With 4,000 tasks, every command took 0.65s to read the config, and now takes 0.09s
 
 ## 0.34.0
 
