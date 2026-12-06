@@ -124,7 +124,9 @@ func hostOf(value string) string {
 
 // GitProtocol returns the protocol that glab clones the repos of host with:
 // the git_protocol of the host, else the one of glab. glab prints nothing for
-// one that isn't set, and clones with ssh then.
+// one that isn't set, and clones with ssh then. http is taken for https: the
+// http URL that GitLab gives a repo has the scheme of the instance, http or
+// https.
 func GitProtocol(ctx context.Context, host string, run Runner) (string, error) {
 	if run == nil {
 		run = DefaultRunner
@@ -135,11 +137,14 @@ func GitProtocol(ctx context.Context, host string, run Runner) (string, error) {
 		return "", err
 	}
 	protocol := strings.TrimSpace(string(out))
-	if protocol == "" {
+	switch protocol {
+	case "":
 		return "ssh", nil
+	case "http":
+		return "https", nil
 	}
 	if protocol != "ssh" && protocol != "https" {
-		return "", fmt.Errorf("glab %s: %q is not ssh or https", strings.Join(args, " "), protocol)
+		return "", fmt.Errorf("glab %s: %q is not ssh, https or http", strings.Join(args, " "), protocol)
 	}
 	return protocol, nil
 }
