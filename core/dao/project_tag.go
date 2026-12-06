@@ -174,6 +174,8 @@ func (e tagEdit) project(projects *yamledit.Mapping, entry *yamledit.Entry, node
 		}
 		entry.EnsureMapping(projects.Indent()+e.fieldStep).InsertEntryValue("tags", tagList)
 		return true, nil
+	case isNull(node):
+		return false, errTagLayout("it is written as `" + node.Value + "`, which is null")
 	case node.Kind != yaml.MappingNode:
 		return false, errTagLayout("it isn't a mapping of fields")
 	case node.Style&yaml.FlowStyle != 0:
@@ -216,6 +218,9 @@ func (e tagEdit) project(projects *yamledit.Mapping, entry *yamledit.Entry, node
 		return true, nil
 	}
 
+	if isNull(tagsNode) {
+		return false, errTagLayout("its `tags` is written as `" + tagsNode.Value + "`, which is null")
+	}
 	if tagsNode.Kind != yaml.SequenceNode {
 		return false, errTagLayout("its `tags` is not a list")
 	}
@@ -263,6 +268,18 @@ func (e tagEdit) flowList(lines []string, keyLine int, tagsNode *yaml.Node) ([]s
 	}
 	line := lines[i]
 	open := byteColumn(line, tagsNode.Column)
+	// yaml.v3 gives the column of an anchor or a tag in front of the list
+	// (&t [a], !!seq [a])
+	for open >= 0 && open < len(line) && (line[open] == '&' || line[open] == '!') {
+		end := strings.IndexByte(line[open:], ' ')
+		if end < 0 {
+			return nil, notOnOneLine
+		}
+		open += end
+		for open < len(line) && line[open] == ' ' {
+			open++
+		}
+	}
 	if open < 0 || open >= len(line) || line[open] != '[' {
 		return nil, notOnOneLine
 	}
@@ -331,10 +348,6 @@ func (e tagEdit) blockList(lines []string, keyLine int, tagsNode *yaml.Node) ([]
 	}
 	if left == 0 {
 		return nil, nil
-	}
-	// The line before the last one that is removed may not end in one
-	if last := len(out) - 1; !strings.HasSuffix(out[last], "\n") && last < len(lines)-1 {
-		out[last] += e.eol
 	}
 	return out, nil
 }
@@ -466,8 +479,9 @@ func lineEnding(raw []byte) string {
 }
 
 // TagSetIn returns the configs of files that give the project the tag: of the
-// configs that define it, those that have the tag in its list of tags. A config
-// that can't be read is left out.
+// configs that define it, those that have the tag in its tags, as mani reads
+// them (with what is merged in, or an alias). A config that can't be read is
+// left out.
 func TagSetIn(files []string, name string, tag string) []string {
 	var in []string
 	for _, file := range files {
@@ -479,15 +493,9 @@ func TagSetIn(files []string, name string, tag string) []string {
 		if err := yaml.Unmarshal(raw, &root); err != nil {
 			continue
 		}
-		tags := findChild(findChild(findChild(documentNode(&root), "projects"), name), "tags")
-		if tags == nil || tags.Kind != yaml.SequenceNode {
-			continue
-		}
-		for _, item := range tags.Content {
-			if item.Value == tag {
-				in = append(in, file)
-				break
-			}
+		node := findChild(findChild(documentNode(&root), "projects"), name)
+		if node != nil && slices.Contains(projectTags(node), tag) {
+			in = append(in, file)
 		}
 	}
 	return in

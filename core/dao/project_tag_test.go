@@ -214,6 +214,23 @@ func TestEditProjectTag(t *testing.T) {
 			changed: []string{"a"},
 		},
 		{
+			name:    "a flow list with an anchor",
+			input:   "projects:\n  a:\n    tags: &t [x]\n  b:\n    tags: !!seq [y]\n",
+			tag:     "z",
+			names:   []string{"a", "b"},
+			add:     true,
+			want:    "projects:\n  a:\n    tags: &t [x, z]\n  b:\n    tags: !!seq [y, z]\n",
+			changed: []string{"a", "b"},
+		},
+		{
+			name:    "remove a tag before the last line of a file without a final newline",
+			input:   "projects:\n  a:\n    tags:\n      - x\n      - y",
+			tag:     "x",
+			names:   []string{"a"},
+			want:    "projects:\n  a:\n    tags:\n      - y",
+			changed: []string{"a"},
+		},
+		{
 			name:  "a tag that is merged in already is not added",
 			input: "base: &base\n  tags: [active]\nprojects:\n  a:\n    <<: *base\n",
 			tag:   "active",
@@ -290,6 +307,18 @@ func TestEditProjectTags_Several(t *testing.T) {
 	}
 }
 
+func TestTagSetIn(t *testing.T) {
+	path := writeConfig(t, "base: &base\n  tags: [active]\nlist: &l [wip]\nprojects:\n  a:\n    <<: *base\n  b:\n    tags: *l\n  c:\n    tags: [active]\n")
+	for name, tag := range map[string]string{"a": "active", "b": "wip", "c": "active"} {
+		if got := TagSetIn([]string{path}, name, tag); len(got) != 1 {
+			t.Errorf("TagSetIn(%s, %s) = %v", name, tag, got)
+		}
+	}
+	if got := TagSetIn([]string{path}, "c", "wip"); len(got) != 0 {
+		t.Errorf("TagSetIn(c, wip) = %v", got)
+	}
+}
+
 func TestEditProjectTag_EmptyTag(t *testing.T) {
 	path := writeConfig(t, "projects:\n  a:\n")
 	for _, tag := range []string{"", " "} {
@@ -334,6 +363,20 @@ func TestEditProjectTag_Refused(t *testing.T) {
 			names: []string{"a"},
 			add:   true,
 			err:   "more than one line",
+		},
+		{
+			name:  "a project written as null",
+			input: "projects:\n  a: ~\n",
+			names: []string{"a"},
+			add:   true,
+			err:   "written as `~`, which is null",
+		},
+		{
+			name:  "tags written as null",
+			input: "projects:\n  a:\n    tags: null\n",
+			names: []string{"a"},
+			add:   true,
+			err:   "written as `null`, which is null",
 		},
 		{
 			name:  "a project that isn't in the config",
