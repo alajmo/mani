@@ -26,7 +26,7 @@ tasks:
 To pass variables from the command line, provide them as arguments. For example:
 
 ```bash
-mani run msg option=123
+mani run ping msg=hello option=123
 ```
 
-The environment variable option will then be available for use within the task.
+The variables `msg` and `option` will then be available for use within the task: `msg` overrides the task's own `msg`, and `option` is new.
