@@ -732,10 +732,18 @@ func TestGetUserConfigFile(t *testing.T) {
 		t.Fatalf("got %v, %v", got, err)
 	}
 
-	t.Setenv("MANI_TEST_DIR", dir)
-	got, err = getUserConfigFile("$MANI_TEST_DIR/user.yaml")
+	// Relative to the current directory, and returned absolute
+	t.Chdir(dir)
+	got, err = getUserConfigFile("user.yaml")
 	if err != nil || got == nil || *got != path {
-		t.Fatalf("with a variable: got %v, %v", got, err)
+		t.Fatalf("relative: got %v, %v", got, err)
+	}
+
+	// A `~` at the start is the home directory
+	t.Setenv("HOME", dir)
+	got, err = getUserConfigFile("~/user.yaml")
+	if err != nil || got == nil || *got != path {
+		t.Fatalf("with ~: got %v, %v", got, err)
 	}
 
 	// A typo isn't taken for no user config
@@ -744,18 +752,21 @@ func TestGetUserConfigFile(t *testing.T) {
 	}
 }
 
-func TestReadConfig_ExpandsTheConfigPath(t *testing.T) {
-	dir := t.TempDir()
+func TestReadConfig_ConfigPathWithADollar(t *testing.T) {
+	// A `$` is a character of the path: the shell expands what it should
+	dir := filepath.Join(t.TempDir(), "a$b")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "mani.yaml"), []byte("projects:\n  app:\n    path: .\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	userConfig := filepath.Join(dir, "user.yaml")
+	userConfig := filepath.Join(t.TempDir(), "user.yaml")
 	if err := os.WriteFile(userConfig, nil, 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	t.Setenv("MANI_TEST_DIR", dir)
-	config, err := ReadConfig("$MANI_TEST_DIR/mani.yaml", userConfig, false)
+	config, err := ReadConfig(filepath.Join(dir, "mani.yaml"), userConfig, false)
 	if err != nil {
 		t.Fatal(err)
 	}

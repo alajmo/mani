@@ -35,7 +35,9 @@ A path with a `*` is a glob pattern, matched against the whole path a directory 
 - `[...]`: a character of a class (`[ab]`, `[a-z]`, `[^a]`), and `\` makes the next character literal (`a\*`)
 - `**`, as a whole directory: any number of directories, none included
 
-For example, `frontend/**/app*` selects `frontend/app1` and `frontend/nested/app2`, and `**/api` selects every project in a directory named `api`. A pattern that is malformed, such as `[a-`, is an error.
+For example, `frontend/**/app*` selects `frontend/app1` and `frontend/nested/app2`, and `**/api` selects every project in a directory named `api`. A pattern that is malformed, such as `[a-*`, is an error.
+
+On Windows, `\` separates directories, as `/` does, and doesn't make the next character literal.
 
 ## Tags Expression
 

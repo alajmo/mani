@@ -119,12 +119,16 @@ func (c Config) GetEnvList() []string {
 }
 
 // getUserConfigFile returns the user config: the one of the flag, which must
-// exist, of MANI_USER_CONFIG, or the default one when it exists. A `~` at the
-// start of the path, and environment variables, are expanded.
+// exist, of MANI_USER_CONFIG, or the default one when it exists.
+//
+// The path of the flag is relative to the current directory, as a path given
+// on the command line is, and a `~` at its start is the home directory, also
+// when it's quoted. It's returned absolute, as it is read from wherever the
+// config is.
 func getUserConfigFile(userConfigPath string) (*string, error) {
 	// Flag
 	if userConfigPath != "" {
-		resolved, err := core.ResolveTildePath(userConfigPath)
+		resolved, err := filepath.Abs(expandHome(userConfigPath))
 		if err != nil {
 			return nil, err
 		}
@@ -137,11 +141,7 @@ func getUserConfigFile(userConfigPath string) (*string, error) {
 	// Env
 	val, present := os.LookupEnv("MANI_USER_CONFIG")
 	if present {
-		resolved, err := core.ResolveTildePath(val)
-		if err != nil {
-			return nil, err
-		}
-		return &resolved, nil
+		return &val, nil
 	}
 
 	// Default
@@ -152,6 +152,21 @@ func getUserConfigFile(userConfigPath string) (*string, error) {
 	}
 
 	return nil, nil
+}
+
+// expandHome returns path with a `~` at its start replaced by the home
+// directory, as a shell does with one that isn't quoted. Variables are not
+// expanded: a path given on the command line has been expanded by the shell
+// already, and a `$` in it is a character of the path.
+func expandHome(path string) string {
+	if path != "~" && !strings.HasPrefix(path, "~/") && !strings.HasPrefix(path, "~"+string(filepath.Separator)) {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return path
+	}
+	return filepath.Join(home, path[1:])
 }
 
 // checkDocumentMarkers returns an error for a YAML document marker (`---` or
@@ -189,11 +204,7 @@ func ReadConfig(configFilepath string, userConfigPath string, colorFlag bool) (C
 
 	// Try to find config file in current directory and all parents
 	if configFilepath != "" {
-		filename, err := core.ResolveTildePath(configFilepath)
-		if err != nil {
-			return Config{}, err
-		}
-		filename, err = filepath.Abs(filename)
+		filename, err := filepath.Abs(expandHome(configFilepath))
 		if err != nil {
 			return Config{}, err
 		}

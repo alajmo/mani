@@ -536,6 +536,11 @@ func TestProjectWorktreesInOneDirectory(t *testing.T) {
 			want:  "main",
 		},
 		{
+			name:  "of one config, with different branches, are set twice",
+			files: map[string]string{"mani.yaml": "projects:\n  api:\n    worktrees:\n      - path: staging\n        branch: main\n      - path: {dir}/api/staging\n        branch: dev\n"},
+			want:  "is set more than once with different branches", source: "mani.yaml:6",
+		},
+		{
 			// As it does when both are spelled the same
 			name:  "the config that imports the other wins",
 			files: map[string]string{"mani.yaml": "import: [b.yaml]\n" + relative, "b.yaml": absolute("dev")},

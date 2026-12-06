@@ -341,10 +341,11 @@ func (c Config) GetProjectsByPath(dirs []string) ([]Project, error) {
 		}
 	}
 
+	// In the order they're given
 	nonExistingDirs := []string{}
-	for k, v := range foundDirs {
-		if !v {
-			nonExistingDirs = append(nonExistingDirs, k)
+	for _, dir := range dirs {
+		if !foundDirs[dir] && !slices.Contains(nonExistingDirs, dir) {
+			nonExistingDirs = append(nonExistingDirs, dir)
 		}
 	}
 

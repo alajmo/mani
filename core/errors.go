@@ -140,6 +140,17 @@ func (c *TagInvalid) Error() string {
 	return fmt.Sprintf("invalid tag `%s`: %s", c.Name, c.Reason)
 }
 
+// ProjectPathEmpty is returned for a project path that is set, and expands to
+// nothing: of a variable that isn't set.
+type ProjectPathEmpty struct {
+	Name string
+	Path string
+}
+
+func (c *ProjectPathEmpty) Error() string {
+	return fmt.Sprintf("the `path` of project `%s` is `%s`, which is empty: set the variable, or remove the path", c.Name, c.Path)
+}
+
 // UserConfigNotFound is returned when the user config of --user-config
 // doesn't exist.
 type UserConfigNotFound struct {

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/alajmo/mani/core"
 	"gopkg.in/yaml.v3"
@@ -468,8 +467,8 @@ func resolveProjects(definitions []projectDefinition, rootDir string) ([]Project
 			// isn't set, would be taken for a path that isn't set: the
 			// directory of the name, which then wins over the path of
 			// another definition
-			if candidate.value != "" && strings.TrimSpace(os.ExpandEnv(candidate.value)) == "" {
-				problems = append(problems, candidate.source.problem(fmt.Errorf("the `path` of project `%s` is `%s`, which is empty: set the variable, or remove the path", def.name, candidate.value)))
+			if candidate.value != "" && os.ExpandEnv(candidate.value) == "" {
+				problems = append(problems, candidate.source.problem(&core.ProjectPathEmpty{Name: def.name, Path: candidate.value}))
 				continue
 			}
 			base, err := core.GetAbsolutePath(filepath.Dir(candidate.source.file), candidate.source.projectDir, "")
@@ -523,8 +522,8 @@ func resolveProjects(definitions []projectDefinition, rootDir string) ([]Project
 // sync creates: one that's in a config that overrides the other wins, and others with different
 // branches are a conflict.
 func resolveWorktrees(def projectDefinition, projectPath string, problems *[]ResourceErrors[projectSource]) []Worktree {
-	entries := make([]projectEntry[Worktree], len(def.worktrees))
-	for i, entry := range def.worktrees {
+	var entries []projectEntry[Worktree]
+	for _, entry := range def.worktrees {
 		if entry.value.Branch == "" {
 			entry.value.Branch = filepath.Base(entry.value.Path)
 		}
@@ -532,7 +531,18 @@ func resolveWorktrees(def projectDefinition, projectPath string, problems *[]Res
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(projectPath, dir)
 		}
-		entries[i] = projectEntry[Worktree]{key: dir, projectValue: entry.projectValue}
+
+		// One config that has it twice, as when it's spelled the same, see parseProjectWorktrees
+		first := slices.IndexFunc(entries, func(other projectEntry[Worktree]) bool {
+			return other.key == dir && other.source.file == entry.source.file
+		})
+		if first >= 0 {
+			if entries[first].value.Branch != entry.value.Branch {
+				*problems = append(*problems, entry.source.problem(fmt.Errorf("worktree `%s` is set more than once with different branches (first at %s)", dir, entries[first].source.location())))
+			}
+			continue
+		}
+		entries = append(entries, projectEntry[Worktree]{key: dir, projectValue: entry.projectValue})
 	}
 
 	overrides := def.overrides
