@@ -51,6 +51,10 @@ type projectDefinition struct {
 	worktrees                      []projectEntry[Worktree]
 	pathCandidates                 []projectValue[string] // populated by stage 2
 	files                          []string               // the files of the definitions, populated by stage 2
+
+	// overrides returns true if config file a overrides config file b, populated by stage 2 for
+	// stage 3, which merges the worktrees again by their directory
+	overrides func(a string, b string) bool
 }
 
 // projectYAML is a project as it's written in a config. The YAML library decodes it, which
@@ -273,7 +277,7 @@ func mergeProjectDefinitions(definitions []projectDefinition, overrides func(str
 // merged by name.
 func (m *projectMerge) merge(paths []projectValue[string]) projectDefinition {
 	owner := m.defs[0]
-	def := projectDefinition{name: m.name, source: owner.source, path: owner.path, pathCandidates: paths}
+	def := projectDefinition{name: m.name, source: owner.source, path: owner.path, pathCandidates: paths, overrides: m.overrides}
 	for _, d := range m.defs {
 		if !slices.Contains(def.files, d.source.file) {
 			def.files = append(def.files, d.source.file)
@@ -507,33 +511,41 @@ func resolveProjects(definitions []projectDefinition, rootDir string) ([]Project
 		for _, remote := range def.remotes {
 			project.RemoteList = append(project.RemoteList, Remote{Name: remote.key, URL: remote.value})
 		}
-		// Worktrees are merged by their path as written, which a path that
-		// is relative to the project and an absolute one spell differently.
-		// The directory is what identifies a worktree, as sync creates it
-		var dirs []string
-		var dirEntries []projectEntry[Worktree]
-		for _, entry := range def.worktrees {
-			worktree := entry.value
-			if worktree.Branch == "" {
-				worktree.Branch = filepath.Base(worktree.Path)
-			}
-			dir := filepath.Clean(worktree.Path)
-			if !filepath.IsAbs(dir) {
-				dir = filepath.Join(project.Path, dir)
-			}
-			if i := slices.Index(dirs, dir); i >= 0 {
-				if other := project.WorktreeList[i]; other.Branch != worktree.Branch {
-					problems = append(problems, entry.source.problem(fmt.Errorf("project `%s` has conflicting worktrees in `%s`: branch `%s` here and `%s` in %s, set the worktree in one of the definitions", def.name, dir, worktree.Branch, other.Branch, dirEntries[i].source.location())))
-				}
-				continue
-			}
-			dirs = append(dirs, dir)
-			dirEntries = append(dirEntries, entry)
-			project.WorktreeList = append(project.WorktreeList, worktree)
-		}
+		project.WorktreeList = resolveWorktrees(def, project.Path, &problems)
 		projects = append(projects, project)
 	}
 	return projects, problems
+}
+
+// resolveWorktrees returns the worktrees of a project, with their branch. They're merged by their
+// path as it's written, which spells one directory differently relative to the project (staging)
+// and absolute (/repos/api/staging). So they're merged again by their directory, which is what
+// sync creates: one that's in a config that overrides the other wins, and others with different
+// branches are a conflict.
+func resolveWorktrees(def projectDefinition, projectPath string, problems *[]ResourceErrors[projectSource]) []Worktree {
+	entries := make([]projectEntry[Worktree], len(def.worktrees))
+	for i, entry := range def.worktrees {
+		if entry.value.Branch == "" {
+			entry.value.Branch = filepath.Base(entry.value.Path)
+		}
+		dir := filepath.Clean(entry.value.Path)
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(projectPath, dir)
+		}
+		entries[i] = projectEntry[Worktree]{key: dir, projectValue: entry.projectValue}
+	}
+
+	overrides := def.overrides
+	if overrides == nil {
+		overrides = func(string, string) bool { return false }
+	}
+	m := &projectMerge{name: def.name, overrides: overrides, problems: problems}
+
+	var worktrees []Worktree
+	for _, entry := range mergeProjectWorktrees(m, entries) {
+		worktrees = append(worktrees, entry.value)
+	}
+	return worktrees
 }
 
 func evaluateProjectEnv(projects []Project, definitions []projectDefinition) []ResourceErrors[projectSource] {

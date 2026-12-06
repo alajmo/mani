@@ -514,17 +514,38 @@ func TestProjectPathThatExpandsToEmpty(t *testing.T) {
 }
 
 func TestProjectWorktreesInOneDirectory(t *testing.T) {
-	for _, test := range []struct{ name, branch, want string }{
-		{"different branches conflict", "dev", "conflicting worktrees"},
-		{"the same branch is one worktree", "main", ""},
+	relative := "projects:\n  api:\n    worktrees:\n      - path: staging\n        branch: main\n"
+	absolute := func(branch string) string {
+		return "projects:\n  api:\n    worktrees:\n      - path: {dir}/api/staging\n        branch: " + branch + "\n"
+	}
+
+	for _, test := range []struct {
+		name   string
+		files  map[string]string
+		want   string // the error, or the branch of the one worktree
+		source string
+	}{
+		{
+			name:  "of configs that neither overrides, with different branches, conflict",
+			files: map[string]string{"mani.yaml": "import: [a.yaml, b.yaml]\n", "a.yaml": relative, "b.yaml": absolute("dev")},
+			want:  "conflicting worktree", source: "a.yaml:4",
+		},
+		{
+			name:  "of configs that neither overrides, with the same branch, are one",
+			files: map[string]string{"mani.yaml": "import: [a.yaml, b.yaml]\n", "a.yaml": relative, "b.yaml": absolute("main")},
+			want:  "main",
+		},
+		{
+			// As it does when both are spelled the same
+			name:  "the config that imports the other wins",
+			files: map[string]string{"mani.yaml": "import: [b.yaml]\n" + relative, "b.yaml": absolute("dev")},
+			want:  "main",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			config, _, err := readTestConfig(t, map[string]string{
-				"mani.yaml": "import: [b.yaml]\nprojects:\n  api:\n    worktrees:\n      - path: staging\n        branch: main\n",
-				"b.yaml":    "projects:\n  api:\n    worktrees:\n      - path: {dir}/api/staging\n        branch: " + test.branch + "\n",
-			})
-			if test.want != "" {
-				if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), "b.yaml:4") {
+			config, dir, err := readTestConfig(t, test.files)
+			if test.source != "" {
+				if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), filepath.Join(dir, test.source)) {
 					t.Fatalf("err = %v", err)
 				}
 				return
@@ -532,7 +553,7 @@ func TestProjectWorktreesInOneDirectory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := config.ProjectList[0].WorktreeList; len(got) != 1 {
+			if got := config.ProjectList[0].WorktreeList; len(got) != 1 || got[0].Branch != test.want {
 				t.Errorf("worktrees %v", got)
 			}
 		})

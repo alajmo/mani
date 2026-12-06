@@ -743,3 +743,23 @@ func TestGetUserConfigFile(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestReadConfig_ExpandsTheConfigPath(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "mani.yaml"), []byte("projects:\n  app:\n    path: .\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	userConfig := filepath.Join(dir, "user.yaml")
+	if err := os.WriteFile(userConfig, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("MANI_TEST_DIR", dir)
+	config, err := ReadConfig("$MANI_TEST_DIR/mani.yaml", userConfig, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.Path != filepath.Join(dir, "mani.yaml") {
+		t.Errorf("path %s", config.Path)
+	}
+}

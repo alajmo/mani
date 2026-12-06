@@ -361,7 +361,7 @@ func checkPathPattern(pattern string) error {
 	if !strings.Contains(pattern, "*") {
 		return nil
 	}
-	for _, segment := range strings.Split(pattern, "/") {
+	for _, segment := range strings.Split(filepath.ToSlash(pattern), "/") {
 		if _, err := path.Match(segment, ""); err != nil {
 			return &core.PathPatternInvalid{Pattern: pattern}
 		}
@@ -372,7 +372,8 @@ func checkPathPattern(pattern string) error {
 // matchProjectPath reports whether the path of a project relative to the
 // config matches pattern, see GetProjectsByPath.
 func matchProjectPath(pattern string, relPath string) bool {
-	relPath = filepath.ToSlash(relPath)
+	// On Windows, `\` is a separator, as in the path of a project
+	pattern, relPath = filepath.ToSlash(pattern), filepath.ToSlash(relPath)
 	if strings.Contains(pattern, "*") && matchSegments(strings.Split(pattern, "/"), strings.Split(relPath, "/")) {
 		return true
 	}
