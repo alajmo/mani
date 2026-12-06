@@ -306,11 +306,7 @@ func ParseTasksEnv(tasks []Task) {
 			envs, err = ParseTaskEnv(tasks[i].Commands[j].Env, []string{}, []string{}, []string{})
 			core.CheckIfError(err)
 
-			// The env on the reference to a task overrides the env of the task
-			refEnv, err := EvaluateEnv(ParseNodeEnv(tasks[i].Commands[j].RefEnv))
-			core.CheckIfError(err)
-
-			tasks[i].Commands[j].EnvList = MergeEnvs(refEnv, envs)
+			tasks[i].Commands[j].EnvList = envs
 		}
 	}
 }

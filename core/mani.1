@@ -943,11 +943,11 @@ Below is a config file detailing all of the available options and their defaults
      # Each entry is either an inline command or a reference to another
      # task via `task:`. When referencing a task, its `cmd`/`shell` are
      # reused, and its `env` gives defaults: the `env` written on the
-     # reference, then the `env` of the wrapping task, override it (env
-     # given on the command line overrides all of them). `target`
-     # and `spec` come from the wrapping task (or its CLI flags), so
-     # referenced tasks compose cleanly without recursing through
-     # `mani run`.
+     # reference, then the `env` of the wrapping task, override it. Env
+     # given on the command line overrides all of them, and the `env` of
+     # the project overrides that. `target` and `spec` come from the
+     # wrapping task (or its CLI flags), so referenced tasks compose
+     # cleanly without recursing through `mani run`.
      commands:
        # Inline command with a custom shell
        - name: node-example
