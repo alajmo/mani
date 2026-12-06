@@ -484,6 +484,46 @@ func (c Config) GetTaskNameAndDesc() []string {
 	return taskNames
 }
 
+// GetTaskEnvCompletions returns the shell completions of the variables of the
+// tasks, which can be set on the command line (`mani run <task> name=value`):
+// "name=", with the value that the task gives it. The variables of a task are
+// those of its env, and of the env of its commands, references included.
+// Variables that are given are left out.
+func (c Config) GetTaskEnvCompletions(taskNames []string, given []string) []string {
+	seen := map[string]bool{}
+	for _, name := range given {
+		seen[name] = true
+	}
+
+	completions := []string{}
+	add := func(node yaml.Node) {
+		for _, env := range ParseNodeEnv(node) {
+			name, value, _ := strings.Cut(env, "=")
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			completions = append(completions, completionWithDesc(name+"=", value))
+		}
+	}
+
+	for _, taskName := range taskNames {
+		for i := range c.TaskList {
+			task := &c.TaskList[i]
+			if task.Name != taskName {
+				continue
+			}
+			add(task.Env)
+			for _, cmd := range task.Commands {
+				add(cmd.RefEnv)
+				add(cmd.Env)
+			}
+		}
+	}
+
+	return completions
+}
+
 // The lookups of a task read the tasks in place: a Task is large, and copying
 // each one that is looked at made a config whose tasks reference other tasks
 // slow to load, by the square of the number of tasks.

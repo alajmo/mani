@@ -30,3 +30,5 @@ mani run ping msg=hello option=123
 ```
 
 The variables `msg` and `option` will then be available for use within the task: `msg` overrides the task's own `msg`, and `option` is new.
+
+With shell completion (`mani completion bash|zsh|fish|powershell`), `mani run ping <TAB>` suggests the variables of the task, `msg=` and `date=`, with the values the task gives them.
