@@ -281,6 +281,15 @@ func (t *TTable) SetRowSelect(row int) {
 	}
 }
 
+// SetTitle changes the title of the pane, which keeps showing whether the pane
+// is focused
+func (t *TTable) SetTitle(title string) {
+	t.Title = title
+	if title != "" {
+		misc.SetActive(t.Root.Box, title, t.Table.HasFocus())
+	}
+}
+
 func (t *TTable) ClearFilter() {
 	CloseFilter(t.Filter)
 	*t.FilterValue = ""

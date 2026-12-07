@@ -20,6 +20,10 @@ Below is a config file detailing all of the available options and their defaults
 import:
   - ./some-dir/mani.yaml
 
+# Base directory for this file's relative project paths
+# Relative to this config file; does not affect imported configs
+project_dir: .
+
 # Shell used for commands
 # If you use any other program than bash, zsh, sh, node, and python
 # then you have to provide the command flag if you want the command-line string evaluted
@@ -37,6 +41,17 @@ remove_orphaned_worktrees: false
 # Determines whether the .gitignore should be updated when syncing projects
 sync_gitignore: true
 
+# When true, 'mani refresh' also discovers git repositories cloned into the
+# config directory by hand, and into project_dir when it is next to it, and
+# adds them to projects (the same local discovery 'mani init' performs). A
+# project_dir that holds the config directory (.., ~) is not searched. Set to
+# false to make refresh only re-query the remote sources block. It is read from
+# the config that is refreshed, not from the configs that it imports. It takes true or false: anything else is
+# an error. 'mani init' writes false when it didn't discover (with --source, or
+# with --auto-discovery=false). Submodules, and worktrees of another repository,
+# are not discovered.
+auto_discovery: true
+
 # Determines whether orphaned project directories should be removed during sync
 # When true, sync lists the git clones below the config directory (in
 # sub-directories too, down to the depth of the deepest project) that are no
@@ -50,12 +65,14 @@ reload_tui_on_change: false
 
 # List of Projects
 projects:
-  # Project name [required]
+  # Project name [required]. 'mani project add', 'mani init' and 'mani refresh'
+  # don't add a project whose name has a quote or a bracket (' " [ ] { }), or
+  # that YAML reads as another value (1.0, True, null, ~)
   pinto:
     # Determines if the project should be synchronized during 'mani sync'
     sync: true
 
-    # Project path relative to the config file
+    # Project path relative to project_dir
     # Defaults to project name if not specified
     path: frontend/pinto
 
@@ -107,7 +124,7 @@ projects:
 specs:
   default:
     # Output format for task results
-    # Options: stream, table, html, markdown
+    # Options: stream, table, html, markdown, json, jsonl, yaml
     output: stream
 
     # Enable parallel task execution
@@ -158,8 +175,8 @@ env:
   # Simple string value
   AUTHOR: 'alajmo'
 
-# Shell command substitution
-DATE: $(date -u +"%Y-%m-%dT%H:%M:%S%Z")
+  # Shell command substitution
+  DATE: $(date -u +"%Y-%m-%dT%H:%M:%S%Z")
 
 # List of tasks
 tasks:
@@ -221,10 +238,20 @@ tasks:
 
     # Multiple commands. Use either `cmd` or `commands`, not both.
     # Each entry is either an inline command or a reference to another
-    # task via `task:`. When referencing a task, only its `cmd`/`shell`
-    # are reused — `target`, `spec` and `env` come from the wrapping
-    # task (or its CLI flags), so referenced tasks compose cleanly
-    # without recursing through `mani run`.
+    # task via `task:`. When referencing a task, its `cmd`/`shell` are
+    # reused, and its `env` gives defaults: the `env` written on the
+    # reference, then the `env` of the wrapping task, override it. Env
+    # given on the command line overrides all of them, and the `env` of
+    # the project overrides that. `target` and `spec` come from the
+    # wrapping task (or its CLI flags), so referenced tasks compose
+    # cleanly without recursing through `mani run`. A referenced task
+    # must have a `cmd` and no `commands:`: a reference to any other
+    # task is an error. `name`, `desc`, `shell` and `env` written on a
+    # reference override those of the referenced task. The `tty` of the
+    # referenced task is not taken, as a command with `tty` replaces
+    # mani and ends the run: write `tty: true` on the reference, as on an
+    # inline command. An inline command without a `shell` is run with the
+    # `shell` of its task.
     commands:
       # Inline command with a custom shell
       - name: node-example
@@ -233,6 +260,12 @@ tasks:
 
       # Reference to another task defined above
       - task: simple-1
+
+      # Reference with env of its own, for this reference only
+      - task: simple-1
+        name: simple-main
+        env:
+          branch: main
 
 # List of themes
 # Styling Options:
@@ -395,9 +428,259 @@ themes:
 
 ```
 
+## Combining Projects
+
+Projects with the same name in different config files are combined. This lets a
+shared config define repositories while a local config adds tags, environment
+variables or overrides. Each project name may appear only once per file.
+
+- A config overrides values set by files it imports, directly or indirectly.
+- Independent configs may supply the same value. Different values are an error;
+  set the value in a config that imports both to resolve it.
+- The user config and files imported only by it provide fallback values. Workspace
+  configs take precedence over them.
+- `tags` are combined without duplicates. `env`, `remotes` and `worktrees` are
+  merged by environment name, remote name and cleaned worktree path respectively.
+- Other fields are merged individually. Explicit `false` and empty strings
+  override inherited values. An omitted field inherits its value. Empty
+  collections add nothing; they do not remove inherited entries.
+
+An explicit `path` is relative to `project_dir` in the file setting it. Absolute
+paths remain absolute. Both settings support environment variables and `~/`.
+If no definition sets `path`, it defaults to the project name beside the config
+providing its `url`, using that file's `project_dir`. If no URL is set, import
+precedence chooses the defining config. A user config supplies this default only
+when the project has no workspace definition. If independent definitions imply
+different default paths, set `path` explicitly to remove the ambiguity.
+
+This keeps a tag-only overlay from moving a shared repository. Displayed relative
+paths and `--paths` filters are relative to the root config. Project env commands
+run only after merging and config validation; overridden commands do not run.
+Worktree branch defaults are applied after the winning worktree entry is selected.
+
+```yaml
+# shared/mani.yaml
+project_dir: ..
+projects:
+  app:
+    url: git@github.com:team/app.git
+    tags: [shared]
+    env:
+      MODE: production
+```
+
+```yaml
+# mani.yaml
+import: [shared/mani.yaml]
+projects:
+  app:
+    tags: [local]
+    sync: false
+    env:
+      MODE: development
+```
+
+The result is one `app` project beside the root config, with the shared URL,
+tags `[shared, local]`, `sync: false`, and `MODE=development`.
+These merging rules apply only to projects. Tasks, global env, specs, targets and
+themes retain their existing import behavior.
+
+## Sources
+
+When `mani.yaml` is scaffolded with `mani init --source <provider>/<name>`, a
+top-level `sources:` block is written alongside `projects:`. It records the
+remote query so `mani refresh` can re-run it later and append any new
+repositories.
+
+```yaml
+sources:
+  - source: github/my-org       # where the repos come from: the --source flag value
+    limit: 1000                 # how many repos to add (those it excludes don't count)
+    path: my-org                # where their projects go
+    protocol: ssh               # which URL they get: ssh or https
+    tags_from: [archived, fork, visibility, topics]   # which tags their projects get
+    exclude:                    # which repos are not added
+      archived: true            # archived repos (default true: left out)
+      forks: false              # forks (default false: added)
+      repos: [sandbox, legacy-*]
+      topics: [deprecated]
+
+  - source: gitlab/my-group      # GitLab via glab, with the repos of its subgroups
+    host: gitlab.com            # the GitLab instance that it is listed from
+
+  - source: codeberg/joe        # Codeberg / Forgejo / Gitea via gt
+```
+
+`mani init` writes `tags_from` and `exclude:` with their defaults, so that a
+new config says which tags the projects get and which repositories are left
+out.
+
+The optional `protocol` says which URL the projects of the source get: `ssh` or
+`https`. `mani init` writes the one that its projects got: `--protocol`, or the
+one that the provider's CLI clones with, its `git_protocol` (`gh config get
+git_protocol -h github.com`, `glab config get git_protocol --host gitlab.com`,
+`gt config get git_protocol`). So every machine
+that refreshes the config gives new projects the same URLs. Without it, a
+refresh uses the `git_protocol` of the CLI on the machine that it runs on. Projects are matched on their repository whichever
+URL they have, so a project with an ssh URL is the same as a repository that is
+listed with https.
+
+The optional `tags_from` lists the tags that the projects of the source get
+from their repository:
+
+- `archived` — the tag `archived`, when the repository is archived
+- `fork` — the tag `fork`, when it is a fork
+- `visibility` — `public`, `private` or `internal`
+- `topics` — each of its topics, as it is
+
+Without `tags_from` they get all of them, and with `tags_from: []` none. For a
+repository that is public, with the topics `go` and `api`, `tags_from:
+[visibility]` gives the tag `public`, and `tags_from: [topics]` the tags `go`
+and `api`. Set it on init with `--tags-from visibility,topics`, or
+`--tags-from=` for none.
+
+The optional `exclude:` block says which repositories of the source are left
+out:
+
+- `archived` — the archived repositories. They are left out unless it is set
+  to `false`, also when a source has no `exclude:` block. `mani init` always
+  writes it.
+- `forks` — the forks. They are added unless it is set to `true`. GitLab says
+  that a repository is a fork only when the account that is logged in can see
+  the repository that it is forked from: a fork of a private repository of
+  another group, or of one that is deleted, is taken for a repository of its
+  own, and is added, without the tag `fork`.
+- `repos` — names of repositories, or glob patterns that match a whole name
+  (`legacy-*`, `v[0-9]`). Names are compared without regard to case. A
+  repository of a GitLab subgroup is matched by its name (`api`) and by its
+  path in the group of the source (`backend/api`), so `backend/*` (or
+  `backend/`) leaves out the repositories of the subgroup `backend`, and of
+  its subgroups. A name
+  without a `/` leaves out the repositories of that name in every subgroup:
+  `api` leaves out `api`, `backend/api` and `frontend/api`. Give the path to
+  leave out one of them (`backend/api`).
+- `topics` — a repository with one of these topics is left out. Topics are
+  compared without regard to case, and are matched also when the projects
+  don't get them as tags (`tags_from`).
+
+Set them on init with `--exclude-archived`, `--exclude-forks`,
+`--exclude-repos` and `--exclude-topics`. A key that a source or its `exclude:`
+block doesn't have is an error, so that a typo doesn't add what was to be left
+out.
+
+What a source leaves out is never added by `mani refresh` or `mani init`, also
+not when a clone of it is found on disk: a repository that is not in the
+listing of the source is looked up in a listing of all its repositories. A
+repository beyond the `limit` of a source is not left out, only not listed: its
+clone is added. A project that is in the config already is kept.
+
+Every project has a name and a directory of its own. On macOS and Windows,
+whose file systems ignore case, `Foo` and `foo` are one directory. A new
+repository whose name or directory is in use is not added, and is not renamed
+to make it fit: `mani refresh` lists it as not added, with what is in its way,
+on every run.
+Add it by hand under another name with `mani project add <name> --url <url>`,
+or leave it out with `exclude:`. When two sources have a repository of the same
+name, the first source in the list keeps the name. A repository whose directory
+holds something other than a clone of it (a clone of another repository, or a
+directory of the workspace such as `docs`) is not added either: it would never
+be cloned. Nor is a new repository that is cloned in another directory than its
+own, as when the source has a `path:` and the clone is not under it: it would be
+cloned a second time. It is listed with the command that adds it in the
+directory that it is cloned in,
+`mani project add <name> --url <url> --path <directory>`, also when its own
+directory or its name is in use.
+
+A clone is of a repository when it has its owner and name, on its host. The
+host of an ssh URL is the one that ssh connects to (`ssh -G <host>`), so a clone
+through a host alias of the ssh config (`git@work:acme/api.git`, with `work` an
+alias of github.com) is a clone of `git@github.com:acme/api.git`. When ssh
+isn't installed, the host of an ssh URL that is not github.com, gitlab.com,
+bitbucket.org, codeberg.org, gitea.com, or a host that a source lists from, is
+taken for a possible alias. The host of an https URL is never an alias. A
+project on a possible alias is never taken for gone upstream: when its source
+doesn't list it, it is listed as possibly gone, and is not pruned. Nor is it
+taken for a repository of the source, which is listed as not added, and a
+clone on a possible alias is a repository of its own. A project and a
+repository of a source are matched in the same way, so a project through an
+alias is the repository, whatever its name and directory. A clone
+through an alias is looked up in the listing of its source as well: what the
+source leaves out is not added, and a repository that is gone is reported.
+
+A project name can't have a quote or a bracket (`'`, `"`, `[`, `]`, `{`, `}`):
+mani can't edit the projects of a config with such a project in it. A clone in
+a directory with one in its name is listed as not added as well, to be added
+under another name, in its directory. `mani project add` doesn't write a tag
+with a `'` either.
+
+Nor can a project name be a name that YAML reads as another value, as a key
+without quotes: `1.0` is the number 1, `0x10` the number 16, `True` the boolean
+true, `null` and `~` are null, and `2024-01-01` is a timestamp. A name that is
+read back as it is written, such as `2048` or `true`, is a project name. A
+repository with such a name is listed as not added as well. mani doesn't edit a
+config with a project of such a name, quoted or not (`1.0:`, `"1.0":`): rename
+the project.
+
+A project that a config and a config that it imports both define is combined
+into one. `mani project rm` removes it from the config only, and says when
+another config still defines it. `mani refresh --prune` keeps its name and
+directory taken for as long as another config defines it, and says so.
+
+`mani project add`, `mani project rm` and `mani refresh` write the edited
+config to a new file, which replaces the config, with its permissions, owner
+and group. When the config is read-only, the new file can't have its owner and
+group (the config is another user's), or the config has other hard links,
+which would keep the old config, nothing is written: it is an error.
+
+Each entry has a single `source:` field whose value mirrors what was
+passed to `--source`. The optional `path:` field places every project from
+that source under a common directory: with `path: my-org`, a repo `alpha`
+gets `path: my-org/alpha` (so it clones to `./my-org/alpha`) while the
+project key stays `alpha`. Omit it for a flat layout (path = repo name).
+Set it on init with `--source-path`. Accepted source prefixes:
+
+- `github/<org-or-user>`
+- `gitlab/<group-or-user>` — listed through `glab`, the GitLab CLI, from the
+  `host` of the source. `mani init` writes the host that glab is set to:
+  `GITLAB_HOST`, else the `host` of its config, else gitlab.com. So every
+  machine that refreshes the config lists the same instance. A source without
+  `host` is listed from the host that glab is set to on the machine that
+  refreshes. glab is given the host without its scheme, and talks https to it,
+  unless its config has `api_protocol: http` for the host: log in to an
+  instance that is served over http with `glab auth login --hostname <host>
+  --api-protocol http`. The repositories of a group are those of its subgroups as well,
+  and not those that other groups share with it. A repository is named after
+  its path in the group (`backend/api`), and is cloned in that directory. A
+  subgroup is a source of its own: `gitlab/my-group/backend`.
+  `gitlab-group/<group>` and `gitlab-user/<user>` skip the probe.
+- `gitea/<owner>`, `forgejo/<owner>` — listed through `gt`, the Gitea CLI,
+  from its default instance.
+- `codeberg/<owner>` — listed through `gt` as well, from codeberg.org, with
+  gt's account there (`gt auth login --host https://codeberg.org`).
+
+The name of a user or organization is checked against what the provider
+allows: letters, digits, `-` and `_` on GitHub, and `.` as well on GitLab and
+Gitea. On GitLab a name may start with a `_`, and a subgroup follows its group
+after a `/`.
+
+Multiple entries are allowed; `mani refresh` iterates all of them. The block
+is ignored by every command other than `refresh`. See
+[`mani refresh`](commands.md#refresh) for refresh semantics.
+
+Provider CLIs are required:
+
+- GitHub: [`gh`](https://cli.github.com) (run `gh auth login`)
+- GitLab: [`glab`](https://gitlab.com/gitlab-org/cli) (run `glab auth login`)
+- Gitea/Forgejo/Codeberg: [`gt`](https://gitea.com/gitea/cli) (run `gt auth login --host <instance URL>`)
+
+Mani does not store or read provider tokens directly — auth is delegated to
+each provider's CLI.
+
 ## Files
 
 When running a command, `mani` will check the current directory and all parent directories for the following files: `mani.yaml`, `mani.yml`, `.mani.yaml`, `.mani.yml` .
+
+A config is one YAML document, written without document markers: a line with `---` or `...` is an error, in the config and in the configs that it imports.
 
 Additionally, it will import (if found) a config file from:
 

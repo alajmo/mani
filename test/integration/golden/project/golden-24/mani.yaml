@@ -1,0 +1,6 @@
+# my workspace
+
+# more to come
+projects:
+  new-repo:
+    url: git@github.com:org/new-repo.git

@@ -1,4 +1,4 @@
-.TH "MANI" "1" "2026 May 15" "v0.32.1" "Mani Manual" "mani"
+.TH "MANI" "1" "2026 December 06" "v0.35.1" "Mani Manual" "mani"
 .SH NAME
 mani - repositories manager and task runner
 
@@ -65,7 +65,7 @@ hide empty columns in table output
 hide empty rows in table output
 .TP
 \fB-o, --output=""\fR
-set output format [stream|table|markdown|html]
+set output format [stream|table|markdown|html|json|jsonl|yaml]
 .TP
 \fB--parallel[=false]\fR
 execute tasks in parallel across projects
@@ -135,7 +135,7 @@ omit empty columns in table output
 omit empty rows in table output
 .TP
 \fB-o, --output=""\fR
-set output format [stream|table|markdown|html]
+set output format [stream|table|markdown|html|json|jsonl|yaml]
 .TP
 \fB--parallel[=false]\fR
 run tasks in parallel across projects
@@ -172,8 +172,81 @@ replace current process
 .B init [flags]
 Initialize a mani repository.
 
-Creates a new mani repository by generating a mani.yaml configuration file 
+Creates a new mani repository by generating a mani.yaml configuration file
 and a .gitignore file in the current directory.
+
+With --source <provider>/<name>, mani fetches repositories from a remote
+source and scaffolds mani.yaml from them. The query is persisted in a
+'sources:' block so 'mani refresh' can pick up new repos later.
+
+Supported providers:
+  - github/<name>                 auto-detect org or user           (requires 'gh')
+  - github-org/<name>             explicit organization             (requires 'gh')
+  - github-user/<name>            explicit user                     (requires 'gh')
+  - gitlab/<name>                 auto-detect group or user         (requires 'glab')
+  - gitlab-group/<name>           explicit group, or a subgroup:
+                                  gitlab-group/<group>/<subgroup>   (requires 'glab')
+  - gitlab-user/<name>            explicit user                     (requires 'glab')
+  - gitea/<name>, forgejo/<name>,
+    codeberg/<name>               auto-detect (all Gitea-compatible) (requires 'gt')
+  - gitea-org/<name>, forgejo-org/<name>, codeberg-org/<name>        (requires 'gt')
+  - gitea-user/<name>, forgejo-user/<name>, codeberg-user/<name>    (requires 'gt')
+
+'glab' is the GitLab CLI (https://gitlab.com/gitlab-org/cli). gitlab/ lists the
+repositories of the host that glab is set to: GITLAB_HOST, else the host of its
+config, else gitlab.com. It is written to the 'host:' of the source, so that
+'mani refresh' lists the same instance on every machine. The repositories of a
+group are those of its subgroups as well: a repository is named after its path
+in the group (backend/api), and is cloned in that directory.
+
+'gt' is the Gitea CLI (https://gitea.com/gitea/cli). codeberg/ lists the
+repositories of codeberg.org, with gt's account there ('gt auth login --host
+https://codeberg.org'). gitea/ and forgejo/ list those of gt's default
+instance.
+
+With --source, the repositories that are cloned locally already are not added,
+unless --auto-discovery is given. Without discovery (with --source, or with
+--auto-discovery=false), 'auto_discovery: false' is written to mani.yaml, so
+that 'mani refresh' doesn't add them either. Set it to true to add them, and
+every repository that is cloned by hand.
+
+A repository whose name or directory is in use is not added, and is listed with
+what is in its way: nothing is renamed to make it fit. That is a repository of
+the source whose directory holds something other than a clone of it (a clone
+of another repository, or a directory of the workspace), or a local repository
+with the name of another project: of two clones of one name, the first one
+found keeps it. A project name can't have a quote or a bracket (' " [ ] { }),
+nor be a name that YAML reads as another value (1.0 is the number 1, True the
+boolean true, ~ null): a repository with such a name is listed as well. With
+--auto-discovery, a repository of the source that is cloned in another
+directory than its own (as with --source-path) is listed too, also when its own
+directory or its name is in use, with the command that adds it in that
+directory: added, it would be cloned a second time.
+
+Archived repositories are left out unless --exclude-archived=false is given,
+and forks are added unless --exclude-forks is given. --exclude-repos leaves
+repositories out by name, and --exclude-topics by topic. They are all written
+to the 'exclude:' block of the source, which 'mani refresh' follows, and a
+clone of a repository that is left out is not added either. Nor is a clone of a
+repository that is gone upstream, as the listing of the account that is logged
+in shows: it is listed, with the command that adds it, as a repository that
+the token of the provider's CLI can't see is missing from the listing as well.
+
+The projects get the URL that the provider's CLI clones with: its git_protocol
+('gh config get git_protocol -h github.com', 'glab config get git_protocol
+--host gitlab.com', 'gt config get git_protocol'),
+ssh or https, unless --protocol is given. It is written to the 'protocol:' of
+the source, so that 'mani refresh' gives new projects the same URLs on every
+machine.
+
+The projects get tags from their repository: archived, fork, its visibility
+(public, private, internal) and its topics. --tags-from says which of them, and
+is written to 'tags_from:' of the source.
+
+The provider's CLI must be installed and authenticated before use.
+The auto-detect form (github/, gitea/, …) probes the org endpoint first
+and falls back to the user endpoint; explicit -org/-user forms skip the
+probe and go directly to the right endpoint.
 
 
 .B Available Options:
@@ -181,10 +254,154 @@ and a .gitignore file in the current directory.
 .RS
 .TP
 \fB--auto-discovery[=true]\fR
-automatically discover and add Git repositories to mani.yaml
+discover local Git repositories and add them to mani.yaml (off with --source, unless given)
+.TP
+\fB--exclude-archived[=true]\fR
+leave out the archived repositories of the source (--exclude-archived=false to add them)
+.TP
+\fB--exclude-forks[=false]\fR
+leave out the forks of the source
+.TP
+\fB--exclude-repos=[]\fR
+repositories of the source to leave out, by name or glob pattern (comma-separated)
+.TP
+\fB--exclude-topics=[]\fR
+leave out the repositories of the source with one of these topics (comma-separated)
+.TP
+\fB--limit=1000\fR
+maximum number of repositories to add from the remote source (excluded ones don't count)
+.TP
+\fB--protocol=""\fR
+the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)
+.TP
+\fB--source=""\fR
+remote source to scaffold projects from (e.g. github/my-org, gitlab/my-group, gitea/foo, codeberg/joe)
+.TP
+\fB--source-path=""\fR
+common path prefix under which the source's projects are placed
 .TP
 \fB-g, --sync-gitignore[=true]\fR
 synchronize .gitignore file
+.TP
+\fB--tags-from=[archived,fork,visibility,topics]\fR
+the tags that the projects get: archived, fork, visibility and topics (comma-separated, empty for none)
+.RE
+.RE
+.TP
+.B refresh [flags]
+Update the 'projects:' mapping in mani.yaml from two places:
+
+  1. Remote sources — re-query each entry in the 'sources:' block and append
+     any new upstream repositories.
+  2. Local clones — when auto-discovery is on (the config's 'auto_discovery',
+     true when it is not set, or --auto-discovery), walk the config directory
+     for git repositories that aren't listed yet and append them (the same
+     discovery 'mani init' performs). This is how a repo you 'git clone' into
+     the workspace by hand gets picked up. A 'project_dir' outside the config
+     directory is walked as well, unless it holds the config directory (..,
+     ~): that would take in repositories of other workspaces.
+
+Repositories that are projects in an imported config are listed already, and
+are not added. New projects are added to the config that is refreshed, with a
+path relative to its 'project_dir'.
+
+By default, refresh only adds projects. Existing entries are left untouched —
+any local edits (renames, custom tags, env, etc.) are preserved.
+
+A project whose repository is gone upstream is reported as stale; use --prune
+to also remove it. The projects that would be removed are listed first, and you
+are asked to confirm, unless --force is given. Without a terminal to ask on
+(in a script), the refresh stops with an error, and nothing is written: pass
+--force. When the removal is declined, the refresh goes on as it does without
+--prune. A project that a target or a task names is not removed: the refresh
+stops with an error, also with --dry-run, and nothing is written.
+
+A repository is only known to be gone when its source lists everything there
+is: the repositories of the account that is logged in to the provider's CLI
+(github/<you>). An organization, or another user, only lists what that account
+can see, so a private repository may be missing from the listing and still
+exist. Such a project is reported as possibly gone, and is never removed: use
+'mani project rm' if it is gone.
+
+Only projects of the host and owner of a source are considered, so projects
+from a different remote (or discovered locally) are never removed. A repository
+that the source leaves out (archived, a fork, or beyond its limit) still exists
+and is not stale, and nothing is stale when a source returns no repositories.
+
+Projects are matched on their repository, whichever form the URL has: a project
+with an https URL is the same as the ssh URL that a source reports. The host of
+an ssh URL is the one that ssh connects to ('ssh -G'): a clone through a host
+alias of the ssh config (git@work:acme/api.git) is of the repository on the
+host of the alias. A repository of a source that belongs in the directory of a
+project is that project, also when the URLs differ. A repository on disk is a
+project by its directory: a second clone of a remote, in another directory, is
+added as a project of its own. The clone of a repository that is gone upstream
+is not added again: it is listed, with the command that adds it, until the
+clone is deleted or its name is excluded. A repository that the token of the
+provider's CLI can't see (a fine-grained token, or GH_TOKEN in CI) is missing
+from the listing, and is taken for gone as well.
+
+A project has a name and a directory of its own. A new repository whose name
+or directory is in use is not added, and nothing is renamed to make it fit: it
+is listed as not added, with what is in its way. That is the case when two
+sources have a repository of the same name (the first source in the config
+keeps the name), when a project has the name already, or when the directory
+holds something other than a clone of it: a clone of another repository, or
+files that are not a git repository. A project name can't have a quote or a
+bracket (' " [ ] { }), nor be a name that YAML reads as another value (1.0 is
+the number 1, True the boolean true, ~ null), so a repository with such a name
+is not added either. Add such a repository by hand under another name with
+'mani project add', or leave it out with the 'exclude:' block of its source. It
+is listed on every refresh until then. A config with a project of a name that
+YAML reads as another value, quoted or not, is not refreshed: rename the
+project.
+
+A new repository of a source that is cloned in another directory than its own
+(as when the source has a 'path:') is not added either: it would be cloned a
+second time. It is listed with the 'mani project add' command that adds it in
+the directory that it is cloned in, also when its own directory or its name is
+in use.
+
+A source leaves repositories out with its 'exclude:' block: its archived
+repositories (unless 'archived: false'), its forks ('forks: true'), and
+repositories by name (or glob pattern) and by topic. What a source leaves out
+is never added, also not when a clone of it is on disk. A project that is there
+already is kept.
+
+  sources:
+    - source: github/my-org
+      exclude:
+        archived: true
+        forks: true
+        repos: [sandbox, legacy-*]
+        topics: [deprecated]
+
+New projects of a source get the URL of its 'protocol:', ssh or https, and
+without one the URL that the provider's CLI clones with (its git_protocol).
+
+The 'sources:' block is optional: a config from a plain 'mani init' has none,
+and refresh still picks up local clones. Sources do require the provider CLI
+to be installed and authenticated:
+  - github sources need 'gh'
+  - gitlab sources need 'glab' (https://gitlab.com/gitlab-org/cli)
+  - gitea/forgejo/codeberg sources need 'gt' (https://gitea.com/gitea/cli)
+
+
+.B Available Options:
+.RS
+.RS
+.TP
+\fB--auto-discovery[=false]\fR
+discover locally-cloned git repositories and add them to mani.yaml (default: the config's auto_discovery, which is true when it is not set)
+.TP
+\fB--dry-run[=false]\fR
+show what would change but do not modify mani.yaml
+.TP
+\fB-f, --force[=false]\fR
+skip the confirmation prompt of --prune
+.TP
+\fB--prune[=false]\fR
+remove projects whose upstream repository no longer exists, after confirmation
 .RE
 .RE
 .TP
@@ -242,6 +459,102 @@ Edit mani project in $EDITOR.
 Edit mani task in $EDITOR.
 
 .TP
+.B project
+Add or remove projects, and their tags, in mani.yaml.
+
+Edits are lossless: comments, blank lines, indentation, and any
+hand-customized fields outside the touched entry are preserved
+byte-for-byte. The edited file is validated as YAML before it is written,
+so a failed edit never corrupts the config.
+
+.TP
+.B project add <name|url> [flags]
+Add a project to mani.yaml.
+
+A repository URL is required — either as the argument or via --url:
+
+  - A git URL (https://…, ssh://…, git@host:org/repo.git, host.tld:org/repo.git)
+    is recorded as the project's url and the project name is derived from the
+    repo (the final path segment, minus ".git"). Override the derived name with
+    --name. An ssh host alias without a dot (work:org/repo) is taken for a
+    name: write it as git@work:org/repo, or pass it with --url.
+  - A plain name needs --url to supply the repository.
+
+A project name can't have a quote or a bracket (' " [ ] { }), nor be a name
+that YAML reads as another value (1.0 is the number 1, True the boolean true, ~
+null), and a tag can't have a '.
+
+The project is appended to the 'projects:' mapping and cloned on the next
+'mani sync'. Comments and formatting elsewhere in mani.yaml are preserved.
+
+
+.B Available Options:
+.RS
+.RS
+.TP
+\fB--desc=""\fR
+project description
+.TP
+\fB--name=""\fR
+project name (defaults to the repo name derived from a URL argument)
+.TP
+\fB--path=""\fR
+local directory path, relative to project_dir (defaults to the project name)
+.TP
+\fB--tags=""\fR
+comma-separated tags
+.TP
+\fB--url=""\fR
+git repository URL (cloned on next sync)
+.RE
+.RE
+.TP
+.B project remove <name> [flags]
+Remove a project from mani.yaml.
+
+Only the project entry is removed. Comments above it are kept, as is all other
+formatting. The project's files on disk are NOT deleted. You are prompted for confirmation unless --force is
+given. Without a terminal to confirm on (in a script, or with input from a
+pipe), it is an error unless --force is given.
+
+A project that a target or a task names is not removed, as they would name a
+project that doesn't exist: remove it from them first. One that another
+config defines as well stays a project, and is removed.
+
+
+.B Available Options:
+.RS
+.RS
+.TP
+\fB-f, --force[=false]\fR
+skip the confirmation prompt
+.RE
+.RE
+.TP
+.B project tag
+Add or remove tags of projects in mani.yaml.
+
+Only the tags of a project are edited, and of a list of tags only the line of
+the tag: comments and formatting are kept. Tags that a project gets from
+another config that defines it are edited there.
+
+.TP
+.B project tag add <tags> [project...]
+Add tags to projects, or to the project of the current directory when none
+is given. Several tags are separated by commas.
+
+.TP
+.B project tag clear <tags>
+Remove tags from all projects of mani.yaml. Several tags are separated by
+commas.
+
+.TP
+.B project tag remove <tags> [project...]
+Remove tags from projects, or from the project of the current directory when
+none is given. Several tags are separated by commas. A list of tags that is
+left without tags is removed, with its key.
+
+.TP
 .B list projects [projects] [flags]
 List projects.
 
@@ -275,7 +588,7 @@ select projects by target name
 display output in tree format
 .TP
 \fB-o, --output="table"\fR
-set output format [table|markdown|html]
+set output format [table|markdown|html|json|yaml]
 .TP
 \fB--theme="default"\fR
 set theme
@@ -295,7 +608,7 @@ List tags.
 specify columns to display [project, tag]
 .TP
 \fB-o, --output="table"\fR
-set output format [table|markdown|html]
+set output format [table|markdown|html|json|yaml]
 .TP
 \fB--theme="default"\fR
 set theme
@@ -315,7 +628,7 @@ List tasks.
 specify columns to display [task, description, target, spec]
 .TP
 \fB-o, --output="table"\fR
-set output format [table|markdown|html]
+set output format [table|markdown|html|json|yaml]
 .TP
 \fB--theme="default"\fR
 set theme
@@ -424,6 +737,9 @@ The mani.yaml config is based on the following concepts:
 \fBtargets\fR are configs that provide shorthand filtering of \fBprojects\fR when executing tasks
 .PD 0
 .IP "\(bu" 2
+\fBthemes\fR are used to modify the output of \fBmani\fR commands
+.PD 0
+.IP "\(bu" 2
 \fBenv\fR are environment variables that can be defined globally, per project and per task
 .PD 0
 .RE
@@ -439,6 +755,10 @@ Below is a config file detailing all of the available options and their defaults
  import:
    - ./some-dir/mani.yaml
 
+ # Base directory for this file's relative project paths
+ # Relative to this config file; does not affect imported configs
+ project_dir: .
+
  # Shell used for commands
  # If you use any other program than bash, zsh, sh, node, and python
  # then you have to provide the command flag if you want the command-line string evaluted
@@ -449,20 +769,37 @@ Below is a config file detailing all of the available options and their defaults
  # and remove remotes not found in the config
  sync_remotes: false
 
+ # If set to true, mani will remove worktrees that exist on disk
+ # but are not defined in the config
+ remove_orphaned_worktrees: false
+
  # Determines whether the .gitignore should be updated when syncing projects
  sync_gitignore: true
+
+ # When true, 'mani refresh' also discovers git repositories cloned into the
+ # config directory by hand, and into project_dir when it is next to it, and
+ # adds them to projects (the same local discovery 'mani init' performs). A
+ # project_dir that holds the config directory (.., ~) is not searched. Set to
+ # false to make refresh only re-query the remote sources block. It is read from
+ # the config that is refreshed, not from the configs that it imports. It takes true or false: anything else is
+ # an error. 'mani init' writes false when it didn't discover (with --source, or
+ # with --auto-discovery=false). Submodules, and worktrees of another repository,
+ # are not discovered.
+ auto_discovery: true
 
  # When running the TUI, specifies whether it should reload when the mani config is changed
  reload_tui_on_change: false
 
  # List of Projects
  projects:
-   # Project name [required]
+   # Project name [required]. 'mani project add', 'mani init' and 'mani refresh'
+   # don't add a project whose name has a quote or a bracket (' " [ ] { }), or
+   # that YAML reads as another value (1.0, True, null, ~)
    pinto:
      # Determines if the project should be synchronized during 'mani sync'
      sync: true
 
-     # Project path relative to the config file
+     # Project path relative to project_dir
      # Defaults to project name if not specified
      path: frontend/pinto
 
@@ -491,6 +828,17 @@ Below is a config file detailing all of the available options and their defaults
      remotes:
        foo: https://github.com/bar
 
+     # Git worktrees
+     # path: Required, relative to project directory (or absolute)
+     # branch: Optional, defaults to path basename
+     # Auto-discovered by 'mani init', created by 'mani sync'
+     worktrees:
+       - path: hotfix                    # branch defaults to "hotfix"
+       - path: feature-branch
+         branch: feature/awesome
+       - path: ../project-staging        # worktree outside project dir
+         branch: staging
+
      # Project-specific environment variables
      env:
        # Simple string value
@@ -503,7 +851,7 @@ Below is a config file detailing all of the available options and their defaults
  specs:
    default:
      # Output format for task results
-     # Options: stream, table, html, markdown
+     # Options: stream, table, html, markdown, json, jsonl, yaml
      output: stream
 
      # Enable parallel task execution
@@ -547,12 +895,12 @@ Below is a config file detailing all of the available options and their defaults
      tags: []
 
      # Select projects by tag expression
-     tags_expr: ""
+     tags_expr: ''
 
  # Environment variables available to all tasks
  env:
    # Simple string value
-   AUTHOR: "alajmo"
+   AUTHOR: 'alajmo'
 
    # Shell command substitution
    DATE: $(date -u +"%Y-%m-%dT%H:%M:%S%Z")
@@ -587,9 +935,9 @@ Below is a config file detailing all of the available options and their defaults
        # Dynamic shell command output
        num_lines: $(ls -1 | wc -l)
 
-     # Can reference predefined spec:
+     # Can reference a predefined spec:
      # spec: custom_spec
-     # or define inline:
+     # or define one inline:
      spec:
        output: table
        parallel: true
@@ -599,9 +947,9 @@ Below is a config file detailing all of the available options and their defaults
        omit_empty_rows: true
        omit_empty_columns: true
 
-     # Can reference predefined target:
+     # Can reference a predefined target:
      # target: custom_target
-     # or define inline:
+     # or define one inline:
      target:
        all: true
        cwd: false
@@ -615,15 +963,36 @@ Below is a config file detailing all of the available options and their defaults
        echo complex
        echo command
 
-     # Multiple commands
+     # Multiple commands. Use either `cmd` or `commands`, not both.
+     # Each entry is either an inline command or a reference to another
+     # task via `task:`. When referencing a task, its `cmd`/`shell` are
+     # reused, and its `env` gives defaults: the `env` written on the
+     # reference, then the `env` of the wrapping task, override it. Env
+     # given on the command line overrides all of them, and the `env` of
+     # the project overrides that. `target` and `spec` come from the
+     # wrapping task (or its CLI flags), so referenced tasks compose
+     # cleanly without recursing through `mani run`. A referenced task
+     # must have a `cmd` and no `commands:`: a reference to any other
+     # task is an error. `name`, `desc`, `shell` and `env` written on a
+     # reference override those of the referenced task. The `tty` of the
+     # referenced task is not taken, as a command with `tty` replaces
+     # mani and ends the run: write `tty: true` on the reference, as on an
+     # inline command. An inline command without a `shell` is run with the
+     # `shell` of its task.
      commands:
-       # Node.js command example
+       # Inline command with a custom shell
        - name: node-example
- 	       shell: node
+         shell: node
          cmd: console.log("hello world from node.js");
 
-       # Reference to another task
+       # Reference to another task defined above
        - task: simple-1
+
+       # Reference with env of its own, for this reference only
+       - task: simple-1
+         name: simple-main
+         env:
+           branch: main
 
  # List of themes
  # Styling Options:
@@ -641,16 +1010,17 @@ Below is a config file detailing all of the available options and their defaults
        prefix: true
 
        # Colors to alternate between for each project prefix
-       prefix_colors: ["#d787ff", "#00af5f", "#d75f5f", "#5f87d7", "#00af87", "#5f00ff"]
+       prefix_colors:
+         ['#d787ff', '#00af5f', '#d75f5f', '#5f87d7', '#00af87', '#5f00ff']
 
        # Add a header before each project
        header: true
 
        # String value that appears before the project name in the header
-       header_prefix: "TASK"
+       header_prefix: 'TASK'
 
        # Fill remaining spaces with a character after the prefix
-       header_char: "*"
+       header_char: '*'
 
      # Table Output Configuration
      table:
@@ -660,128 +1030,129 @@ Below is a config file detailing all of the available options and their defaults
 
        # Border options for table output
        border:
-         around: false  # Border around the table
-         columns: true  # Vertical border between columns
-         header: true   # Horizontal border between headers and rows
-         rows: false    # Horizontal border between rows
+         around: false # Border around the table
+         columns: true # Vertical border between columns
+         header: true # Horizontal border between headers and rows
+         rows: false # Horizontal border between rows
 
        header:
-         fg: "#d787ff"
+         fg: '#d787ff'
          attr: bold
-         format: ""
+         format: ''
 
        title_column:
-         fg: "#5f87d7"
+         fg: '#5f87d7'
          attr: bold
-         format: ""
+         format: ''
 
      # Tree View Configuration
      tree:
        # Tree style
        # Available options: ascii, light, bold, double, rounded, bullet-square, bullet-circle, bullet-star
-       style: ascii
+       style: light
 
      # Block Display Configuration
      block:
        key:
-         fg: "#5f87d7"
+         fg: '#5f87d7'
        separator:
-         fg: "#5f87d7"
+         fg: '#5f87d7'
        value:
          fg:
        value_true:
-         fg: "#00af5f"
+         fg: '#00af5f'
        value_false:
-         fg: "#d75f5f"
+         fg: '#d75f5f'
 
-      # TUI Configuration
-      tui:
-        default:
-          fg:
-          bg:
-          attr:
+       # TUI Configuration
+       tui:
+         default:
+           fg:
+           bg:
+           attr:
 
-        border:
-          fg:
-        border_focus:
-          fg: "#d787ff"
+         border:
+           fg:
+         border_focus:
+           fg: '#d787ff'
 
-        title:
-          fg:
-          bg:
-          attr:
-          align: center
-        title_active:
-          fg: "#000000"
-          bg: "#d787ff"
-          attr:
-          align: center
+         title:
+           fg:
+           bg:
+           attr:
+           align: center
+         title_active:
+           fg: '#000000'
+           bg: '#d787ff'
+           attr:
+           align: center
 
-        button:
-          fg:
-          bg:
-          attr:
-          format:
-        button_active:
-          fg: "#080808"
-          bg: "#d787ff"
-          attr:
-          format:
+         button:
+           fg:
+           bg:
+           attr:
+           format:
+         button_active:
+           fg: '#080808'
+           bg: '#d787ff'
+           attr:
+           format:
 
-        table_header:
-          fg: "#d787ff"
-          bg:
-          attr: bold
-          align: left
-          format:
+         table_header:
+           fg: '#d787ff'
+           bg:
+           attr: bold
+           align: left
+           format:
 
-        item:
-          fg:
-          bg:
-          attr:
-        item_focused:
-          fg: "#ffffff"
-          bg: "#262626"
-          attr:
-        item_selected:
-          fg: "#5f87d7"
-          bg:
-          attr:
-        item_dir:
-          fg: "#d787ff"
-          bg:
-          attr:
-        item_ref:
-          fg: "#d787ff"
-          bg:
-          attr:
+         item:
+           fg:
+           bg:
+           attr:
+         item_focused:
+           fg: '#ffffff'
+           bg: '#262626'
+           attr:
+         item_selected:
+           fg: '#5f87d7'
+           bg:
+           attr:
+         item_dir:
+           fg: '#d787ff'
+           bg:
+           attr:
+         item_ref:
+           fg: '#d787ff'
+           bg:
+           attr:
 
-        search_label:
-          fg: "#d7d75f"
-          bg:
-          attr: bold
-        search_text:
-          fg:
-          bg:
-          attr:
+         search_label:
+           fg: '#d7d75f'
+           bg:
+           attr: bold
+         search_text:
+           fg:
+           bg:
+           attr:
 
-        filter_label:
-          fg: "#d7d75f"
-          bg:
-          attr: bold
-        filter_text:
-          fg:
-          bg:
-          attr:
+         filter_label:
+           fg: '#d7d75f'
+           bg:
+           attr: bold
+         filter_text:
+           fg:
+           bg:
+           attr:
 
-        shortcut_label:
-          fg: "#00af5f"
-          bg:
-          attr:
-        shortcut_text:
-          fg:
-          bg:
-          attr:
+         shortcut_label:
+           fg: '#00af5f'
+           bg:
+           attr:
+         shortcut_text:
+           fg:
+           bg:
+           attr:
+
 .RE
 
 
@@ -1004,6 +1375,87 @@ Must have either "dev" OR "prod" tag
 Must NOT have "test" tag
 .PD 0
 .RE
+
+.SH COMBINING PROJECTS
+
+Projects with the same name in different config files are combined. Each project
+name may appear only once per file.
+
+A config overrides values from its direct and indirect imports. Independent
+configs must agree on values they both set; resolve a conflict by setting the
+value in a config that imports both. The user config and files imported only by
+it supply fallback values, with workspace configs taking precedence.
+
+Tags are combined without duplicates. Env, remotes and worktrees are merged by
+environment name, remote name and cleaned worktree path. Other fields are merged
+individually. Explicit false and empty strings override inherited values.
+Omitted fields inherit; empty collections add nothing and do not remove entries.
+
+An explicit path resolves against project_dir in its declaring file. project_dir
+defaults to that config's directory. Both settings accept environment variables
+and ~/. Absolute paths remain absolute. Without an explicit path, the project
+name resolves against the config supplying its URL, or the config winning import
+precedence when no URL is set. User configs supply this default only when no
+workspace definition exists. Set path explicitly when independent definitions
+imply different default paths. A tag-only overlay does not move a shared repository.
+
+Displayed relative paths and --paths filters are relative to the root config.
+Project env commands run after merging and config validation; overridden commands
+do not run. Worktree branch defaults apply after the winning entry is selected.
+These merging rules apply only to projects; tasks, global env, specs, targets and
+themes retain their existing import behavior.
+
+.SH SOURCES
+
+\fBmani init --source\fR <provider>/<name> writes a \fBsources\fR block next to \fBprojects\fR. It records where the projects come from, so that \fBmani refresh\fR can list the repositories again, and add the new ones.
+
+.RS 4
+ sources:
+   - source: github/my-org   # the --source flag value
+     limit: 1000             # how many repos to add
+     path: my-org            # where their projects go
+     protocol: ssh           # their URLs: ssh or https
+     tags_from: [archived, fork, visibility, topics]
+     exclude:                # which repos are not added
+       archived: true        # default true: left out
+       forks: false          # default false: added
+       repos: [sandbox, legacy-*]
+       topics: [deprecated]
+
+   - source: gitlab/my-group # GitLab, with its subgroups
+     host: gitlab.com        # the instance it is listed from
+
+   - source: codeberg/joe    # Codeberg, Forgejo, Gitea
+.RE
+
+A source is one of:
+
+.RS 2
+.IP "\(bu" 2
+\fBgithub/\fR<org-or-user>, listed through \fBgh\fR (run \fBgh auth login\fR)
+.PD 0
+.IP "\(bu" 2
+\fBgitlab/\fR<group-or-user>, listed through \fBglab\fR (run \fBglab auth login\fR) from the \fBhost\fR of the source, which \fBmani init\fR writes: GITLAB_HOST, else the host of glab's config, else gitlab.com. An instance that is served over http needs \fBapi_protocol: http\fR in glab's config (\fBglab auth login --api-protocol http\fR). A group is listed with its subgroups: a repository is named after its path in the group (backend/api). A subgroup is a source of its own: \fBgitlab/my-group/backend\fR
+.PD 0
+.IP "\(bu" 2
+\fBgitea/\fR<owner> and \fBforgejo/\fR<owner>, listed through \fBgt\fR from its default instance
+.PD 0
+.IP "\(bu" 2
+\fBcodeberg/\fR<owner>, listed through \fBgt\fR from codeberg.org (run \fBgt auth login --host https://codeberg.org\fR)
+.PD 0
+.RE
+
+mani doesn't store or read provider tokens: the provider's CLI does the authentication.
+
+\fBpath\fR places the projects of the source under a directory: with \fBpath: my-org\fR, the repository alpha gets the path my-org/alpha, and keeps the name alpha. \fBprotocol\fR is the URL that the projects get, ssh or https; without it, the git_protocol of the provider's CLI on the machine that refreshes. \fBtags_from\fR lists the tags that the projects get from their repository: archived, fork, visibility (public, private or internal) and topics. Without it they get all of them, and with \fBtags_from: []\fR none.
+
+\fBexclude\fR says which repositories are left out: archived ones unless \fBarchived: false\fR, forks with \fBforks: true\fR (on GitLab, only the forks of a repository that the account can see), repositories by name or glob pattern (\fBrepos\fR; a repository of a GitLab subgroup also by its path in the group: backend/* or backend/ leaves out the subgroup backend, with its subgroups, and a name without a / the repositories of that name in every subgroup), and repositories with one of the \fBtopics\fR. What a source leaves out is never added, also not when a clone of it is on disk. A key that a source or its exclude block doesn't have is an error.
+
+Every project has a name and a directory of its own (on macOS and Windows, Foo and foo are one directory). A new repository whose name or directory is in use, whose directory holds something other than a clone of it, or that is cloned in another directory, is not added, and nothing is renamed: \fBmani refresh\fR lists it, with the \fBmani project add\fR command that adds it. A project name can't have a quote or a bracket, nor be a name that YAML reads as another value (1.0, True, null, ~).
+
+A clone is of a repository when it has its owner and name, on its host, whatever the form of its URL. The host of an ssh URL is the one that ssh connects to (\fBssh -G\fR), so a clone through a host alias of the ssh config is a clone of the repository on the host of the alias. When ssh can't tell what a host is, nothing is decided on a guess: such a project is listed as possibly gone, and never pruned.
+
+\fBmani project add\fR, \fBmani project rm\fR and \fBmani refresh\fR edit only the projects of a config: its comments and formatting are kept, and an edit that would change anything else is not written. The config is replaced with its permissions, owner and group; a config that is read-only, or has other hard links, is not edited.
 
 .SH FILES
 

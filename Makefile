@@ -2,7 +2,7 @@ NAME    := mani
 PACKAGE := github.com/alajmo/$(NAME)
 DATE    := $(shell date +"%Y %B %d")
 GIT     := $(shell [ -d .git ] && git rev-parse --short HEAD)
-VERSION := v0.32.1
+VERSION := v0.35.1
 
 default: build
 
@@ -10,27 +10,36 @@ tidy:
 	go get -u && go mod tidy
 
 gofmt:
-	go fmt ./cmd/***.go
-	go fmt ./core/***.go
-	go fmt ./core/dao/***.go
-	go fmt ./core/exec/***.go
-	go fmt ./core/print/***.go
-	go fmt ./core/tui/***.go
-	go fmt ./test/integration/***.go
+	golangci-lint fmt ./...
 
 lint:
 	golangci-lint run ./...
 	deadcode .
 
+# Checks that what is generated, or kept in step by hand, is up to date
+check: check-tidy check-docs check-version
+
+check-tidy:
+	go mod tidy -diff
+
+# The man page and the docs of the commands are generated from the code. The
+# date in the header of the man page is the day it's generated, so it's left out
+check-docs: gen-man
+	@git diff --exit-code -I '^\.TH ' -- core/mani.1 docs/commands.md || { echo "The docs are not up to date: run make gen-man"; exit 1; }
+
+check-version:
+	@grep -q 'Version = "$(VERSION)"' core/tui/views/tui_help.go || { echo "core/tui/views/tui_help.go: Version is not $(VERSION)"; exit 1; }
+	@grep -q '^## $(patsubst v%,%,$(VERSION))$$' docs/changelog.md || { echo "docs/changelog.md: no section for $(VERSION)"; exit 1; }
+
 test:
 	# Unit tests
-	go test -v ./core/dao/***
+	go test -v ./core/...
 
 	# Integration tests
 	./test/scripts/test --build --count 5 --clean
 
 test-unit:
-	go test -v ./core/dao/***
+	go test -v ./core/...
 
 bench:
 	go test -bench=. -benchmem ./core/dao/... ./core/...
@@ -70,4 +79,4 @@ release:
 clean:
 	$(RM) -r dist target
 
-.PHONY: tidy gofmt lint test test-unit test-integration update-golden-files build build-all build-test gen-man release clean bench bench-save bench-compare
+.PHONY: tidy gofmt lint check check-tidy check-docs check-version test test-unit test-integration update-golden-files build build-all build-test gen-man release clean bench bench-save bench-compare

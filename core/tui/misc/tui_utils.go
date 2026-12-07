@@ -29,6 +29,13 @@ func SetActive(box *tview.Box, title string, active bool) {
 
 func GetTexztModalSize(text string) (int, int) {
 	termWidth, termHeight, _ := term.GetSize(0)
+	return textModalSize(text, termWidth, termHeight)
+}
+
+// textModalSize returns the width and the height of a modal that shows text,
+// in a terminal of termWidth and termHeight: of the text, the padding around
+// it (a line above and below, two columns left and right) and the border.
+func textModalSize(text string, termWidth, termHeight int) (int, int) {
 	textWidth, textHeight := print.GetTextDimensions(text)
 
 	width := textWidth
@@ -50,8 +57,14 @@ func GetTexztModalSize(text string) (int, int) {
 		height = termHeight - 5 // Add some margin top/bottom
 	}
 
-	width += 8  // Add some padding
-	height += 2 // Add some padding
+	width += 8  // The border, the padding and some room
+	height += 4 // The border and the padding: with less, the last lines are hidden
+
+	// It fits in the terminal, with its padding and border: a longer text is
+	// scrolled
+	if termHeight > 0 && height > termHeight {
+		height = termHeight
+	}
 
 	return width, height
 }

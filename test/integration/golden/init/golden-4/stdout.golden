@@ -1,0 +1,29 @@
+Index: 4
+Name: Initialize mani with a repository in a directory with a quote in its name
+WantErr: false
+Cmd:
+(mkdir -p "joe's-tools" && touch "joe's-tools/empty" && cd "joe's-tools" && git init -b main && git remote add origin https://github.com/joe/tools);
+(mkdir -p tap-report && touch tap-report/empty && cd tap-report && git init -b main && git remote add origin https://github.com/alajmo/tap-report);
+mani init --color=false;
+rm -rf "joe's-tools"
+
+
+---
+Initialized empty Git repository in /home/test/test/tmp/golden/init/golden-4/joe's-tools/.git/
+Initialized empty Git repository in /home/test/test/tmp/golden/init/golden-4/tap-report/.git/
+
+Initialized mani repository in /home/test/test/tmp/golden/init/golden-4
+- Created mani.yaml
+
+Following projects were added to mani.yaml
+
+ Project    | Path       
+------------+------------
+ tap-report | tap-report 
+
+Not added (1) — the name or the directory can't be used:
+  ! joe's-tools  https://github.com/joe/tools  (on disk)
+      the name joe's-tools has a `'`, and a project name can't have a quote or a bracket
+
+To add one, give it a name that is free:
+  mani project add <name> --url https://github.com/joe/tools --path 'joe'\''s-tools'

@@ -1,0 +1,8 @@
+Index: 16
+Name: Error when removing a project without a terminal to confirm on
+WantErr: true
+Cmd:
+printf 'y\n' | mani project rm legacy --color=false
+
+---
+error: there is no terminal to confirm on: pass --force to remove project `legacy` without confirmation

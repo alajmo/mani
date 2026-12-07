@@ -26,6 +26,42 @@ func TestSync(t *testing.T) {
 		},
 
 		{
+			// lib exists, and is not a clone: it is not cloned into, nor shown
+			// as synced. The other project is cloned, and a project without a
+			// url needs no clone.
+			TestName:   "Error when the directory of a project is not a git repository",
+			InputFiles: []string{},
+			TestCmd: `
+			mkdir lib local;
+			printf 'projects:\n  lib:\n    url: https://github.com/alajmo/pinto\n  other:\n    url: https://github.com/alajmo/dashgrid\n  local:\n    path: local\n' > mani.yaml;
+			mani sync --color=false;
+			status=$?;
+			rm -rf lib local other;
+			exit $status
+			`,
+			WantErr: true,
+		},
+
+		{
+			// The workspace is a repo, and lib, which is not a clone, is in
+			// it: its remotes are not synced, or git would change those of
+			// the workspace
+			TestName:   "The remotes of a directory that is not a git repository are not synced",
+			InputFiles: []string{},
+			TestCmd: `
+			git init -q -b main && git remote add origin https://github.com/me/workspace;
+			mkdir lib;
+			printf 'sync_remotes: true\nprojects:\n  lib:\n    url: https://github.com/alajmo/pinto\n    remotes:\n      upstream: https://github.com/up/pinto\n' > mani.yaml;
+			mani sync --color=false;
+			status=$?;
+			git remote -v;
+			rm -rf lib .git;
+			exit $status
+			`,
+			WantErr: true,
+		},
+
+		{
 			TestName:   "Should sync with remove-orphaned flag (no orphaned projects)",
 			InputFiles: []string{"mani-advanced/mani.yaml", "mani-advanced/.gitignore"},
 			TestCmd: `

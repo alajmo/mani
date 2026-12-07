@@ -7,3 +7,13 @@ linters:
         - fmt.Fprintf
         - fmt.Fprint
         - (io.Closer).Close
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    # Folders that are ignored by git
+    paths:
+      - ^go/
+      - ^res/

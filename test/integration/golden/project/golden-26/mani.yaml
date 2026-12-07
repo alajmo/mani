@@ -1,0 +1,3 @@
+projects:
+  one:
+    url: git@github.com:org/one.git

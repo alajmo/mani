@@ -1,0 +1,7 @@
+projects:
+  alpha:
+  beta:
+    tags: [go]
+targets:
+  current:
+    tags: [active]

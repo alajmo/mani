@@ -26,6 +26,8 @@ type TTask struct {
 	ShowHeaders     bool
 	TaskStyle       string
 	taskFilterValue *string
+	// The title of the task panes, without the number of tasks
+	titleName string
 
 	// Misc
 	Emitter *misc.EventEmitter
@@ -55,12 +57,12 @@ func CreateTasksData(
 		t.TasksSelected[task.Name] = false
 	}
 
-	title := ""
 	if showTitle && prefixNumber > 0 {
-		title = fmt.Sprintf("[%d] Tasks (%d)", prefixNumber, len(tasks))
+		t.titleName = fmt.Sprintf("[%d] Tasks", prefixNumber)
 	} else if showTitle {
-		title = fmt.Sprintf("Tasks (%d)", len(tasks))
+		t.titleName = "Tasks"
 	}
+	title := paneTitle(t.titleName, len(tasks), len(tasks))
 
 	rows := t.getTableRows()
 	taskTable := t.CreateTasksTable(selectEnabled, title, headers, rows)
@@ -240,6 +242,10 @@ func (t *TTask) filterTasks() {
 	}
 	t.TasksFiltered = finalTasks
 
+	title := paneTitle(t.titleName, len(t.TasksFiltered), len(t.Tasks))
+	t.TaskTableView.SetTitle(title)
+	t.TaskTreeView.SetTitle(title)
+
 	// Table
 	rows := t.getTableRows()
 	t.TaskTableView.Update(t.Headers, rows)
@@ -281,10 +287,23 @@ func (t *TTask) showTaskDescModal(name string) {
 }
 
 func (t *TTask) editTask(taskName string) {
+	before := misc.ConfigFilesState()
+
+	var editErr error
 	misc.App.Suspend(func() {
-		err := misc.Config.EditTask(taskName)
-		if err != nil {
-			return
-		}
+		editErr = misc.Config.EditTask(taskName)
 	})
+	if editErr != nil {
+		return
+	}
+
+	// Re-read the config so the edit is reflected in the in-memory config used
+	// by subsequent runs and the visible UI, even when --reload is not enabled.
+	// Not when the editor was left without a change, as a reload rebuilds the
+	// pages, and not when the files are watched, as the watcher reloads then.
+	// Run in a goroutine (like F5) so the disk I/O does not block the event loop;
+	// Reload marshals the UI rebuild back onto it via QueueUpdateDraw.
+	if misc.ReloadConfig != nil && !misc.Watching && misc.ConfigFilesState() != before {
+		go misc.ReloadConfig()
+	}
 }

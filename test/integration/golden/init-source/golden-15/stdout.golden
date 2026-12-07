@@ -1,0 +1,12 @@
+Index: 15
+Name: A source that can't be listed leaves no directory behind
+WantErr: true
+Cmd:
+mani init newws --source github-org/nobody --color=false;
+ls -d newws
+
+
+---
+error: fetching repos for github-org/nobody: gh api --paginate /orgs/nobody/repos?per_page=100: gh mock: unhandled invocation: gh api --paginate /orgs/nobody/repos?per_page=100
+HTTP 404: Not Found
+ls: newws: No such file or directory

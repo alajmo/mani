@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"errors"
+
 	"github.com/spf13/cobra"
 
 	"github.com/alajmo/mani/core"
@@ -68,7 +70,7 @@ credentials for each repository individually.`,
 				return []string{}, cobra.ShellCompDirectiveDefault
 			}
 
-			projectNames := config.GetProjectNames()
+			projectNames := config.GetProjectNameAndDesc()
 			return projectNames, cobra.ShellCompDirectiveNoFileComp
 		},
 		DisableAutoGenTag: true,
@@ -132,6 +134,7 @@ func runSync(
 	projects, err := config.FilterProjects(false, allProjects, args, projectFlags.Paths, projectFlags.Tags, projectFlags.TagsExpr)
 	core.CheckIfError(err)
 
+	var cloneErr error
 	if !syncFlags.Status {
 		if setSyncFlags.SyncRemotes {
 			config.SyncRemotes = &syncFlags.SyncRemotes
@@ -154,11 +157,16 @@ func runSync(
 			core.CheckIfError(err)
 		}
 
-		err = exec.CloneRepos(config, projects, syncFlags)
-		core.CheckIfError(err)
+		cloneErr = exec.CloneRepos(config, projects, syncFlags)
+		// A directory that is not a clone is shown in the table, and is an
+		// error after it
+		var notCloned *core.ProjectsNotCloned
+		if !errors.As(cloneErr, &notCloned) {
+			core.CheckIfError(cloneErr)
+		}
 
-		// Handle orphaned project removal
-		if *config.RemoveOrphaned {
+		// Handle orphaned project removal, only when every project is cloned
+		if cloneErr == nil && *config.RemoveOrphaned {
 			err = exec.RemoveOrphanedProjects(config)
 			core.CheckIfError(err)
 		}
@@ -166,4 +174,5 @@ func runSync(
 
 	err = exec.PrintProjectStatus(config, projects)
 	core.CheckIfError(err)
+	core.CheckIfError(cloneErr)
 }

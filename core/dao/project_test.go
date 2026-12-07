@@ -1,9 +1,10 @@
 package dao
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/alajmo/mani/core"
 )
@@ -438,24 +439,9 @@ func TestParseWorktrees(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var node yaml.Node
-			if err := yaml.Unmarshal([]byte(tt.yaml), &node); err != nil {
-				t.Fatalf("failed to parse yaml: %v", err)
-			}
-
-			// Handle empty YAML case
-			if len(node.Content) == 0 {
-				result, err := ParseWorktrees(yaml.Node{})
-				if err != nil {
-					t.Errorf("unexpected error: %v", err)
-				}
-				if len(result) != 0 {
-					t.Errorf("expected empty worktrees, got %v", result)
-				}
-				return
-			}
-
-			result, err := ParseWorktrees(*node.Content[0])
+			config, _, err := readTestConfig(t, map[string]string{
+				"mani.yaml": "projects:\n  app:\n    worktrees:\n" + strings.ReplaceAll(tt.yaml, "\n", "\n      "),
+			})
 
 			if tt.expectError {
 				if err == nil {
@@ -468,6 +454,8 @@ func TestParseWorktrees(t *testing.T) {
 				t.Errorf("unexpected error: %v", err)
 				return
 			}
+
+			result := config.ProjectList[0].WorktreeList
 
 			if len(result) != len(tt.expected) {
 				t.Errorf("expected %d worktrees, got %d", len(tt.expected), len(result))
@@ -518,6 +506,144 @@ func TestProject_GetValue_Worktrees(t *testing.T) {
 			result := tt.project.GetValue("worktrees", 0)
 			if result != tt.expected {
 				t.Errorf("expected %q, got %q", tt.expected, result)
+			}
+		})
+	}
+}
+
+func TestIsGitWorktree(t *testing.T) {
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "repo")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "init", "-q")
+	gitIn(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+	gitIn(t, repo, "worktree", "add", "-q", filepath.Join(dir, "linked"))
+
+	gitIn(t, dir, "clone", "-q", "--bare", repo, "bare.git")
+	gitIn(t, filepath.Join(dir, "bare.git"), "worktree", "add", "-q", filepath.Join(dir, "of-bare"))
+
+	// The git dir of a repo, in a directory that is named worktrees
+	separate := filepath.Join(dir, "separate")
+	for _, d := range []string{separate, filepath.Join(dir, "store", "worktrees")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, separate, "init", "-q", "--separate-git-dir="+filepath.Join(dir, "store", "worktrees", "separate.git"))
+
+	// A worktree of a repo that is removed
+	gone := filepath.Join(dir, "gone")
+	if err := os.Mkdir(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, gone, "init", "-q")
+	gitIn(t, gone, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+	gitIn(t, gone, "worktree", "add", "-q", filepath.Join(dir, "orphan"))
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	for path, want := range map[string]bool{
+		repo:                          false,
+		filepath.Join(dir, "linked"):  true,
+		filepath.Join(dir, "of-bare"): true,
+		separate:                      false,
+		filepath.Join(dir, "orphan"):  true,
+	} {
+		got, err := IsGitWorktree(path)
+		if err != nil || got != want {
+			t.Errorf("%s: IsGitWorktree = %v, %v; want %v", filepath.Base(path), got, err, want)
+		}
+	}
+}
+
+func TestFindVCSystems_SeparateGitDir(t *testing.T) {
+	// The git dir of a repo that is elsewhere is not a worktree of it
+	dir := t.TempDir()
+	foo := filepath.Join(dir, "ws", "foo")
+	for _, d := range []string{foo, filepath.Join(dir, "store")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, foo, "init", "-q", "--separate-git-dir="+filepath.Join(dir, "store", "foo.git"))
+	gitIn(t, foo, "remote", "add", "origin", "git@github.com:acme/foo.git")
+
+	projects, err := FindVCSystems(filepath.Join(dir, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projects) != 1 || projects[0].Name != "foo" || len(projects[0].WorktreeList) != 0 {
+		t.Fatalf("projects = %+v, want foo without worktrees", projects)
+	}
+}
+
+func TestFindVCSystems_RootThatIsASymlink(t *testing.T) {
+	// A workspace that is reached through a symlink is walked where it is,
+	// with the paths relative to it
+	dir := t.TempDir()
+	foo := filepath.Join(dir, "real", "sub", "foo")
+	if err := os.MkdirAll(foo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, foo, "init", "-q")
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(filepath.Join(dir, "real"), link); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+
+	projects, err := FindVCSystems(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projects) != 1 || projects[0].Name != "foo" || projects[0].Path != filepath.Join("sub", "foo") {
+		t.Fatalf("projects = %+v, want foo in sub/foo", projects)
+	}
+}
+
+func TestProject_GetProjectsByPathPatterns(t *testing.T) {
+	config := Config{
+		ProjectList: []Project{
+			{Name: "ax", RelPath: "svc/deep/a-x"},
+			{Name: "q", RelPath: "svc/q"},
+			{Name: "star", RelPath: "a*/x/b"},
+			{Name: "dot", RelPath: "web/app1"},
+		},
+	}
+
+	tests := []struct {
+		name  string
+		paths []string
+		want  []string
+		err   string
+	}{
+		{name: "a class", paths: []string{"**/[ab]-x"}, want: []string{"ax"}},
+		// Is malformed, which is said once, and not while the projects are
+		// matched
+		{name: "a class without an end", paths: []string{"**/[a-]-x"}, err: "invalid path pattern `**/[a-]-x`"},
+		{name: "? doesn't match a /", paths: []string{"**/svc?q"}, err: "cannot find paths"},
+		{name: "? matches a character", paths: []string{"**/sv?/q"}, want: []string{"q"}},
+		{name: ". is a dot", paths: []string{"**/app.*"}, err: "cannot find paths"},
+		{name: "an escaped *", paths: []string{`a\*/**/b`}, want: []string{"star"}},
+		{name: "** at the end", paths: []string{"svc/**"}, want: []string{"ax", "q"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			projects, err := config.GetProjectsByPath(tt.paths)
+			if tt.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.err) {
+					t.Fatalf("err = %v, want one with %q", err, tt.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := getProjectNames(projects); !equalStringSlices(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
 			}
 		})
 	}

@@ -1,0 +1,13 @@
+Index: 13
+Name: Error when the config has a YAML document marker
+WantErr: true
+Cmd:
+printf -- '---\n# workspace\n' > mani.yaml;
+mani project add git@github.com:org/new-repo.git --color=false
+
+
+---
+error: a mani config can't have the YAML document marker `---`: remove the line
+  --> /home/test/test/tmp/golden/project/golden-13/mani.yaml:1
+
+

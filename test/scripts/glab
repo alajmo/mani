@@ -1,0 +1,58 @@
+#!/bin/bash
+# Mock `glab` (the GitLab CLI, https://gitlab.com/gitlab-org/cli) for mani
+# integration tests.
+#
+# mani's gitlab provider runs `glab config get host --global`, `glab config get
+# git_protocol --host <host>`, and `glab api --hostname <host> <path>`, a page
+# at a time. This mock is set to gitlab.com, and answers the auth-user probe
+# (`glab api user`) and the listing of the group `acme`, with its subgroup
+# `acme/backend`, with canned JSON. Any other group or user is a 404, as glab
+# prints it.
+
+args="$*"
+
+# An error, as glab writes it
+not_found() {
+  echo "glab: 404 $1 Not Found (HTTP 404)" >&2
+  exit 1
+}
+
+api='{"name":"API","path":"api","path_with_namespace":"acme/backend/api","ssh_url_to_repo":"git@gitlab.com:acme/backend/api.git","http_url_to_repo":"https://gitlab.com/acme/backend/api.git","description":"The API","default_branch":"main","visibility":"internal","archived":false,"topics":["go"]}'
+legacy='{"name":"legacy","path":"legacy","path_with_namespace":"acme/backend/legacy","ssh_url_to_repo":"git@gitlab.com:acme/backend/legacy.git","http_url_to_repo":"https://gitlab.com/acme/backend/legacy.git","description":"","default_branch":"main","visibility":"private","archived":true,"topics":[]}'
+
+case "$args" in
+  "config get host --global")
+    echo "gitlab.com"
+    ;;
+  "config get git_protocol --host gitlab.com")
+    # The protocol that glab clones with, GLAB_MOCK_GIT_PROTOCOL in a test.
+    # glab prints nothing for one that isn't set.
+    echo "${GLAB_MOCK_GIT_PROTOCOL:-}"
+    ;;
+  "api --hostname gitlab.com user")
+    echo '{"username":"mani-bot"}'
+    ;;
+  "api --hostname gitlab.com groups/acme/projects?"*"&page=1")
+    cat <<JSON
+[
+  {"name":"Web","path":"web","path_with_namespace":"acme/web","ssh_url_to_repo":"git@gitlab.com:acme/web.git","http_url_to_repo":"https://gitlab.com/acme/web.git","description":"The web app","default_branch":"main","visibility":"public","archived":false,"forked_from_project":null,"topics":["js","frontend"]},
+  {"name":"tools","path":"tools","path_with_namespace":"acme/tools","ssh_url_to_repo":"git@gitlab.com:acme/tools.git","http_url_to_repo":"https://gitlab.com/acme/tools.git","description":"","default_branch":"main","visibility":"public","archived":false,"forked_from_project":{"id":7,"path_with_namespace":"upstream/tools"},"topics":[]},
+  $api,
+  $legacy
+]
+JSON
+    ;;
+  "api --hostname gitlab.com groups/acme%2Fbackend/projects?"*"&page=1")
+    echo "[$api, $legacy]"
+    ;;
+  "api --hostname gitlab.com groups/"*)
+    not_found Group
+    ;;
+  "api --hostname gitlab.com users/"*)
+    not_found User
+    ;;
+  *)
+    echo "glab mock: unhandled invocation: glab $args" >&2
+    exit 1
+    ;;
+esac

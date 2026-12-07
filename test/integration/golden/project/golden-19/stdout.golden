@@ -1,0 +1,8 @@
+Index: 19
+Name: Error when a tag has an apostrophe
+WantErr: true
+Cmd:
+mani project add git@github.com:org/new-repo.git --tags "backend,it's" --color=false
+
+---
+error: invalid tag `it's`: it has a `'`, which a tag can't have

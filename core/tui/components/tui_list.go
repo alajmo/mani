@@ -191,6 +191,15 @@ func (l *TList) SetItemSelect(i int, item string) {
 	}
 }
 
+// SetTitle changes the title of the pane, which keeps showing whether the pane
+// is focused
+func (l *TList) SetTitle(title string) {
+	l.Title = title
+	if title != "" {
+		misc.SetActive(l.Root.Box, title, l.List.HasFocus())
+	}
+}
+
 func (l *TList) ClearFilter() {
 	CloseFilter(l.Filter)
 	*l.FilterValue = ""

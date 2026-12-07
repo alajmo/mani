@@ -1,0 +1,11 @@
+Index: 18
+Name: New repos get the URLs of the protocol that gh is set to
+WantErr: false
+Cmd:
+GH_MOCK_GIT_PROTOCOL=https mani refresh --color=false
+
+---
+Refreshed /home/test/test/tmp/golden/refresh/golden-18/mani.yaml
+
+Added (1):
+  + beta

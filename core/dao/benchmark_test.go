@@ -2,6 +2,9 @@ package dao
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -235,6 +238,42 @@ func BenchmarkUtil_ConfigLoad(b *testing.B) {
 					_, _ = config.GetTheme("default")
 					_, _ = config.GetSpec("default")
 					_, _ = config.GetTarget("default")
+				}
+			}
+		})
+	}
+}
+
+// Util_ReadConfigTaskRefs: Read a config whose tasks each reference a task that
+// is defined after them. Each reference looks the task up, so the lookups are
+// done once per task.
+func BenchmarkUtil_ReadConfigTaskRefs(b *testing.B) {
+	dir := b.TempDir()
+	b.Setenv("MANI_USER_CONFIG", "")
+	if err := os.Unsetenv("MANI_USER_CONFIG"); err != nil {
+		b.Fatal(err)
+	}
+	b.Setenv("XDG_CONFIG_HOME", dir)
+	b.Setenv("HOME", dir)
+
+	for _, numTasks := range []int{100, 1000} {
+		b.Run(fmt.Sprintf("tasks_%d", numTasks), func(b *testing.B) {
+			var config strings.Builder
+			config.WriteString("projects:\n  a:\n    path: .\ntasks:\n")
+			for i := 0; i < numTasks; i++ {
+				fmt.Fprintf(&config, "  task-%d:\n    commands:\n      - task: base\n      - cmd: echo %d\n", i, i)
+			}
+			// Last, so that each lookup of it reads every task
+			config.WriteString("  base:\n    cmd: echo base\n")
+			path := filepath.Join(dir, fmt.Sprintf("mani-%d.yaml", numTasks))
+			if err := os.WriteFile(path, []byte(config.String()), 0644); err != nil {
+				b.Fatal(err)
+			}
+
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, err := ReadConfig(path, "", false); err != nil {
+					b.Fatal(err)
 				}
 			}
 		})

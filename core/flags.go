@@ -1,5 +1,22 @@
 package core
 
+import "slices"
+
+// Output formats of the run and exec commands, and of the spec output option
+var RunOutputs = []string{"stream", "table", "html", "markdown", "json", "jsonl", "yaml"}
+
+// Output formats of the list commands
+var ListOutputs = []string{"table", "markdown", "html", "json", "yaml"}
+
+// CheckOutput returns an error if output is not one of the valid output formats.
+func CheckOutput(output string, valid []string) error {
+	if slices.Contains(valid, output) {
+		return nil
+	}
+
+	return &OutputError{Output: output, Valid: valid}
+}
+
 // CMD Flags
 
 type TUIFlags struct {
@@ -105,6 +122,20 @@ type SetSyncFlags struct {
 }
 
 type InitFlags struct {
-	AutoDiscovery bool
-	SyncGitignore bool
+	AutoDiscovery    bool
+	AutoDiscoverySet bool // whether the user passed --auto-discovery explicitly
+	SyncGitignore    bool
+
+	// GitHub-source mode (set when --source github/<name> is used).
+	Source     string // raw flag value, e.g. "github/my-org"
+	SourcePath string // common path prefix for the source's projects
+	Limit      int
+	Protocol   string   // the URLs that the projects get: ssh or https (empty: the CLI's)
+	TagsFrom   []string // the kinds of tags that the projects get (nil: all)
+
+	// What the source leaves out (its `exclude:` block)
+	ExcludeArchived bool // archived repos (default true)
+	ExcludeForks    bool // forks (default false)
+	ExcludeRepos    []string
+	ExcludeTopics   []string
 }

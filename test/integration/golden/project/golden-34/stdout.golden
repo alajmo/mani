@@ -1,0 +1,8 @@
+Index: 34
+Name: Error when tagging a project of an imported config
+WantErr: true
+Cmd:
+mani project tag add wip shared-lib --color=false
+
+---
+error: project `shared-lib` is not defined in /home/test/test/tmp/golden/project/golden-34/mani.yaml, but in /home/test/test/tmp/golden/project/golden-34/shared.yaml

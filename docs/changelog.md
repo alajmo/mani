@@ -2,6 +2,87 @@
 
 ## Unreleased
 
+## 0.35.1
+
+### Fixes
+
+- A `--paths` pattern with `**` is matched a directory at a time, as one without it is: a `?` matched a `/`, a `.` matched any character, an escaped `*` before `*/` (`a\**/b`) was an error from the regular expression it was turned into, and a pattern with a class that `**` patterns took but others didn't (`**/[a-]-x`) failed with `syntax error in pattern`. A malformed pattern is an error that says so, before any project is matched
+- `--user-config` with a file that doesn't exist is an error: the default user config was read in its place, without a word. A relative `--user-config` is relative to the current directory, as other paths given on the command line are: it was checked there, and read relative to the directory of the config
+- `-c`/`--config` and `--user-config` expand a `~` at the start of the path also when it's quoted (`-c '~/work/mani.yaml'`)
+- A project `path` that expands to empty (`path: $REPO_PATH`, with `REPO_PATH` unset) is an error: the project was put in the directory of its name, which won over the `path` that another config gives it
+- Two worktrees of a project in one directory, one with a path relative to the project and one absolute, are one worktree, merged as worktrees with the same path are: the one of a config that overrides the other wins, and their branches are a conflict otherwise. Both were kept, and `sync` tried to create two worktrees in it
+
+## 0.35.0
+
+### Features
+
+- Added `mani project tag add <tags> [project...]`, `mani project tag rm <tags> [project...]` and `mani project tag clear <tags>`, to add tags to projects of the config and remove them (several separated by commas, `active,wip`), the project of the current directory when none is given. Only the line of the tag is written: the comments in a list of tags are kept, and a list without tags left is removed. A project keeps the tags that other configs that define it give it, which is shown, and `rm` and `clear` warn when a target or a task selects a tag that no project has any longer [#56](https://github.com/alajmo/mani/issues/56)
+- A reference to a task in `commands:` takes an `env:` of its own (`- task: checkout` with `env: {branch: main}`), which overrides the `env` of the referenced task and of the task that references it, and a `name`, `desc`, `shell` and `tty` of its own: `name`, `desc` and `shell` override those of the referenced task, and `tty: true` runs it with a TTY, as on an inline command. They were ignored.
+- Shell completion of `mani run <task>` suggests the variables of the task, as `name=` with the value the task gives them, so they can be set on the command line (`mani run checkout branch=dev`). The variables of a task are those of its `env` and of the `env` of its commands [#110](https://github.com/alajmo/mani/issues/110)
+- An Overview button in the TUI, next to Help, shows the config files that are read (the config, the user config and the imports), and how many projects, tasks, tags, paths, specs, targets, themes and env variables there are
+- The panes of the TUI show how many items a filter leaves, out of how many there are: `Projects (3/10)`. They showed the number of all items
+- Shell completion of project names shows their `desc`, for `describe projects`, `list projects`, `edit project`, `project rm`, `sync`, and `--projects` of `run` and `exec`, as the completion of task names for `run` did. So does the completion of task names for `describe tasks`, `list tasks` and `edit task`
+
+### Breaking
+
+- A reference to a task (`commands: - task: <name>`) without a `cmd`, or with `commands:`, is an error, which stops every command from loading the config, as a reference to a task that doesn't exist does. It ran only the `cmd` of the task without a word: an empty command, which did nothing, or the `cmd` without the `commands`. Reference a task with a `cmd` and no `commands:`, or list its commands.
+- An inline command of `commands:` without a `shell` is run with the `shell` of its task, which is the `shell` of the config unless the task has one: it was run with bash. Set `shell: bash` on a command that needs bash.
+
+### Fixes
+
+- An `env` that is not a mapping of names to values (`env: [branch=main]`), of the config, a task, a command or a reference to a task, is a config error: mani panicked
+- The `env` of a task that is referenced with `commands: - task: <name>` gives defaults, which the `env` of the task that references it overrides [#128](https://github.com/alajmo/mani/issues/128). This changes what v0.33.0 and v0.34.0 do, where the referenced task's own `env` took precedence: a variable that both tasks set now has the value of the task that references it, as before v0.33.0, which dropped the referenced task's `env`.
+- `mani run a b` runs the commands of a task with `commands:` with the `env` of that task: they were run without it. A task with both `cmd` and `commands:` runs both, as on its own: its `commands` were left out
+- A task referenced with `commands: - task: <name>` without a `shell` is run with the `shell` of the config, as it is on its own: it was run with bash when it was defined after the task that references it
+- A `desc` of more than one line, of a task, broke the shell completion of task names: each of its lines was a completion. A completion shows the first line of the `desc`
+- A config whose tasks reference other tasks (`commands: - task: <name>`) loads faster: the time grew with the square of the number of tasks, as each reference copied every task it looked at. With 4,000 tasks, every command took 0.65s to read the config, and now takes 0.09s
+- A command with `tty: true` (or `--tty`) runs in the directory of the project, with the `env` of the project, as a command without a TTY does: it ran in the directory mani was run from, without the project's `env`, so `-p <project>` had no effect on it. On Windows, a command with a TTY still isn't run
+- `--dry-run` shows a command with `tty: true` (or `--tty`) instead of running it, and a TTY command that can't be run, in a project whose directory doesn't exist (with `ignore_non_existing`), shows why
+
+## 0.34.0
+
+### Features
+
+- Added GitLab sources: `mani init --source gitlab/<group>` lists a group with its subgroups, or a user, through the [`glab`](https://gitlab.com/gitlab-org/cli) CLI. A repository of a subgroup is named after its path in the group (`backend/api`), and a subgroup is a source of its own (`gitlab/my-group/backend`) [#103](https://github.com/alajmo/mani/issues/103)
+
+## 0.33.0
+
+### Features
+
+- Added `project_dir`, a per-config base directory for relative project paths.
+- Combine project definitions across imports: merge tags, env, remotes and worktrees, with importing configs overriding individual fields.
+- Added `mani init --source <provider>/<name>` to create a config from a GitHub, Gitea, Forgejo or Codeberg organization or user, through the [`gh`](https://cli.github.com) and [`gt`](https://gitea.com/gitea/cli) CLIs
+- Added `mani refresh` to add new repositories from the sources and from local clones to the config
+- Added `mani project add` and `mani project rm` to edit the projects of a config
+- Added `json`, `jsonl` and `yaml` output formats for `mani run` and `mani exec`, and `json` and `yaml` for `mani list` [#99](https://github.com/alajmo/mani/issues/99)
+
+### Breaking
+
+- A config with a YAML document marker (`---` or `...`) is an error: a mani config is one YAML document. Remove the marker line.
+- `mani init` no longer renames repositories that have the same name to their path: the first one that is found keeps the name, and the others are listed as not added, with the command that adds them under another name.
+- A project name can't be a name that YAML reads as another value as a key without quotes (`1.0` is the number 1, `True` the boolean true, `null` and `~` are null, `2024-01-01` is a timestamp). `mani init` lists a repository with such a name as not added, where it wrote the key without quotes before. `mani project add`, `mani project rm` and `mani refresh` don't edit a config with a project of such a name, quoted or not: rename the project.
+- A target or a task that names a project that doesn't exist is an error when the config is loaded, and in `mani check`: it failed when it was run. The targets and tasks of the user config, which every workspace imports, are not checked.
+
+### Fixes
+
+- Keep the `env` of a task when it's referenced by another task with `task:`, or run together with other tasks [#98](https://github.com/alajmo/mani/issues/98)
+- Return an error for an invalid `--output` value in `mani run`, `mani exec` and `mani list`, and for an invalid `output` in a spec defined in a task, instead of falling back to the default output
+- List a tag once when it's provided more than once to `mani list tags`
+- Show the stream output option in the TUI when the default spec has an output that the TUI doesn't support
+- Evaluate project env after merging and validation, preserving the source of errors and skipping overridden commands.
+- Resolve displayed project paths relative to the root config.
+- Don't add git submodules, or the worktrees of a bare repository, as projects in `mani init`
+- `mani sync` doesn't take a directory that is not a git repository for the clone of a project: it is not cloned into, the table shows it, and the sync is an error
+- `mani init` doesn't add a repository in a path with a `$`, or one that starts with `~`, which mani would read as an environment variable or the home directory: it is listed as not added
+- The TUI shows an error, and keeps the config it has, when a reload of the config doesn't have the theme in use, instead of exiting with the TUI left on the terminal
+- The text modals of the TUI (the description of a project or a task, an error) show every line of their text: the last two lines were hidden
+- The TUI shows why a command or a task wasn't run, as for a project that isn't cloned, and keeps running, instead of quitting
+- `mani init` is an error in a directory with a `.mani.yaml`, `mani.yml` or `.mani.yml`, as with a `mani.yaml`: it wrote a `mani.yaml` next to it, which mani then used instead
+- With `--reload-on-change`, the TUI says why the config can't be watched (an inotify limit), before it starts, and stops with the error of a watch, instead of exiting without a word with the TUI left on the terminal
+- `mani init` doesn't write the git dir of a repo whose git dir is elsewhere (`git init --separate-git-dir`, a submodule) as a worktree of it, and `mani sync --remove-orphaned-worktrees` doesn't try to remove it
+- `mani init` finds the repositories of a workspace that is reached through a symlink: it wrote a config without projects
+- `mani init` and `mani refresh` don't write the user and the token of an https remote (`https://ci-bot:ghp_…@github.com/…`) to the config
+
 ## 0.32.1
 
 ### Fixes

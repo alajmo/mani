@@ -1,0 +1,27 @@
+sources:
+  - source: github/mani-bot
+    limit: 1000
+    protocol: ssh
+    tags_from: [archived, fork, visibility, topics]
+    exclude:
+      archived: true
+      forks: false
+
+projects:
+  alpha:
+    url: git@github.com:mani-bot/alpha.git
+    desc: Alpha service
+    tags:
+      - public
+      - go
+  
+  beta:
+    url: git@github.com:mani-bot/beta.git
+    desc: Beta worker
+    tags:
+      - private
+  
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

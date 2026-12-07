@@ -47,6 +47,10 @@ The tasks are specified in a mani.yaml file along with the projects you can targ
 		Run: func(cmd *cobra.Command, args []string) {
 			core.CheckIfError(*configErr)
 
+			if runFlags.Output != "" {
+				core.CheckIfError(core.CheckOutput(runFlags.Output, core.RunOutputs))
+			}
+
 			// This is necessary since cobra doesn't support pointers for bools
 			// (that would allow us to use nil as default value)
 			setRunFlags.TTY = cmd.Flags().Changed("tty")
@@ -76,7 +80,7 @@ The tasks are specified in a mani.yaml file along with the projects you can targ
 				return []string{}, cobra.ShellCompDirectiveDefault
 			}
 
-			return config.GetTaskNameAndDesc(), cobra.ShellCompDirectiveNoFileComp
+			return runCompletions(config, args, toComplete)
 		},
 		DisableAutoGenTag: true,
 	}
@@ -93,14 +97,13 @@ The tasks are specified in a mani.yaml file along with the projects you can targ
 	cmd.Flags().BoolVarP(&runFlags.Edit, "edit", "e", false, "edit task")
 	cmd.Flags().Uint32P("forks", "f", 4, "maximum number of concurrent processes")
 
-	cmd.Flags().StringVarP(&runFlags.Output, "output", "o", "", "set output format [stream|table|markdown|html]")
+	cmd.Flags().StringVarP(&runFlags.Output, "output", "o", "", "set output format [stream|table|markdown|html|json|jsonl|yaml]")
 	err := cmd.RegisterFlagCompletionFunc("output", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		if *configErr != nil {
 			return []string{}, cobra.ShellCompDirectiveDefault
 		}
 
-		valid := []string{"stream", "table", "html", "markdown"}
-		return valid, cobra.ShellCompDirectiveDefault
+		return core.RunOutputs, cobra.ShellCompDirectiveDefault
 	})
 	core.CheckIfError(err)
 
@@ -123,7 +126,7 @@ The tasks are specified in a mani.yaml file along with the projects you can targ
 		if *configErr != nil {
 			return []string{}, cobra.ShellCompDirectiveDefault
 		}
-		projects := config.GetProjectNames()
+		projects := config.GetProjectNameAndDesc()
 		return projects, cobra.ShellCompDirectiveDefault
 	})
 	core.CheckIfError(err)
@@ -174,6 +177,54 @@ The tasks are specified in a mani.yaml file along with the projects you can targ
 	core.CheckIfError(err)
 
 	return &cmd
+}
+
+// runCompletions completes the task names, and after a task, its variables,
+// which are set on the command line as `name=value`
+func runCompletions(config *dao.Config, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	// The value of a variable isn't completed
+	if strings.Contains(toComplete, "=") {
+		return []string{}, cobra.ShellCompDirectiveNoFileComp
+	}
+
+	var taskNames []string
+	var given []string
+	for _, arg := range args {
+		if name, _, found := strings.Cut(arg, "="); found {
+			given = append(given, name)
+		} else {
+			taskNames = append(taskNames, arg)
+		}
+	}
+
+	variables := config.GetTaskEnvCompletions(taskNames, given)
+	completions := append(variables, config.GetTaskNameAndDesc()...)
+
+	// A variable is completed up to its `=`, where its value is written, so
+	// no space is put after it. Only when nothing else is completed: a task
+	// name needs the space.
+	if onlyVariables(completions, toComplete) {
+		return completions, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
+	}
+
+	return completions, cobra.ShellCompDirectiveNoFileComp
+}
+
+// onlyVariables reports whether the completions that start with toComplete are
+// variables (`name=`), and there is one
+func onlyVariables(completions []string, toComplete string) bool {
+	found := false
+	for _, completion := range completions {
+		name, _, _ := strings.Cut(completion, "\t")
+		if !strings.HasPrefix(name, toComplete) {
+			continue
+		}
+		if !strings.HasSuffix(name, "=") {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 func run(

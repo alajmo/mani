@@ -55,21 +55,23 @@ func (exec *Exec) Run(
 		return err
 	}
 
-	// Describe task
-	if runFlags.Describe {
+	output := tasks[0].SpecData.Output
+
+	// Describe task, omitted for json/yaml to keep the output parsable
+	if runFlags.Describe && !print.IsStructured(output) {
 		out := print.PrintTaskBlock([]dao.Task{tasks[0]}, false, tasks[0].ThemeData.Block, print.GookitFormatter{})
 		fmt.Print(out)
 	}
 
 	exec.CheckTaskNoColor()
 
-	switch tasks[0].SpecData.Output {
+	switch output {
 	case "table", "html", "markdown":
 		fmt.Println("")
 		data := exec.Table(runFlags)
 		options := print.PrintTableOptions{
 			Theme:            tasks[0].ThemeData,
-			Output:           tasks[0].SpecData.Output,
+			Output:           output,
 			Color:            *tasks[0].ThemeData.Color,
 			AutoWrap:         true,
 			OmitEmptyRows:    tasks[0].SpecData.OmitEmptyRows,
@@ -77,6 +79,8 @@ func (exec *Exec) Run(
 		}
 		print.PrintTable(data.Rows, options, data.Headers[0:1], data.Headers[1:], os.Stdout)
 		fmt.Println("")
+	case "json", "jsonl", "yaml":
+		return exec.Structured(runFlags.DryRun, output, os.Stdout)
 	default:
 		exec.Text(runFlags.DryRun, os.Stdout, os.Stderr)
 	}
@@ -179,11 +183,19 @@ func (exec *Exec) SetClients(
 // 4. Applies runtime execution flags
 // 5. Processes environment variables for the task and its commands
 //
-// Environment variable processing order:
-// 1. Configuration level variables
-// 2. Task level variables
-// 3. Command level variables
-// 4. User provided arguments
+// Environment variable precedence, highest first:
+// 1. User provided arguments
+// 2. Command level variables
+// 3. Task level variables
+// 4. Configuration level variables
+//
+// A command that references another task (`task:`) takes the env of that
+// task as defaults: the env written on the reference, then the env of the
+// task that references it, override it.
+//
+// The env of the project is put above all of these when the command is run
+// (MergeEnvs(client.Env, cmd.EnvList)), user provided arguments included, as
+// it is for a command with tty: true (ExecTTY).
 func (exec *Exec) ParseTask(userArgs []string, runFlags *core.RunFlags, setRunFlags *core.SetRunFlags) error {
 	configEnv, err := dao.EvaluateEnv(exec.Config.EnvList)
 	if err != nil {
@@ -248,19 +260,46 @@ func (exec *Exec) ParseTask(userArgs []string, runFlags *core.RunFlags, setRunFl
 
 		// Parse env here instead of config since we're only interested in tasks run, and not all tasks.
 		// Also, userArgs is not present in the config.
-		envs, err := dao.ParseTaskEnv(exec.Tasks[i].Env, userArgs, []string{}, configEnv)
+		taskEnv, err := dao.EvaluateEnv(dao.ParseNodeEnv(exec.Tasks[i].Env))
 		if err != nil {
 			return err
 		}
-		exec.Tasks[i].EnvList = envs
+		exec.Tasks[i].EnvList = dao.MergeEnvs(userArgs, taskEnv, configEnv)
+
+		// The env of each task whose commands are run together with those of
+		// other tasks, evaluated once, as the env of a task run on its own
+		ownEnvs := map[string][]string{}
 
 		// Set environment variables for sub-commands
-		for j := range exec.Tasks[i].Commands {
-			envs, err := dao.ParseTaskEnv(exec.Tasks[i].Commands[j].Env, userArgs, exec.Tasks[i].EnvList, configEnv)
+		for j, cmd := range exec.Tasks[i].Commands {
+			cmdEnv, err := dao.EvaluateEnv(dao.ParseNodeEnv(cmd.Env))
 			if err != nil {
 				return err
 			}
-			exec.Tasks[i].Commands[j].EnvList = envs
+			// The env of the task that the command is one of, when tasks are
+			// run together
+			ownTaskEnv := taskEnv
+			if cmd.TaskEnvOf != "" {
+				env, ok := ownEnvs[cmd.TaskEnvOf]
+				if !ok {
+					if env, err = dao.EvaluateEnv(dao.ParseNodeEnv(cmd.TaskEnv)); err != nil {
+						return err
+					}
+					ownEnvs[cmd.TaskEnvOf] = env
+				}
+				ownTaskEnv = dao.MergeEnvs(env, taskEnv)
+			}
+			if cmd.TaskRef != "" {
+				// The env of a referenced task holds its defaults, which the
+				// reference and the task that references it set
+				refEnv, err := dao.EvaluateEnv(dao.ParseNodeEnv(cmd.RefEnv))
+				if err != nil {
+					return err
+				}
+				exec.Tasks[i].Commands[j].EnvList = dao.MergeEnvs(userArgs, refEnv, ownTaskEnv, cmdEnv, configEnv)
+			} else {
+				exec.Tasks[i].Commands[j].EnvList = dao.MergeEnvs(userArgs, cmdEnv, ownTaskEnv, configEnv)
+			}
 		}
 	}
 

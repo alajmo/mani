@@ -1,0 +1,8 @@
+projects:
+  tap-report:
+    url: https://github.com/alajmo/tap-report
+  
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

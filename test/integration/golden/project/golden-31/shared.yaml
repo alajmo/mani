@@ -1,0 +1,7 @@
+projects:
+  beta:
+    tags: [active]
+
+  shared-lib:
+    url: git@github.com:acme/shared-lib.git
+    tags: [active]

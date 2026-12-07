@@ -1,0 +1,11 @@
+Index: 8
+Name: Error when initializing mani next to a config of another name
+WantErr: true
+Cmd:
+printf 'projects:\n  keep:\n    path: keep\n' > .mani.yaml;
+mani init --color=false
+
+
+---
+error: `/home/test/test/tmp/golden/init/golden-8` is already a mani directory: it has .mani.yaml
+

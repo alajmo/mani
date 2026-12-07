@@ -106,17 +106,20 @@ func syncRemotes(project dao.Project) error {
 		return nil
 	}
 
-	// Remove remotes found in .git/config but not in RemoteList
+	// Remove remotes found in .git/config but not in RemoteList. The URLs
+	// are compared without the credentials of an https URL, which mani
+	// doesn't write to a config (see core.WithoutCredentials).
 	for name, foundURL := range foundRemotes {
-		// Ignore origin remote (same as project url)
-		if foundURL == project.URL {
+		// Ignore origin remote (same as project url), which a project is
+		// cloned with
+		if name == "origin" || core.WithoutCredentials(foundURL) == core.WithoutCredentials(project.URL) {
 			continue
 		}
 
 		// Check if this URL exists in project.RemoteList
 		urlExists := false
 		for _, remote := range project.RemoteList {
-			if foundURL == remote.URL {
+			if core.WithoutCredentials(foundURL) == core.WithoutCredentials(remote.URL) {
 				urlExists = true
 				break
 			}
@@ -237,6 +240,7 @@ func CloneRepos(config *dao.Config, projects []dao.Project, syncFlags core.SyncF
 	}
 
 	var syncProjects []dao.Project
+	notCloned := map[string]string{}
 	for i := range projects {
 		if !syncFlags.IgnoreSyncState && !projects[i].IsSync() {
 			continue
@@ -251,8 +255,13 @@ func CloneRepos(config *dao.Config, projects []dao.Project, syncFlags core.SyncF
 			return err
 		}
 
-		// Project already synced
+		// Project already synced. A directory that is not a git repository is
+		// no clone of it, and is not cloned into. One that a clone command of
+		// its own makes may be of another kind.
 		if _, err := os.Stat(projectPath); !os.IsNotExist(err) {
+			if projects[i].Clone == "" && !isClone(projectPath) {
+				notCloned[projects[i].Name] = projectPath
+			}
 			continue
 		}
 
@@ -339,8 +348,10 @@ func CloneRepos(config *dao.Config, projects []dao.Project, syncFlags core.SyncF
 	// User has opt-in to Sync remotes
 	if *config.SyncRemotes {
 		for i := range projects {
-			// Project must have a Remote List defined
-			if len(projects[i].RemoteList) > 0 {
+			// Project must have a Remote List defined, and be a clone: in a
+			// directory that is not one, git would change the remotes of the
+			// repo that it is in, as the workspace
+			if len(projects[i].RemoteList) > 0 && isClone(projects[i].Path) {
 				err := syncRemotes(projects[i])
 				if err != nil {
 					return err
@@ -351,6 +362,9 @@ func CloneRepos(config *dao.Config, projects []dao.Project, syncFlags core.SyncF
 
 	// Sync worktrees: create if defined, remove orphans if enabled
 	for i := range projects {
+		if _, ok := notCloned[projects[i].Name]; ok {
+			continue
+		}
 		if len(projects[i].WorktreeList) > 0 || *config.RemoveOrphanedWorktrees {
 			err := SyncWorktrees(config, projects[i], *config.RemoveOrphanedWorktrees)
 			if err != nil {
@@ -359,7 +373,40 @@ func CloneRepos(config *dao.Config, projects []dao.Project, syncFlags core.SyncF
 		}
 	}
 
+	if len(notCloned) > 0 {
+		return &core.ProjectsNotCloned{Paths: notCloned}
+	}
 	return nil
+}
+
+// isClone reports whether the directory at path is a git repository of its
+// own: it has a .git (a directory, or the file of a worktree or a submodule)
+// that git can use, and is the top of the repo that git finds there, and not
+// a directory in another repo, as the workspace.
+func isClone(path string) bool {
+	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
+		return false
+	}
+	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
+	cmd.Dir = path
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	// Only the end of the line: a directory name may end in a blank
+	return sameDir(strings.TrimRight(string(out), "\r\n"), path)
+}
+
+// sameDir reports whether two paths are of one directory, also through a
+// symlink.
+func sameDir(a, b string) bool {
+	resolve := func(path string) string {
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			return resolved
+		}
+		return filepath.Clean(path)
+	}
+	return resolve(a) == resolve(b)
 }
 
 func UpdateGitignoreIfExists(config *dao.Config) error {
@@ -395,7 +442,8 @@ func UpdateGitignoreIfExists(config *dao.Config) error {
 				if err != nil {
 					return err
 				}
-				gitignoreEntries = append(gitignoreEntries, relPath)
+				// .gitignore always uses forward slashes, also on Windows
+				gitignoreEntries = append(gitignoreEntries, filepath.ToSlash(relPath))
 			} else {
 				gitignoreEntries = append(gitignoreEntries, project.Name)
 			}
@@ -418,7 +466,7 @@ func UpdateGitignoreIfExists(config *dao.Config) error {
 				if err != nil {
 					continue
 				}
-				gitignoreEntries = append(gitignoreEntries, wtRelPath)
+				gitignoreEntries = append(gitignoreEntries, filepath.ToSlash(wtRelPath))
 			}
 		}
 
@@ -484,6 +532,11 @@ func PrintProjectStatus(config *dao.Config, projects []dao.Project) error {
 		}
 
 		if _, err := os.Stat(projectPath); !os.IsNotExist(err) {
+			if project.URL != "" && project.Clone == "" && !isClone(projectPath) {
+				// Something that is not a clone of it is there
+				data.Rows = append(data.Rows, dao.Row{Columns: []string{project.Name, color.FgRed.Sprintf("\u2715 not a git repository")}})
+				continue
+			}
 			// Project synced
 			data.Rows = append(data.Rows, dao.Row{Columns: []string{project.Name, color.FgGreen.Sprintf("\u2713")}})
 		} else {

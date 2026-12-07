@@ -1,0 +1,28 @@
+Index: 6
+Name: Initialize mani with two repositories of one name
+WantErr: false
+Cmd:
+(mkdir -p a/lib && touch a/lib/empty && cd a/lib && git init -b main && git remote add origin https://github.com/a/lib);
+(mkdir -p b/lib && touch b/lib/empty && cd b/lib && git init -b main && git remote add origin https://github.com/b/lib);
+mani init --color=false
+
+
+---
+Initialized empty Git repository in /home/test/test/tmp/golden/init/golden-6/a/lib/.git/
+Initialized empty Git repository in /home/test/test/tmp/golden/init/golden-6/b/lib/.git/
+
+Initialized mani repository in /home/test/test/tmp/golden/init/golden-6
+- Created mani.yaml
+
+Following projects were added to mani.yaml
+
+ Project | Path  
+---------+-------
+ lib     | a/lib 
+
+Not added (1) — the name or the directory can't be used:
+  ! lib  https://github.com/b/lib  (on disk)
+      the name lib is taken by https://github.com/a/lib
+
+To add one, give it a name that is free:
+  mani project add <name> --url https://github.com/b/lib --path b/lib

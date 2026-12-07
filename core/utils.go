@@ -41,6 +41,8 @@ func GetWdRemoteURL(path string) (string, error) {
 	return "", nil
 }
 
+// GetRemoteURL returns the URL of the origin of the repo at path, without the
+// credentials that an http(s) URL may have (see WithoutCredentials).
 func GetRemoteURL(path string) (string, error) {
 	cmd := exec.Command("git", "config", "--get", "remote.origin.url")
 	cmd.Dir = path
@@ -49,11 +51,44 @@ func GetRemoteURL(path string) (string, error) {
 		return "", nil
 	}
 
-	return strings.TrimSuffix(string(output), "\n"), nil
+	return WithoutCredentials(strings.TrimSuffix(string(output), "\n")), nil
+}
+
+// WithoutCredentials returns an http(s) URL without its user info: a user and a
+// token (https://ci-bot:ghp_…@github.com/acme/api.git), or a token alone, as
+// GitHub takes in the place of the user. A URL that mani writes to a config,
+// which is often committed, or prints, has none. git asks for them, or its
+// credential helper gives them, when they're needed. Any other URL, as an ssh
+// one, whose user is the one to log in as, is returned as it is.
+//
+// The URL is not parsed as a whole: a password with a character that should
+// be escaped (pa%ss) makes it fail to parse, and it would be kept. The user
+// info is what comes before the last @ of the host part, which ends at the
+// first /.
+func WithoutCredentials(rawURL string) string {
+	scheme, rest, found := strings.Cut(rawURL, "://")
+	if !found || (!strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https")) {
+		return rawURL
+	}
+	authority, path, hasPath := strings.Cut(rest, "/")
+	at := strings.LastIndex(authority, "@")
+	if at < 0 {
+		return rawURL
+	}
+	stripped := scheme + "://" + authority[at+1:]
+	if hasPath {
+		stripped += "/" + path
+	}
+	return stripped
 }
 
 // GetWorktreeList returns a map of worktrees (absolute path -> branch) for a git repo
 // Excludes the main worktree (the repo itself)
+//
+// The main worktree is the first one that git lists. Its path is not always the
+// one of the repo: for a repo whose git dir is elsewhere (git init
+// --separate-git-dir, a submodule), it is the git dir. The repo itself is
+// excluded as well, when it is a linked worktree, which git lists among them.
 func GetWorktreeList(repoPath string) (map[string]string, error) {
 	cmd := exec.Command("git", "worktree", "list", "--porcelain")
 	cmd.Dir = repoPath
@@ -64,14 +99,21 @@ func GetWorktreeList(repoPath string) (map[string]string, error) {
 
 	worktrees := make(map[string]string)
 	cleanRepoPath := filepath.Clean(repoPath)
+	// git lists the paths with the symlinks in them resolved
+	resolvedRepoPath := cleanRepoPath
+	if resolved, err := filepath.EvalSymlinks(repoPath); err == nil {
+		resolvedRepoPath = resolved
+	}
 	var currentPath string
+	entry := -1
 
 	for line := range strings.SplitSeq(string(output), "\n") {
 		if path, found := strings.CutPrefix(line, "worktree "); found {
 			currentPath = filepath.Clean(path)
+			entry++
 		} else if branch, found := strings.CutPrefix(line, "branch refs/heads/"); found {
-			// Skip the main worktree (same as repoPath)
-			if currentPath != cleanRepoPath {
+			// Skip the main worktree, and the repo itself
+			if entry > 0 && currentPath != cleanRepoPath && currentPath != resolvedRepoPath {
 				worktrees[currentPath] = branch
 			}
 		}

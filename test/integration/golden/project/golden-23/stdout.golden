@@ -1,0 +1,10 @@
+Index: 23
+Name: Add a project to a config that is indented by 4 spaces
+WantErr: false
+Cmd:
+printf 'projects:\n    web:\n        url: git@github.com:org/web.git\n' > mani.yaml;
+mani project add git@github.com:org/new-repo.git --tags backend --color=false
+
+
+---
+Added project `new-repo` to /home/test/test/tmp/golden/project/golden-23/mani.yaml

@@ -3,14 +3,15 @@ package dao
 import (
 	"bufio"
 	"container/list"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/alajmo/mani/core"
 )
@@ -28,13 +29,14 @@ type Project struct {
 	EnvList      []string `yaml:"-"`
 	RemoteList   []Remote `yaml:"-"`
 
-	Env          yaml.Node  `yaml:"env"`
-	Remotes      yaml.Node  `yaml:"remotes"`
-	Worktrees    yaml.Node  `yaml:"worktrees"`
 	WorktreeList []Worktree `yaml:"-"`
 	context      string
 	contextLine  int
 	RelPath      string
+
+	// definedIn holds the config files that define the project: one, or
+	// several whose definitions are combined
+	definedIn []string
 }
 
 type Remote struct {
@@ -49,6 +51,30 @@ type Worktree struct {
 
 func (p *Project) GetContext() string {
 	return p.context
+}
+
+// DefinedIn returns the config files that define the project.
+func (p *Project) DefinedIn() []string {
+	return p.definedIn
+}
+
+// DefinedElsewhere returns the config files other than configPath that define
+// the project: removing it from configPath leaves it a project.
+func (p *Project) DefinedElsewhere(configPath string) []string {
+	var others []string
+	for _, file := range p.definedIn {
+		if !samePath(file, configPath) {
+			others = append(others, file)
+		}
+	}
+	return others
+}
+
+// samePath reports whether two paths are of one file.
+func samePath(a, b string) bool {
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	return errA == nil && errB == nil && absA == absB
 }
 
 func (p *Project) GetContextLine() int {
@@ -89,78 +115,6 @@ func (p Project) GetValue(key string, _ int) string {
 	default:
 		return ""
 	}
-}
-
-func (c *Config) GetProjectList() ([]Project, []ResourceErrors[Project]) {
-	var projects []Project
-	count := len(c.Projects.Content)
-
-	projectErrors := []ResourceErrors[Project]{}
-	foundErrors := false
-	for i := 0; i < count; i += 2 {
-		project := &Project{
-			context:     c.Path,
-			contextLine: c.Projects.Content[i].Line,
-		}
-
-		err := c.Projects.Content[i+1].Decode(project)
-		if err != nil {
-			foundErrors = true
-			projectError := ResourceErrors[Project]{Resource: project, Errors: core.StringsToErrors(err.(*yaml.TypeError).Errors)}
-			projectErrors = append(projectErrors, projectError)
-			continue
-		}
-
-		project.Name = c.Projects.Content[i].Value
-
-		// Add absolute and relative path for each project
-		project.Path, err = core.GetAbsolutePath(c.Dir, project.Path, project.Name)
-		if err != nil {
-			foundErrors = true
-			projectError := ResourceErrors[Project]{Resource: project, Errors: core.StringsToErrors(err.(*yaml.TypeError).Errors)}
-			projectErrors = append(projectErrors, projectError)
-			continue
-		}
-
-		project.RelPath, err = core.GetRelativePath(c.Dir, project.Path)
-		if err != nil {
-			foundErrors = true
-			projectError := ResourceErrors[Project]{Resource: project, Errors: core.StringsToErrors(err.(*yaml.TypeError).Errors)}
-			projectErrors = append(projectErrors, projectError)
-			continue
-		}
-
-		envList := []string{}
-		projectEnvs, err := EvaluateEnv(ParseNodeEnv(project.Env))
-		if err != nil {
-			foundErrors = true
-			projectError := ResourceErrors[Project]{Resource: project, Errors: core.StringsToErrors(err.(*yaml.TypeError).Errors)}
-			projectErrors = append(projectErrors, projectError)
-			continue
-		}
-		envList = append(envList, projectEnvs...)
-		project.EnvList = envList
-
-		projectRemotes := ParseRemotes(project.Remotes)
-		project.RemoteList = projectRemotes
-
-		projectWorktrees, err := ParseWorktrees(project.Worktrees)
-		if err != nil {
-			foundErrors = true
-			projectError := ResourceErrors[Project]{Resource: project, Errors: []error{err}}
-			projectErrors = append(projectErrors, projectError)
-			continue
-		}
-		project.WorktreeList = projectWorktrees
-
-		projects = append(projects, *project)
-	}
-
-	if foundErrors {
-		return projects, projectErrors
-	}
-
-	return projects, nil
 }
 
 // GetFilteredProjects retrieves a filtered list of projects based on the provided ProjectFlags.
@@ -348,12 +302,22 @@ func (c Config) GetProjectsByName(projectNames []string) ([]Project, error) {
 // GetProjectsByPath Projects must have all dirs to match.
 // If user provides a path which does not exist, then return error containing
 // all the paths it didn't find.
-// Supports glob patterns:
-// - '*' matches any sequence of non-separator characters
-// - '**' matches any sequence of characters including separators
+// A path with a '*' is a glob pattern, matched against the path of a project
+// relative to the config, a directory at a time:
+// - '*' matches any sequence of non-separator characters, '?' one of them
+// - '[...]' matches a character of a class, and '\' escapes a character
+// - '**', as a whole directory, matches any number of directories
+//
+// A path without one matches a project whose path holds it.
 func (c Config) GetProjectsByPath(dirs []string) ([]Project, error) {
 	if len(dirs) == 0 {
 		return c.ProjectList, nil
+	}
+
+	for _, dir := range dirs {
+		if err := checkPathPattern(dir); err != nil {
+			return []Project{}, err
+		}
 	}
 
 	foundDirs := make(map[string]bool)
@@ -366,57 +330,7 @@ func (c Config) GetProjectsByPath(dirs []string) ([]Project, error) {
 		// Variable use to check that all dirs are matched
 		var numMatched = 0
 		for _, dir := range dirs {
-
-			matchPath := func(dir string, path string) (bool, error) {
-				// Handle glob pattern
-				if strings.Contains(dir, "*") {
-					// Handle '**' glob pattern
-					if strings.Contains(dir, "**") {
-						// Convert the glob pattern to a regex pattern
-						regexPattern := strings.ReplaceAll(dir, "**/", "<glob>")
-						regexPattern = strings.ReplaceAll(regexPattern, "*", "[^/]*")
-						regexPattern = strings.ReplaceAll(regexPattern, "?", ".")
-						regexPattern = strings.ReplaceAll(regexPattern, "<glob>", "(.*/)*")
-						regexPattern = "^" + regexPattern + "$"
-
-						matched, err := regexp.MatchString(regexPattern, path)
-
-						if err != nil {
-							return false, err
-						}
-
-						if matched {
-							return true, nil
-						}
-					}
-
-					// Handle standard glob pattern
-					matched, err := filepath.Match(dir, path)
-
-					if err != nil {
-						return false, err
-					}
-
-					if matched {
-						return true, nil
-					}
-				}
-
-				// Try matching as a partial path
-				if strings.Contains(path, dir) {
-					return true, nil
-				}
-
-				return false, nil
-			}
-
-			matched, err := matchPath(dir, project.RelPath)
-
-			if err != nil {
-				return []Project{}, err
-			}
-
-			if matched {
+			if matchProjectPath(dir, project.RelPath) {
 				foundDirs[dir] = true
 				numMatched++
 			}
@@ -427,10 +341,11 @@ func (c Config) GetProjectsByPath(dirs []string) ([]Project, error) {
 		}
 	}
 
+	// In the order they're given
 	nonExistingDirs := []string{}
-	for k, v := range foundDirs {
-		if !v {
-			nonExistingDirs = append(nonExistingDirs, k)
+	for _, dir := range dirs {
+		if !foundDirs[dir] && !slices.Contains(nonExistingDirs, dir) {
+			nonExistingDirs = append(nonExistingDirs, dir)
 		}
 	}
 
@@ -439,6 +354,54 @@ func (c Config) GetProjectsByPath(dirs []string) ([]Project, error) {
 	}
 
 	return projects, nil
+}
+
+// checkPathPattern returns an error for a glob pattern that is malformed, such
+// as one with a class that isn't closed ([a-).
+func checkPathPattern(pattern string) error {
+	if !strings.Contains(pattern, "*") {
+		return nil
+	}
+	for _, segment := range strings.Split(filepath.ToSlash(pattern), "/") {
+		if _, err := path.Match(segment, ""); err != nil {
+			return &core.PathPatternInvalid{Pattern: pattern}
+		}
+	}
+	return nil
+}
+
+// matchProjectPath reports whether the path of a project relative to the
+// config matches pattern, see GetProjectsByPath.
+func matchProjectPath(pattern string, relPath string) bool {
+	// On Windows, `\` is a separator, as in the path of a project
+	pattern, relPath = filepath.ToSlash(pattern), filepath.ToSlash(relPath)
+	if strings.Contains(pattern, "*") && matchSegments(strings.Split(pattern, "/"), strings.Split(relPath, "/")) {
+		return true
+	}
+	return strings.Contains(relPath, pattern)
+}
+
+// matchSegments reports whether the directories of a path match those of a
+// glob pattern: `**` matches any number of them, and another pattern one.
+func matchSegments(pattern []string, segments []string) bool {
+	for len(pattern) > 0 {
+		if pattern[0] == "**" {
+			for i := 0; i <= len(segments); i++ {
+				if matchSegments(pattern[1:], segments[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(segments) == 0 {
+			return false
+		}
+		if ok, err := path.Match(pattern[0], segments[0]); err != nil || !ok {
+			return false
+		}
+		pattern, segments = pattern[1:], segments[1:]
+	}
+	return len(segments) == 0
 }
 
 // GetProjectsByTags Projects must have all tags to match. For instance, if --tags frontend,backend
@@ -566,10 +529,20 @@ func (c Config) GetProjectPaths() []string {
 	return dirs
 }
 
-func (c Config) GetProjectNames() []string {
+// GetProjectNameAndDesc returns the shell completions of the project names,
+// with their descriptions
+func (c Config) GetProjectNameAndDesc() []string {
+	return c.GetProjectNameAndDescWhere(nil)
+}
+
+// GetProjectNameAndDescWhere is GetProjectNameAndDesc for the projects that keep
+// returns true for, or all of them when keep is nil.
+func (c Config) GetProjectNameAndDescWhere(keep func(Project) bool) []string {
 	names := []string{}
 	for _, project := range c.ProjectList {
-		names = append(names, project.Name)
+		if keep == nil || keep(project) {
+			names = append(names, completionWithDesc(project.Name, project.Desc))
+		}
 	}
 
 	return names
@@ -613,7 +586,8 @@ func (c Config) GetProjectsTree(dirs []string, tags []string) ([]TreeNode, error
 	return tree, nil
 }
 
-// IsGitWorktree checks if the given path is a git worktree (not the main repo).
+// IsGitWorktree checks if the given path is a linked git worktree (not the
+// main one).
 //
 // A worktree's .git is a FILE (not directory) containing:
 // "gitdir: /path/to/main-repo/.git/worktrees/worktree-name"
@@ -648,21 +622,55 @@ func IsGitWorktree(path string) (bool, error) {
 		gitDir = filepath.Clean(gitDir)
 	}
 
-	// Check if it matches the worktree pattern: <parent-repo>/.git/worktrees/<name>
-	sep := string(filepath.Separator)
-	pattern := sep + ".git" + sep + "worktrees" + sep
-	if strings.Contains(gitDir, pattern) {
+	// The git dir of a linked worktree is <git dir>/worktrees/<name>, of a repo
+	// (.git) or of a bare repo (repo.git), and has a commondir file that
+	// points to the git dir of that repo. The name of the directory doesn't
+	// tell: the git dir of a repo may be anywhere (git init
+	// --separate-git-dir), in a directory named worktrees as well. A
+	// submodule's is <git dir>/modules/<name>, without a commondir.
+	if _, err := os.Stat(filepath.Join(gitDir, "commondir")); err == nil {
+		return true, nil
+	}
+	// A worktree of a repo that is moved or removed: its git dir is gone, and
+	// git can't use it
+	if _, err := os.Stat(gitDir); errors.Is(err, fs.ErrNotExist) {
 		return true, nil
 	}
 
 	return false, nil
 }
 
+// IsGitSubmodule reports whether the repository at path is a submodule of
+// another repository, which manages it. The .git of a submodule is a file.
+func IsGitSubmodule(path string) bool {
+	if info, err := os.Stat(filepath.Join(path, ".git")); err != nil || info.IsDir() {
+		return false
+	}
+	out, err := exec.Command("git", "-C", path, "rev-parse", "--show-superproject-working-tree").Output()
+	return err == nil && strings.TrimSpace(string(out)) != ""
+}
+
 func FindVCSystems(rootPath string) ([]Project, error) {
 	projects := []Project{}
 
+	// A walk doesn't follow a symlink, the root included: a workspace that
+	// is reached through one (~/work, a link to /data/work) is walked where
+	// it is. The paths are relative to it, as they are to the link.
+	if resolved, err := filepath.EvalSymlinks(rootPath); err == nil {
+		rootPath = resolved
+	}
+
 	err := filepath.Walk(rootPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
+			// A directory that can't be read (a volume of a container, for
+			// instance) is skipped. It can't be looked into, and it shouldn't
+			// keep the repositories next to it from being found.
+			if path != rootPath && errors.Is(err, fs.ErrPermission) {
+				if info != nil && info.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 			return err
 		}
 
@@ -677,13 +685,19 @@ func FindVCSystems(rootPath string) ([]Project, error) {
 
 		// Is Directory and Has a Git Dir inside, add to projects and SkipDir
 		gitDir := filepath.Join(path, ".git")
-		if _, err := os.Stat(gitDir); !os.IsNotExist(err) {
+		if _, err := os.Stat(gitDir); err == nil {
 			name := filepath.Base(path)
 			relPath, _ := filepath.Rel(rootPath, path)
 
-			// Check if this is a worktree (skip worktrees, they belong to parent)
+			// Check if this is a worktree (skip worktrees, they belong to parent).
+			// A worktree of a bare repo is skipped as well: a bare repo is not
+			// a project.
 			isWorktree, _ := IsGitWorktree(path)
 			if isWorktree {
+				return filepath.SkipDir
+			}
+			// A submodule belongs to the repo that it is a submodule of
+			if IsGitSubmodule(path) {
 				return filepath.SkipDir
 			}
 
@@ -810,46 +824,6 @@ func UpdateProjectsToGitignore(projectNames []string, gitignoreFilename string) 
 	}
 
 	return nil
-}
-
-// ParseRemotes List of remotes (key: value)
-func ParseRemotes(node yaml.Node) []Remote {
-	var remotes []Remote
-	count := len(node.Content)
-
-	for i := 0; i < count; i += 2 {
-		remote := Remote{
-			Name: node.Content[i].Value,
-			URL:  node.Content[i+1].Value,
-		}
-
-		remotes = append(remotes, remote)
-	}
-
-	return remotes
-}
-
-// ParseWorktrees parses worktree definitions from YAML
-func ParseWorktrees(node yaml.Node) ([]Worktree, error) {
-	var worktrees []Worktree
-
-	for _, content := range node.Content {
-		var wt Worktree
-		if err := content.Decode(&wt); err != nil {
-			return nil, err
-		}
-		// Path is required
-		if wt.Path == "" {
-			return nil, &core.WorktreePathRequired{}
-		}
-		// Default branch to path basename (like git does)
-		if wt.Branch == "" {
-			wt.Branch = filepath.Base(wt.Path)
-		}
-		worktrees = append(worktrees, wt)
-	}
-
-	return worktrees, nil
 }
 
 func (c Config) GetIntersectProjects(ps ...[]Project) []Project {

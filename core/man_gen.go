@@ -177,19 +177,27 @@ func genMan(header *genManHeaders, cmd *cobra.Command, cmds ...*cobra.Command) [
 			manCommand(cbuf, c)
 		}
 
-		if len(c.Commands()) > 0 {
-			for _, cc := range c.Commands() {
-				// Don't include help command
-				if cc.Name() != "help" {
-					manCommand(cbuf, cc)
-				}
-			}
+		for _, cc := range subCommands(c) {
+			manCommand(cbuf, cc)
 		}
 
 		buf.Write(cbuf.Bytes())
 	}
 
 	return buf.Bytes()
+}
+
+// subCommands returns the commands under c, the commands under those after
+// each (project tag, then project tag add), without the help command.
+func subCommands(c *cobra.Command) []*cobra.Command {
+	var out []*cobra.Command
+	for _, cc := range c.Commands() {
+		if cc.Name() != "help" {
+			out = append(out, cc)
+			out = append(out, subCommands(cc)...)
+		}
+	}
+	return out
 }
 
 func genDoc(cmd *cobra.Command, cmds ...*cobra.Command) ([]byte, error) {
@@ -219,22 +227,62 @@ func genDoc(cmd *cobra.Command, cmds ...*cobra.Command) ([]byte, error) {
 			md += cMd
 		}
 
-		if len(c.Commands()) > 0 {
-			for _, cc := range c.Commands() {
-				// Don't include help command
-				if cc.Name() != "help" {
-					ccOut := new(bytes.Buffer)
-					err := doc.GenMarkdown(cc, ccOut)
-					if err != nil {
-						return []byte{}, err
-					}
-					ccMd := ccOut.String()
-					ccMd = strings.Split(ccMd, "### SEE ALSO")[0]
-					md += ccMd
-				}
+		for _, cc := range subCommands(c) {
+			ccOut := new(bytes.Buffer)
+			err := doc.GenMarkdown(cc, ccOut)
+			if err != nil {
+				return []byte{}, err
 			}
+			ccMd := ccOut.String()
+			ccMd = strings.Split(ccMd, "### SEE ALSO")[0]
+			md += ccMd
 		}
 	}
 
-	return []byte(md), nil
+	return []byte(escapeMDX(md)), nil
+}
+
+// escapeMDX escapes '<', '>', '{' and '}' in regular markdown text so the
+// generated docs compile under Docusaurus, which parses .md as MDX and would
+// otherwise read help-text placeholders like <provider>/<name> as unclosed JSX
+// tags, and text in braces as a JavaScript expression. Characters inside fenced
+// code blocks (``` or ~~~) and inline code spans (`...`) are left untouched,
+// since MDX does not parse markup there.
+func escapeMDX(md string) string {
+	lines := strings.Split(md, "\n")
+	inFence := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if !inFence {
+			lines[i] = escapeOutsideInlineCode(line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func escapeOutsideInlineCode(line string) string {
+	var b strings.Builder
+	inCode := false
+	for _, r := range line {
+		switch {
+		case r == '`':
+			inCode = !inCode
+			b.WriteRune(r)
+		case !inCode && r == '<':
+			b.WriteString("&lt;")
+		case !inCode && r == '>':
+			b.WriteString("&gt;")
+		case !inCode && r == '{':
+			b.WriteString("&#123;")
+		case !inCode && r == '}':
+			b.WriteString("&#125;")
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

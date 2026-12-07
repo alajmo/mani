@@ -76,6 +76,66 @@ func TestExec(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			TestName:   "Should exec with json output and report exit codes",
+			InputFiles: []string{"mani-advanced/mani.yaml", "mani-advanced/.gitignore"},
+			TestCmd: `
+				mani sync
+				mani exec -o json --tags frontend 'echo out; echo err >&2; exit 3'
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "Should exec with yaml output",
+			InputFiles: []string{"mani-advanced/mani.yaml", "mani-advanced/.gitignore"},
+			TestCmd: `
+				mani sync
+				mani exec -o yaml --tags frontend 'echo "<hello> & world"'
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "Should fail to exec with an invalid output",
+			InputFiles: []string{"mani-advanced/mani.yaml", "mani-advanced/.gitignore"},
+			TestCmd: `
+				mani exec -o JSON --all ls
+			`,
+			WantErr: true,
+		},
+
+		{
+			// As a command without a TTY: in the directory of the project,
+			// with its env
+			TestName:   "Should exec with a TTY in the directory of the project",
+			InputFiles: []string{"mani-advanced/mani.yaml", "mani-advanced/.gitignore"},
+			TestCmd: `
+				mani sync
+				mani exec --tty -p template-generator 'echo "$(basename "$PWD") branch=$branch VERSION=$VERSION"'
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "Should only show a TTY command on a dry run",
+			InputFiles: []string{"mani-advanced/mani.yaml", "mani-advanced/.gitignore"},
+			TestCmd: `
+				mani sync
+				mani exec --tty --dry-run -p template-generator 'touch ran'
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "Should show why a TTY command can't run in a project that doesn't exist",
+			InputFiles: []string{"mani-advanced/mani.yaml", "mani-advanced/.gitignore"},
+			TestCmd: `
+				mani exec --tty --ignore-non-existing -p pinto pwd
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

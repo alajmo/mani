@@ -1,0 +1,10 @@
+Index: 17
+Name: Error when auto_discovery is not true or false
+WantErr: true
+Cmd:
+sed -i 's/^projects:/auto_discovery: fasle\nprojects:/' mani.yaml;
+mani refresh --auto-discovery=false --color=false
+
+
+---
+error: /home/test/test/tmp/golden/refresh/golden-17/mani.yaml: line 4: auto_discovery is not true or false

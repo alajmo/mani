@@ -1,0 +1,8 @@
+projects:
+  fine:
+    url: https://github.com/a/fine
+  
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

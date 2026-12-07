@@ -1,0 +1,10 @@
+Index: 27
+Name: Error when adding a project to a config that is read-only
+WantErr: true
+Cmd:
+chmod 444 mani.yaml;
+mani project add git@github.com:org/new-repo.git --color=false
+
+
+---
+error: the config can't be written (open /home/test/test/tmp/golden/project/golden-27/mani.yaml: permission denied): nothing is written

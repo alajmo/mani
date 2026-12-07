@@ -1,0 +1,14 @@
+Index: 35
+Name: Add and remove several tags
+WantErr: false
+Cmd:
+mani project tag add active,wip alpha gamma --color=false;
+mani project tag rm go,wip alpha beta --color=false
+
+
+---
+Added tag `active` to `alpha`, `gamma` in /home/test/test/tmp/golden/project/golden-35/mani.yaml
+Added tag `wip` to `alpha`, `gamma` in /home/test/test/tmp/golden/project/golden-35/mani.yaml
+Removed tag `go` from `alpha`, `beta` in /home/test/test/tmp/golden/project/golden-35/mani.yaml
+Removed tag `wip` from `alpha` in /home/test/test/tmp/golden/project/golden-35/mani.yaml
+`beta` doesn't have tag `wip`

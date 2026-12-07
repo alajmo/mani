@@ -51,7 +51,9 @@ func HandleInput(app *App) {
 			case tcell.KeyRune:
 				switch event.Rune() {
 				case 'q':
-					misc.App.Stop()
+					// Close the front modal (like Escape) rather than quitting the
+					// app, so a stray 'q' in a modal doesn't kill the TUI.
+					components.CloseModal()
 					return nil
 				}
 			}
@@ -89,6 +91,14 @@ func HandleInput(app *App) {
 		case tcell.KeyRune:
 			switch event.Rune() {
 			case 'q':
+				// Quitting would leave the commands of a run behind, running
+				// without anything to show their output. Say so instead:
+				// Ctrl-C still quits, for a task that doesn't finish.
+				if misc.RunActive() {
+					msg := "A task is still running.\nWait for it to finish, or press Ctrl-C to quit and leave its commands running."
+					components.OpenTextModal("run-active-modal", msg, msg, "Running")
+					return nil
+				}
 				misc.App.Stop()
 				return nil
 			case 'R':

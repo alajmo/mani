@@ -1,0 +1,8 @@
+Index: 10
+Name: Error when pruning without a terminal to confirm on
+WantErr: true
+Cmd:
+mani refresh --prune --color=false
+
+---
+error: there is no terminal to confirm on: pass --force to remove the projects that are gone upstream (`legacy`) without confirmation, or run without --prune. Nothing is written

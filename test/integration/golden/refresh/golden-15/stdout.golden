@@ -1,0 +1,17 @@
+Index: 15
+Name: A clone of an archived repo is not added when the source leaves archived repos out
+WantErr: false
+Cmd:
+(mkdir -p gamma && cd gamma && git init -b main && git remote add origin https://github.com/acme/gamma && touch empty);
+(mkdir -p other && cd other && git init -b main && git remote add origin https://github.com/me/other && touch empty);
+sed -i '/      archived: false/d' mani.yaml;
+mani refresh --color=false
+
+
+---
+Initialized empty Git repository in /home/test/test/tmp/golden/refresh/golden-15/gamma/.git/
+Initialized empty Git repository in /home/test/test/tmp/golden/refresh/golden-15/other/.git/
+Refreshed /home/test/test/tmp/golden/refresh/golden-15/mani.yaml
+
+Added (1):
+  + other

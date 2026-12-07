@@ -1,0 +1,8 @@
+Index: 3
+Name: Throw error when a source flag is given without a source
+WantErr: true
+Cmd:
+mani init --limit 50 --color=false
+
+---
+error: --limit requires --source

@@ -1,0 +1,10 @@
+Index: 33
+Name: Tag the project of the current directory
+WantErr: false
+Cmd:
+mkdir alpha && touch alpha/empty && cd alpha;
+mani project tag add wip --color=false
+
+
+---
+Added tag `wip` to `alpha` in /home/test/test/tmp/golden/project/golden-33/mani.yaml

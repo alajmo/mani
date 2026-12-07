@@ -29,6 +29,16 @@ type Command struct {
 	Env     yaml.Node `yaml:"env"`
 	EnvList []string  `yaml:"-"`
 
+	// The env written on the reference to a task (`- task: x` with `env:`),
+	// which overrides the env of the task that it references
+	RefEnv yaml.Node `yaml:"-"`
+
+	// The env of the task that the command is one of, and which of the tasks
+	// that are run together it is (`mani run a b`, as the commands of one
+	// task)
+	TaskEnv   yaml.Node `yaml:"-"`
+	TaskEnvOf string    `yaml:"-"`
+
 	// Internal
 	ShellProgram string   `yaml:"-"` // should be in the format: <program>, example: "sh", "node"
 	CmdArg       []string `yaml:"-"` // is in the format ["-c echo hello world"] or ["-c", "echo hello world"], it includes the shell flag
@@ -70,6 +80,18 @@ func (t *Task) GetContextLine() int {
 // ParseTask parses tasks and builds the correct "AST". Depending on if the data is specified inline,
 // or if it is a reference to resource, it will handle them differently.
 func (t *Task) ParseTask(config Config, taskErrors *ResourceErrors[Task]) {
+	// The env of the task, and of its commands and references to tasks
+	if err := checkEnv(t.Env); err != nil {
+		taskErrors.Errors = append(taskErrors.Errors, err)
+		t.Env = yaml.Node{}
+	}
+	for j := range t.Commands {
+		if err := checkEnv(t.Commands[j].Env); err != nil {
+			taskErrors.Errors = append(taskErrors.Errors, err)
+			t.Commands[j].Env = yaml.Node{}
+		}
+	}
+
 	if t.Shell == "" {
 		t.Shell = config.Shell
 	} else {
@@ -89,12 +111,37 @@ func (t *Task) ParseTask(config Config, taskErrors *ResourceErrors[Task]) {
 				continue
 			}
 
-			t.Commands[j] = *cmdRef
-			t.Commands[j].TaskRef = cmd.Task
+			ref := *cmdRef
+			ref.TaskRef = cmd.Task
+			ref.RefEnv = cmd.Env
+
+			// The shell that the task is run with on its own: the one of the
+			// config, also when the task is parsed after this one
+			if ref.Shell == "" {
+				ref.Shell = config.Shell
+			}
+
+			// What is written on the reference overrides the task
+			if cmd.Name != "" {
+				ref.Name = cmd.Name
+			}
+			if cmd.Desc != "" {
+				ref.Desc = cmd.Desc
+			}
+			if cmd.Shell != "" {
+				ref.Shell = cmd.Shell
+			}
+			// A command with tty replaces mani, and ends the run: the tty
+			// of the referenced task is not taken, only one written on the
+			// reference, as on an inline command
+			ref.TTY = cmd.TTY
+
+			t.Commands[j] = ref
 		}
 
+		// An inline command is run with the shell of its task
 		if t.Commands[j].Shell == "" {
-			t.Commands[j].Shell = DEFAULT_SHELL
+			t.Commands[j].Shell = t.Shell
 		}
 
 		program, cmdArgs := core.FormatShellString(t.Commands[j].Shell, t.Commands[j].Cmd)
@@ -137,6 +184,11 @@ func (t *Task) ParseTask(config Config, taskErrors *ResourceErrors[Task]) {
 		if err != nil {
 			taskErrors.Errors = append(taskErrors.Errors, err)
 		} else {
+			if spec.Output != "" {
+				if err := core.CheckOutput(spec.Output, core.RunOutputs); err != nil {
+					taskErrors.Errors = append(taskErrors.Errors, err)
+				}
+			}
 			t.SpecData = *spec
 		}
 	} else if t.Spec.Value != "" {
@@ -423,28 +475,65 @@ func (c Config) GetTasksByNames(names []string) ([]Task, error) {
 	return filteredTasks, nil
 }
 
-func (c Config) GetTaskNames() []string {
-	taskNames := []string{}
-	for _, task := range c.TaskList {
-		taskNames = append(taskNames, task.Name)
-	}
-
-	return taskNames
-}
-
 func (c Config) GetTaskNameAndDesc() []string {
 	taskNames := []string{}
 	for _, task := range c.TaskList {
-		taskNames = append(taskNames, fmt.Sprintf("%s\t%s", task.Name, task.Desc))
+		taskNames = append(taskNames, completionWithDesc(task.Name, task.Desc))
 	}
 
 	return taskNames
 }
 
+// GetTaskEnvCompletions returns the shell completions of the variables of the
+// tasks, which can be set on the command line (`mani run <task> name=value`):
+// "name=", with the value that the task gives it. The variables of a task are
+// those of its env, and of the env of its commands, references included.
+// Variables that are given are left out.
+func (c Config) GetTaskEnvCompletions(taskNames []string, given []string) []string {
+	seen := map[string]bool{}
+	for _, name := range given {
+		seen[name] = true
+	}
+
+	completions := []string{}
+	add := func(node yaml.Node) {
+		for _, env := range ParseNodeEnv(node) {
+			name, value, _ := strings.Cut(env, "=")
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			completions = append(completions, completionWithDesc(name+"=", value))
+		}
+	}
+
+	for _, taskName := range taskNames {
+		for i := range c.TaskList {
+			task := &c.TaskList[i]
+			if task.Name != taskName {
+				continue
+			}
+			add(task.Env)
+			for _, cmd := range task.Commands {
+				add(cmd.RefEnv)
+				add(cmd.Env)
+			}
+		}
+	}
+
+	return completions
+}
+
+// The lookups of a task read the tasks in place: a Task is large, and copying
+// each one that is looked at made a config whose tasks reference other tasks
+// slow to load, by the square of the number of tasks.
+
+// GetTask returns a copy of the task, which the caller can change.
 func (c Config) GetTask(name string) (*Task, error) {
-	for _, cmd := range c.TaskList {
-		if name == cmd.Name {
-			return &cmd, nil
+	for i := range c.TaskList {
+		if name == c.TaskList[i].Name {
+			task := c.TaskList[i]
+			return &task, nil
 		}
 	}
 
@@ -452,11 +541,19 @@ func (c Config) GetTask(name string) (*Task, error) {
 }
 
 func (c Config) GetCommand(taskName string) (*Command, error) {
-	for _, cmd := range c.TaskList {
+	for i := range c.TaskList {
+		cmd := &c.TaskList[i]
 		if taskName == cmd.Name {
+			// Only the cmd of a task is run by a reference to it: the
+			// commands of a task would be left out, and an empty cmd run
+			if cmd.Cmd == "" || len(cmd.Commands) > 0 {
+				return nil, &core.TaskRefWithoutCmd{Name: taskName, Commands: len(cmd.Commands) > 0}
+			}
+
 			cmdRef := &Command{
 				Name:    cmd.Name,
 				Desc:    cmd.Desc,
+				Env:     cmd.Env,
 				EnvList: cmd.EnvList,
 				Shell:   cmd.Shell,
 				Cmd:     cmd.Cmd,
@@ -473,6 +570,7 @@ func (t Task) ConvertTaskToCommand() Command {
 	cmd := Command{
 		Name:         t.Name,
 		Desc:         t.Desc,
+		Env:          t.Env,
 		EnvList:      t.EnvList,
 		Shell:        t.Shell,
 		Cmd:          t.Cmd,
@@ -561,15 +659,25 @@ func ParseManyTasks(
 	taskErrors := make([]ResourceErrors[Task], 1)
 	parentTask.ParseTask(*config, &taskErrors[0])
 
-	for _, taskName := range taskNames {
+	for i, taskName := range taskNames {
 		task, err := config.GetTask(taskName)
 		core.CheckIfError(err)
 
+		// As when the task is run on its own: its commands, then its cmd.
+		// They keep the env of their task, which the task they are run under
+		// doesn't have, evaluated once for each time the task is named
+		of := fmt.Sprintf("%d %s", i, task.Name)
+		for _, cmd := range task.Commands {
+			cmd.TaskEnv = task.Env
+			cmd.TaskEnvOf = of
+			parentTask.Commands = append(parentTask.Commands, cmd)
+		}
 		if task.Cmd != "" {
 			cmd := task.ConvertTaskToCommand()
+			cmd.Env = yaml.Node{}
+			cmd.TaskEnv = task.Env
+			cmd.TaskEnvOf = of
 			parentTask.Commands = append(parentTask.Commands, cmd)
-		} else if len(task.Commands) > 0 {
-			parentTask.Commands = append(parentTask.Commands, task.Commands...)
 		}
 	}
 

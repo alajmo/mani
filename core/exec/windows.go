@@ -3,6 +3,6 @@
 
 package exec
 
-func ExecTTY(cmd string, envs []string) error {
+func ExecTTY(cmd string, envs []string, dir string) error {
 	return nil
 }

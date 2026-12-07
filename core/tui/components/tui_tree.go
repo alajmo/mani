@@ -425,6 +425,15 @@ func (t *TTree) FocusLast() {
 	t.Tree.SetCurrentNode(last)
 }
 
+// SetTitle changes the title of the pane, which keeps showing whether the pane
+// is focused
+func (t *TTree) SetTitle(title string) {
+	t.Title = title
+	if title != "" {
+		misc.SetActive(t.Root.Box, title, t.Tree.HasFocus())
+	}
+}
+
 func (t *TTree) ClearFilter() {
 	CloseFilter(t.Filter)
 	*t.FilterValue = ""

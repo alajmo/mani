@@ -13,6 +13,19 @@ import (
 	"github.com/alajmo/mani/core"
 )
 
+// completionWithDesc is the shell completion of a name with its description,
+// as cobra takes it: "<name>\t<desc>". A completion is a line, so the
+// description is its first line, and a name without a description is the name
+// alone.
+func completionWithDesc(name string, desc string) string {
+	desc, _, _ = strings.Cut(strings.TrimSpace(desc), "\n")
+	desc = strings.TrimSpace(strings.ReplaceAll(desc, "\t", " "))
+	if desc == "" {
+		return name
+	}
+	return name + "\t" + desc
+}
+
 // Resource Errors
 
 type ResourceErrors[T any] struct {
@@ -27,13 +40,23 @@ type Resource interface {
 
 func FormatErrors(re Resource, errs []error) error {
 	var msg = ""
-	partsRe := regexp.MustCompile(`line (\d*): (.*)`)
+	partsRe := regexp.MustCompile(`^(?:yaml: )?line (\d+): (.*)`)
 
 	context := re.GetContext()
 
+	// A YAML type error holds an error for each value that couldn't be decoded, each with its own line
+	var lineErrs []error
+	for _, err := range errs {
+		if typeErr, ok := err.(*yaml.TypeError); ok {
+			lineErrs = append(lineErrs, core.StringsToErrors(typeErr.Errors)...)
+		} else {
+			lineErrs = append(lineErrs, err)
+		}
+	}
+
 	var errPrefix = color.FgRed.Sprintf("error")
 	var ptrPrefix = color.FgBlue.Sprintf("-->")
-	for _, err := range errs {
+	for _, err := range lineErrs {
 		match := partsRe.FindStringSubmatch(err.Error())
 		// In-case matching fails, return unformatted error
 		if len(match) != 3 {
@@ -57,6 +80,24 @@ func FormatErrors(re Resource, errs []error) error {
 }
 
 // ENV
+
+// checkEnv returns an error for an env that is not a mapping of names to
+// values (`env: {branch: main}`), which ParseNodeEnv would read in pairs: a
+// list of one entry would make it read past its end.
+func checkEnv(node yaml.Node) error {
+	n := &node
+	if n.Kind == yaml.AliasNode && n.Alias != nil {
+		n = n.Alias
+	}
+	if n.Kind == 0 || n.Kind == yaml.MappingNode || n.Tag == "!!null" {
+		return nil
+	}
+	got := "a single value"
+	if n.Kind == yaml.SequenceNode {
+		got = "a list"
+	}
+	return fmt.Errorf("line %d: env is %s: it takes names and their values, as `env: {branch: main}`", node.Line, got)
+}
 
 func ParseNodeEnv(node yaml.Node) []string {
 	var envs []string
