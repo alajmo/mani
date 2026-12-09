@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 
+	"github.com/alajmo/mani/core/provider/ado"
 	"github.com/alajmo/mani/core/provider/gitea"
 	"github.com/alajmo/mani/core/provider/github"
 	"github.com/alajmo/mani/core/provider/gitlab"
@@ -23,6 +24,8 @@ func CheckProviderCLI(s sources.Source) error {
 		return gitea.CheckGtAvailable()
 	case "gitlab":
 		return gitlab.CheckGlabAvailable()
+	case "ado":
+		return ado.CheckAzAvailable()
 	}
 	return fmt.Errorf("source %q has no recognized provider", s.Source)
 }
@@ -204,6 +207,26 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 			listed.addSSHHost(r.SSHURL, r.CloneURL)
 			p := applySourcePath(s, ProjectFromGitLabRepo(r, mapOpts))
 			listed.add(s, p, r.Archived, r.Fork(), r.RepoTopics())
+		}
+		return listed, nil
+
+	case "ado":
+		repos, partial, err := ado.ListAll(ctx, s.ToADOListOptions(), nil)
+		if err != nil {
+			return sourceRepos{}, err
+		}
+		mapOpts := s.ToADOMapOptions()
+		// The protocol of the source, else the default (https, like gh)
+		if mapOpts.Protocol == "" && len(repos) > 0 {
+			if mapOpts.Protocol, err = ado.GitProtocol(ctx, "", nil); err != nil {
+				return sourceRepos{}, protocolError(err)
+			}
+		}
+		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial, Protocol: mapOpts.Protocol}
+		for _, r := range repos {
+			listed.addSSHHost(r.SSHURL, r.RemoteURL)
+			p := applySourcePath(s, ProjectFromADORepo(r, mapOpts))
+			listed.add(s, p, r.IsDisabled, r.IsFork, nil) // ADO has no topics
 		}
 		return listed, nil
 	}

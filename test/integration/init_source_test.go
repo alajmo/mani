@@ -237,6 +237,38 @@ func TestInitSource(t *testing.T) {
 			TestCmd:    "mani init --source gitlab/nope --sync-gitignore=false --color=false",
 			WantErr:    true,
 		},
+
+		{
+			// All repos across all projects in the org
+			TestName:   "Initialize from an ADO organization",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source ado-org/acme --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			// With exclude flags: archived, forks, and by name
+			TestName:   "Initialize from an ADO organization, leaving out archived repos and forks",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source ado/acme --exclude-archived --exclude-forks --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			// A single project
+			TestName:   "Initialize from a single ADO project",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source ado-project/acme/main --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			// Error for a missing org
+			TestName:   "Error on an ADO org that is not found",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source ado/nope --sync-gitignore=false --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alajmo/mani/core/provider/ado"
 	"github.com/alajmo/mani/core/provider/gitea"
 	"github.com/alajmo/mani/core/provider/github"
 	"github.com/alajmo/mani/core/provider/gitlab"
@@ -458,6 +459,27 @@ func (s Source) ToGiteaMapOptions() gitea.MapOptions {
 	}
 }
 
+func (s Source) ToADOListOptions() ado.ListOptions {
+	return ado.ListOptions{
+		Name:     s.Name(),
+		Hint:     ado.Hint(s.Hint()),
+		Limit:    s.Limit,
+		Excludes: s.Excludes,
+		Archived: includeFilter(s.IncludesArchived()),
+		Fork:     includeFilter(s.IncludesForks()),
+	}
+}
+
+func (s Source) ToADOMapOptions() ado.MapOptions {
+	return ado.MapOptions{
+		Protocol:        s.Protocol,
+		NoArchivedTag:   !s.WritesTags("archived"),
+		NoForkTag:       !s.WritesTags("fork"),
+		NoVisibilityTag: !s.WritesTags("visibility"),
+		NoTopicTags:     !s.WritesTags("topics"),
+	}
+}
+
 type providerName struct {
 	raw       string // "codeberg-org"
 	canonical string // "github" | "gitlab" | "gitea"
@@ -487,6 +509,9 @@ var providerPrefixes = map[string]struct{ canonical, hint, host string }{
 	"gitlab":        {"gitlab", "", ""},
 	"gitlab-group":  {"gitlab", "org", ""},
 	"gitlab-user":   {"gitlab", "user", ""},
+	"ado":           {"ado", "", ""},
+	"ado-org":       {"ado", "org", ""},
+	"ado-project":   {"ado", "project", ""},
 }
 
 func parseProviderName(flag string) (providerName, error) {
@@ -496,7 +521,7 @@ func parseProviderName(flag string) (providerName, error) {
 	}
 	p, ok := providerPrefixes[provider]
 	if !ok {
-		return providerName{}, fmt.Errorf("unsupported source provider %q (supported: github[-org|-user], gitlab[-group|-user], gitea[-org|-user], forgejo[-org|-user], codeberg[-org|-user])", provider)
+		return providerName{}, fmt.Errorf("unsupported source provider %q (supported: github[-org|-user], gitlab[-group|-user], gitea[-org|-user], forgejo[-org|-user], codeberg[-org|-user], ado[-org|-project])", provider)
 	}
 
 	// The name is put in the path of an API request: it has to be a name that
@@ -559,6 +584,21 @@ func validOwnerName(provider, hint, name string) (bool, string) {
 			}
 			return true, allowed
 		}
+	case "ado":
+		// An org, or org/project for a single project.
+		// Org names: letters, digits, -, _ (same as GitHub).
+		// Project names can have spaces and dots, so we allow
+		// any segment after the first / without validating.
+		if org, project, has := strings.Cut(name, "/"); has {
+			if !validName(org, "-_", "") {
+				return false, allowed
+			}
+			if project == "" {
+				return false, "the project name that follows the org after a /"
+			}
+			return true, allowed + "; a project follows the org after a / (acme/main)"
+		}
+		return validName(name, "-_", ""), allowed
 	}
 	return validName(name, chars, first), allowed
 }

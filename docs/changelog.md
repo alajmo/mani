@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Features
+
+- Added Azure DevOps sources: `mani init --source ado/<org>` lists all repositories across all projects in the organization through the `az` CLI with the `azure-devops` extension. A single project is listed with `ado/<org>/<project>`. Auth is delegated to `az devops login` or the `AZURE_DEVOPS_EXT_PAT` environment variable.
+
 ## 0.35.1
 
 ### Fixes

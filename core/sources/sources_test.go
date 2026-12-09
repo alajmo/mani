@@ -60,6 +60,16 @@ func TestParse(t *testing.T) {
 		{"gitlab/-acme", "", `"-acme" is not a user or organization name`},
 		{"gitlab/acme?x=1", "", `"acme?x=1" is not a user or organization name`},
 		{"gitlab-user/joe/x", "", `invalid source "gitlab-user/joe/x": "joe/x" is not a user or organization name: it takes letters, digits, -, _ and ., and starts with a letter, a digit or _`},
+
+		// ADO: orgs, and org/project for a single project
+		{"ado/acme", "ado/acme", ""},
+		{"ado-org/acme", "ado-org/acme", ""},
+		{"ado/acme/main", "ado/acme/main", ""},
+		{"ado-project/acme/main", "ado-project/acme/main", ""},
+		{"ado/my-org", "ado/my-org", ""},
+		{"ado/acme/my project", "ado/acme/my project", ""},
+		{"ado/", "", "expected <provider>/<name>"},
+		{"ado/acme/", "", `"acme/" is not a user or organization name`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.in, func(t *testing.T) {
@@ -96,6 +106,10 @@ func TestSource_ProviderNameHint(t *testing.T) {
 		{"gitlab/acme", "gitlab", "acme", ""},
 		{"gitlab-group/acme/backend", "gitlab", "acme/backend", "org"},
 		{"gitlab-user/joe", "gitlab", "joe", "user"},
+		{"ado/acme", "ado", "acme", ""},
+		{"ado-org/acme", "ado", "acme", "org"},
+		{"ado-project/acme/main", "ado", "acme/main", "project"},
+		{"ado/acme/main", "ado", "acme/main", ""},
 		{"", "", "", ""},
 	}
 	for _, tc := range cases {

@@ -1,0 +1,37 @@
+# Set to true for 'mani refresh' to add the git repositories that are cloned
+# here, as 'mani init --auto-discovery' does.
+auto_discovery: false
+
+sources:
+  - source: ado-org/acme
+    limit: 1000
+    protocol: https
+    tags_from: [archived, fork, visibility, topics]
+    exclude:
+      archived: true
+      forks: false
+
+projects:
+  alpha:
+    url: https://dev.azure.com/acme/main/_git/alpha
+    desc: Main project
+    tags:
+      - public
+  
+  beta:
+    url: https://dev.azure.com/acme/main/_git/beta
+    desc: Main project
+    tags:
+      - public
+  
+  delta:
+    url: https://dev.azure.com/acme/other/_git/delta
+    desc: Other project
+    tags:
+      - fork
+      - private
+  
+tasks:
+  hello:
+    desc: Print Hello World
+    cmd: echo "Hello World"

@@ -1,0 +1,64 @@
+#!/bin/bash
+# Mock `az` CLI for mani integration tests.
+#
+# mani's ado provider runs `az devops invoke`. This mock answers the
+# call shapes it issues with canned JSON for the org `acme`.
+#
+# Org-wide queries return all 4 repos; project-scoped queries return only
+# the repos of that project.
+
+args="$*"
+
+case "$args" in
+  *"nope"*)
+    echo "az mock: org nope not found" >&2
+    echo "ERROR: The resource cannot be found. Operation returned a 404 status code." >&2
+    exit 1
+    ;;
+  *"project=main"*)
+    # Repos in the "main" project only: alpha, beta, gamma (archived)
+    cat <<'JSON'
+{
+  "continuation_token": null,
+  "count": 3,
+  "value": [
+    {"id":"a1","name":"alpha","defaultBranch":"refs/heads/main","isDisabled":false,"isFork":false,"remoteUrl":"https://acme@dev.azure.com/acme/main/_git/alpha","sshUrl":"git@ssh.dev.azure.com:v3/acme/main/alpha","webUrl":"https://dev.azure.com/acme/main/_git/alpha","project":{"id":"p1","name":"main","visibility":"public","description":"Main project"}},
+    {"id":"b2","name":"beta","defaultBranch":"refs/heads/main","isDisabled":false,"isFork":false,"remoteUrl":"https://acme@dev.azure.com/acme/main/_git/beta","sshUrl":"git@ssh.dev.azure.com:v3/acme/main/beta","webUrl":"https://dev.azure.com/acme/main/_git/beta","project":{"id":"p1","name":"main","visibility":"public","description":"Main project"}},
+    {"id":"c3","name":"gamma","defaultBranch":"refs/heads/main","isDisabled":true,"isFork":false,"remoteUrl":"https://acme@dev.azure.com/acme/main/_git/gamma","sshUrl":"git@ssh.dev.azure.com:v3/acme/main/gamma","webUrl":"https://dev.azure.com/acme/main/_git/gamma","project":{"id":"p1","name":"main","visibility":"public","description":"Main project"}}
+  ]
+}
+JSON
+    ;;
+  *"project=other"*)
+    # Repos in the "other" project only: delta (fork)
+    cat <<'JSON'
+{
+  "continuation_token": null,
+  "count": 1,
+  "value": [
+    {"id":"d4","name":"delta","defaultBranch":"refs/heads/main","isDisabled":false,"isFork":true,"remoteUrl":"https://acme@dev.azure.com/acme/other/_git/delta","sshUrl":"git@ssh.dev.azure.com:v3/acme/other/delta","webUrl":"https://dev.azure.com/acme/other/_git/delta","project":{"id":"p2","name":"other","visibility":"private","description":"Other project"}}
+  ]
+}
+JSON
+    ;;
+  *"invoke"*)
+    # Org-wide: all 4 repos across both projects
+    cat <<'JSON'
+{
+  "continuation_token": null,
+  "count": 4,
+  "value": [
+    {"id":"a1","name":"alpha","defaultBranch":"refs/heads/main","isDisabled":false,"isFork":false,"remoteUrl":"https://acme@dev.azure.com/acme/main/_git/alpha","sshUrl":"git@ssh.dev.azure.com:v3/acme/main/alpha","webUrl":"https://dev.azure.com/acme/main/_git/alpha","project":{"id":"p1","name":"main","visibility":"public","description":"Main project"}},
+    {"id":"b2","name":"beta","defaultBranch":"refs/heads/main","isDisabled":false,"isFork":false,"remoteUrl":"https://acme@dev.azure.com/acme/main/_git/beta","sshUrl":"git@ssh.dev.azure.com:v3/acme/main/beta","webUrl":"https://dev.azure.com/acme/main/_git/beta","project":{"id":"p1","name":"main","visibility":"public","description":"Main project"}},
+    {"id":"c3","name":"gamma","defaultBranch":"refs/heads/main","isDisabled":true,"isFork":false,"remoteUrl":"https://acme@dev.azure.com/acme/main/_git/gamma","sshUrl":"git@ssh.dev.azure.com:v3/acme/main/gamma","webUrl":"https://dev.azure.com/acme/main/_git/gamma","project":{"id":"p1","name":"main","visibility":"public","description":"Main project"}},
+    {"id":"d4","name":"delta","defaultBranch":"refs/heads/main","isDisabled":false,"isFork":true,"remoteUrl":"https://acme@dev.azure.com/acme/other/_git/delta","sshUrl":"git@ssh.dev.azure.com:v3/acme/other/delta","webUrl":"https://dev.azure.com/acme/other/_git/delta","project":{"id":"p2","name":"other","visibility":"private","description":"Other project"}}
+  ]
+}
+JSON
+    ;;
+  *)
+    echo "az mock: unhandled invocation: az $args" >&2
+    echo "ERROR: The resource cannot be found. Operation returned a 404 status code." >&2
+    exit 1
+    ;;
+esac

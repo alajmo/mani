@@ -721,6 +721,9 @@ A source is one of:
 .IP "\(bu" 2
 \fBcodeberg/\fR<owner>, listed through \fBgt\fR from codeberg.org (run \fBgt auth login --host https://codeberg.org\fR)
 .PD 0
+.IP "\(bu" 2
+\fBado/\fR<org>, listed through \fBaz\fR with the \fBazure-devops\fR extension (\fBaz devops login --org https://dev.azure.com/<org>\fR, or AZURE_DEVOPS_EXT_PAT). All repositories across all projects are listed. \fBado/\fR<org>\fB/\fR<project> lists a single project.
+.PD 0
 .RE
 
 mani doesn't store or read provider tokens: the provider's CLI does the authentication.

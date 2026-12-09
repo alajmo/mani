@@ -1200,11 +1200,30 @@ func parseGitURL(rawURL string) (host, repo string, ok bool) {
 	if prefix := instancePath(host); web && prefix != "" {
 		repo = strings.TrimPrefix(repo, prefix+"/")
 	}
+	host, repo = normalizeADO(host, repo)
 	if host == "" || repo == "" {
 		return "", "", false
 	}
 
 	return host, repo, true
+}
+
+// normalizeADO turns the ssh and https URLs of an ADO repository into a
+// common shape, so that they share a host and path.
+//
+//   - ssh.dev.azure.com carries the org and project after a v3/ prefix.
+//   - The https URLs carry _git/ before the repository name.
+func normalizeADO(host, repo string) (string, string) {
+	if host == "ssh.dev.azure.com" {
+		return host, strings.TrimPrefix(repo, "v3/")
+	}
+	// dev.azure.com/: org/project/_git/repo  →  org/project/repo
+	if host == "dev.azure.com" {
+		if i := strings.LastIndex(repo, "/_git/"); i >= 0 {
+			repo = repo[:i] + "/" + repo[i+len("/_git/"):]
+		}
+	}
+	return host, repo
 }
 
 // instancePaths holds the path that an instance of Gitea or Forgejo is served
@@ -1266,6 +1285,7 @@ var sshEndpoints = map[string]string{
 	"ssh.github.com":       "github.com",
 	"altssh.gitlab.com":    "gitlab.com",
 	"altssh.bitbucket.org": "bitbucket.org",
+	"ssh.dev.azure.com":    "dev.azure.com",
 }
 
 // addInstancePaths records the paths of instances, by host.
@@ -1307,6 +1327,7 @@ var publicHosts = map[string]bool{
 	"bitbucket.org": true,
 	"codeberg.org":  true,
 	"gitea.com":     true,
+	"dev.azure.com": true,
 }
 
 // knownSameRepository reports whether two git URLs are of one repository, and

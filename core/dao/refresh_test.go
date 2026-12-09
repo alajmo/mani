@@ -1978,6 +1978,14 @@ func TestSameRepository(t *testing.T) {
 		{"git@github-443:acme/api.git", "https://github.com/acme/api", true, nil},
 		{"ssh://git@ssh.github.com:443/acme/api.git", "git@gitlab.com:acme/api.git", false, nil},
 
+		// ADO: SSH and HTTPS URLs of one repository share a host and path.
+		// ssh.dev.azure.com is the SSH endpoint; the v3/ prefix is stripped.
+		// dev.azure.com stays, with /_git/ removed.
+		{"git@ssh.dev.azure.com:v3/acme/main/repo.git", "https://dev.azure.com/acme/main/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/main/repo.git", "https://acme@dev.azure.com/acme/main/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/main/a", "https://dev.azure.com/acme/main/_git/b", false, nil},
+		{"https://dev.azure.com/acme/main/_git/repo", "https://dev.azure.com/acme/main/_git/repo", true, nil},
+
 		// A host that is no alias: another instance
 		{"git@gitlab.example.com:acme/api.git", "git@github.com:acme/api.git", false, ptrTrue},
 		// The host of an https URL is never an alias, also not without ssh
@@ -1986,7 +1994,7 @@ func TestSameRepository(t *testing.T) {
 		{"https://git.internal.example/acme/api.git", "https://github.com/acme/api", false, nil},
 		{"ssh://git@work/acme/api.git", "https://git.internal.example/acme/api", false, ptrTrue},
 	}
-	hosts := map[string]bool{"github.com": true, "codeberg.org": true, "gitea.example.com": true}
+	hosts := map[string]bool{"github.com": true, "codeberg.org": true, "gitea.example.com": true, "dev.azure.com": true}
 	known := func(host string) bool { return hosts[host] }
 	for _, c := range cases {
 		if got := sameRepository(c.a, c.b, known); got != c.want {
@@ -2014,6 +2022,31 @@ func TestParseSSHConfigHostName(t *testing.T) {
 	}
 	if name, ok := parseSSHConfigHostName("user git\nhostnamex y\nport 22\n"); ok {
 		t.Errorf("parseSSHConfigHostName without a hostname line = %q, %v", name, ok)
+	}
+}
+
+func TestNormalizeADO(t *testing.T) {
+	tests := []struct {
+		host, repo string
+		wantHost   string
+		wantRepo   string
+	}{
+		// SSH endpoint: v3/ prefix stripped, host stays
+		{"ssh.dev.azure.com", "v3/acme/main/repo", "ssh.dev.azure.com", "acme/main/repo"},
+		{"ssh.dev.azure.com", "v3/acme/main/nixos-configs", "ssh.dev.azure.com", "acme/main/nixos-configs"},
+		// dev.azure.com: /_git/ stripped from repo path
+		{"dev.azure.com", "acme/main/_git/repo", "dev.azure.com", "acme/main/repo"},
+		{"dev.azure.com", "acme/main/repo", "dev.azure.com", "acme/main/repo"},
+		// Non-ADO hosts pass through
+		{"github.com", "acme/repo", "github.com", "acme/repo"},
+		{"gitlab.com", "acme/backend/api", "gitlab.com", "acme/backend/api"},
+	}
+	for _, tt := range tests {
+		gotHost, gotRepo := normalizeADO(tt.host, tt.repo)
+		if gotHost != tt.wantHost || gotRepo != tt.wantRepo {
+			t.Errorf("normalizeADO(%q, %q) = %q, %q; want %q, %q",
+				tt.host, tt.repo, gotHost, gotRepo, tt.wantHost, tt.wantRepo)
+		}
 	}
 }
 
