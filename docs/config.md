@@ -511,7 +511,8 @@ The optional `protocol` says which URL the projects of the source get: `ssh` or
 `https`. `mani init` writes the one that its projects got: `--protocol`, or the
 one that the provider's CLI clones with, its `git_protocol` (`gh config get
 git_protocol -h github.com`, `glab config get git_protocol --host gitlab.com`,
-`gt config get git_protocol`). So every machine
+`gt config get git_protocol`). `az` has no `git_protocol`: an `ado/` source
+gets `https` unless `--protocol ssh` is given. So every machine
 that refreshes the config gives new projects the same URLs. Without it, a
 refresh uses the `git_protocol` of the CLI on the machine that it runs on. Projects are matched on their repository whichever
 URL they have, so a project with an ssh URL is the same as a repository that is
@@ -651,17 +652,22 @@ Set it on init with `--source-path`. Accepted source prefixes:
   gt's account there (`gt auth login --host https://codeberg.org`).
 - `ado/<org>` — listed through `az`, the Azure CLI with the `azure-devops`
   extension. All repositories across all projects in the organization are
-  listed. `ado/<org>/<project>` lists a single project. Auth via
+  listed. `ado/<org>/<project>` lists a single project. `ado-org/<org>` takes
+  an organization alone, and `ado-project/<org>/<project>` a project. Auth via
   `az devops login --org https://dev.azure.com/<org>`, or the
-  `AZURE_DEVOPS_EXT_PAT` environment variable. A project may contain spaces.
-  Repositories from different projects that share the same name are not added
-  (use `exclude.repos` or a project-scoped source to resolve the collision).
+  `AZURE_DEVOPS_EXT_PAT` environment variable. The projects get https URLs
+  unless the source has `protocol: ssh`. Repositories from different projects
+  that share the same name are not added (use `exclude.repos` or a
+  project-scoped source to resolve the collision).
 
 The name of a user or organization is checked against what the provider
 allows: letters, digits, `-` and `_` on GitHub and ADO, and `.` as well on
 GitLab and Gitea. On GitLab a name may start with a `_`, and a subgroup
-follows its group after a `/`. On ADO the org may be followed by `/` and a
-project name for a project-scoped source.
+follows its group after a `/`. On ADO the organization may be followed by a
+`/` and a project, which may have spaces, and has none of
+`/ \ ? # % : * " < > | ; $ { } , + = [ ]` nor control characters, doesn't
+start with `-`, `.` or `_`, doesn't end with `.`, and has at most 64
+characters.
 
 Multiple entries are allowed; `mani refresh` iterates all of them. The block
 is ignored by every command other than `refresh`. See

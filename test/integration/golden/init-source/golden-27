@@ -1,2 +1,0 @@
-error: fetching repos for ado/nope: az devops invoke --area git --resource repositories --org https://dev.azure.com/nope --api-version 7.1 --only-show-errors -o json --detect false: az mock: org nope not found
-ERROR: The resource cannot be found. Operation returned a 404 status code.

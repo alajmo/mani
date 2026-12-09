@@ -1,0 +1,11 @@
+Index: 31
+Name: Error when az has no azure-devops extension
+WantErr: true
+Cmd:
+AZ_MOCK_NO_EXTENSION=1 mani init --source ado/acme --sync-gitignore=false --color=false
+
+---
+error: `az` CLI with `azure-devops` extension is required for ADO sources, but the extension is not installed.
+Install it from https://docs.microsoft.com/en-us/cli/azure/install-azure-cli
+Then run: az extension add --name azure-devops
+Then run: az devops login --org https://dev.azure.com/<org>

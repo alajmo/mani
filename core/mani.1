@@ -1,4 +1,4 @@
-.TH "MANI" "1" "2026 grudnia 09" "v0.35.1" "Mani Manual" "mani"
+.TH "MANI" "1" "2026 December 09" "v0.35.1" "Mani Manual" "mani"
 .SH NAME
 mani - repositories manager and task runner
 
@@ -247,9 +247,10 @@ the token of the provider's CLI can't see is missing from the listing as well.
 The projects get the URL that the provider's CLI clones with: its git_protocol
 ('gh config get git_protocol -h github.com', 'glab config get git_protocol
 --host gitlab.com', 'gt config get git_protocol'),
-ssh or https, unless --protocol is given. It is written to the 'protocol:' of
-the source, so that 'mani refresh' gives new projects the same URLs on every
-machine.
+ssh or https, unless --protocol is given. 'az' has no git_protocol: ado/
+sources get https URLs unless --protocol ssh is given. It is written to the
+'protocol:' of the source, so that 'mani refresh' gives new projects the same
+URLs on every machine.
 
 The projects get tags from their repository: archived, fork, its visibility
 (public, private, internal) and its topics. --tags-from says which of them, and
@@ -284,7 +285,7 @@ leave out the repositories of the source with one of these topics (comma-separat
 maximum number of repositories to add from the remote source (excluded ones don't count)
 .TP
 \fB--protocol=""\fR
-the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)
+the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI, https for ado sources)
 .TP
 \fB--source=""\fR
 remote source to scaffold projects from (e.g. github/my-org, gitlab/my-group, gitea/foo, codeberg/joe, ado/my-org)
@@ -1458,7 +1459,7 @@ A source is one of:
 \fBcodeberg/\fR<owner>, listed through \fBgt\fR from codeberg.org (run \fBgt auth login --host https://codeberg.org\fR)
 .PD 0
 .IP "\(bu" 2
-\fBado/\fR<org>, listed through \fBaz\fR with the \fBazure-devops\fR extension (\fBaz devops login --org https://dev.azure.com/<org>\fR, or AZURE_DEVOPS_EXT_PAT). All repositories across all projects are listed. \fBado/\fR<org>\fB/\fR<project> lists a single project.
+\fBado/\fR<org>, listed through \fBaz\fR with the \fBazure-devops\fR extension (\fBaz devops login --org https://dev.azure.com/<org>\fR, or AZURE_DEVOPS_EXT_PAT). All repositories across all projects are listed. \fBado/\fR<org>\fB/\fR<project> lists a single project. The projects get https URLs unless the source has \fBprotocol: ssh\fR, as \fBaz\fR has no git_protocol.
 .PD 0
 .RE
 

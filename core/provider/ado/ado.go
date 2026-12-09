@@ -12,7 +12,12 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
+
+// DefaultProtocol is the protocol of the URLs of a source without one. `az`
+// has no git_protocol to read it from, and gh's default is https.
+const DefaultProtocol = "https"
 
 type Repo struct {
 	ID            string `json:"id"`
@@ -31,13 +36,13 @@ type Repo struct {
 	} `json:"project"`
 }
 
-// URL returns the clone URL for a protocol: the remote URL without its
-// userinfo for "https", and the ssh URL otherwise.
+// URL returns the clone URL for a protocol: the ssh URL for "ssh", and the
+// remote URL without its userinfo otherwise (DefaultProtocol).
 func (r Repo) URL(protocol string) string {
-	if protocol == "https" {
-		return stripUserFromURL(r.RemoteURL)
+	if protocol == "ssh" {
+		return r.SSHURL
 	}
-	return r.SSHURL
+	return stripUserFromURL(r.RemoteURL)
 }
 
 // stripUserFromURL returns rawURL without its userinfo:
@@ -57,13 +62,8 @@ func (r Repo) Visibility() string {
 	return r.Project.Visibility
 }
 
-// GitProtocol returns the protocol that mani clones ADO repos with when none
-// is set on the source. ADO has no git_protocol config, so we default to https,
-// like gh.
-func GitProtocol(ctx context.Context, _ string, run Runner) (string, error) {
-	return "https", nil
-}
-
+// Hint tells ListAll whether the name is an organization, a project of one,
+// or (default) either.
 type Hint string
 
 const (
@@ -86,7 +86,6 @@ type MapOptions struct {
 	NoArchivedTag   bool
 	NoForkTag       bool
 	NoVisibilityTag bool
-	NoTopicTags     bool
 }
 
 // Runner shells out to `az`. Tests inject a fake.
@@ -121,11 +120,26 @@ func adoEnv(environ []string) []string {
 	return append(env, "NO_COLOR=1")
 }
 
-// CheckAzAvailable returns nil if `az` with the azure-devops extension is on
-// PATH, else a friendly error.
+const azRequired = "`az` CLI with `azure-devops` extension is required for ADO sources"
+
+const azInstall = "Install it from https://docs.microsoft.com/en-us/cli/azure/install-azure-cli\nThen run: az extension add --name azure-devops\nThen run: az devops login --org https://dev.azure.com/<org>"
+
+// CheckAzAvailable returns nil if `az` is on PATH and has the azure-devops
+// extension, else a friendly error.
 func CheckAzAvailable() error {
 	if _, err := exec.LookPath("az"); err != nil {
-		return fmt.Errorf("`az` CLI with `azure-devops` extension is required for ADO sources but was not found on PATH.\nInstall it from https://docs.microsoft.com/en-us/cli/azure/install-azure-cli\nThen run: az extension add --name azure-devops\nThen run: az devops login --org https://dev.azure.com/<org>")
+		return fmt.Errorf("%s but was not found on PATH.\n%s", azRequired, azInstall)
+	}
+	return checkExtension(DefaultRunner)
+}
+
+// checkExtension returns an error if `az` doesn't have the azure-devops
+// extension: without it, `az devops` fails with a generic error.
+func checkExtension(run Runner) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := run(ctx, "extension", "show", "--name", "azure-devops", "--only-show-errors", "-o", "none"); err != nil {
+		return fmt.Errorf("%s, but the extension is not installed.\n%s", azRequired, azInstall)
 	}
 	return nil
 }
@@ -146,15 +160,20 @@ func ListAll(ctx context.Context, opts ListOptions, run Runner) ([]Repo, bool, e
 		run = DefaultRunner
 	}
 
-	org, project := splitName(opts.Name)
+	org, project, hasProject := strings.Cut(opts.Name, "/")
+	switch {
+	case opts.Hint == HintOrg && hasProject:
+		return nil, false, fmt.Errorf("ado: %s is not an organization: ado-org/ takes an organization without a project", opts.Name)
+	case opts.Hint == HintProject && !hasProject:
+		return nil, false, fmt.Errorf("ado: %s is not a project: ado-project/ takes <org>/<project>", opts.Name)
+	}
 
-	var repos []Repo
-	var err error
-
-	if project != "" {
-		repos, err = fetchRepos(ctx, org, project, run)
-	} else {
-		repos, err = fetchOrgRepos(ctx, org, run)
+	repos, err := fetchRepos(ctx, org, project, run)
+	if err != nil && isNotFound(err) {
+		if hasProject {
+			return nil, false, fmt.Errorf("%s has no project %s that az can see, or is not an organization that az can see", org, project)
+		}
+		return nil, false, fmt.Errorf("%s is not an organization that az can see", org)
 	}
 	if err != nil {
 		return nil, false, err
@@ -164,45 +183,26 @@ func ListAll(ctx context.Context, opts ListOptions, run Runner) ([]Repo, bool, e
 	return truncate(repos, opts.Limit, opts.Excludes), true, nil
 }
 
-func splitName(name string) (org, project string) {
-	org, project, _ = strings.Cut(name, "/")
-	return org, project
-}
-
-func fetchOrgRepos(ctx context.Context, org string, run Runner) ([]Repo, error) {
-	args := []string{
-		"devops", "invoke",
-		"--area", "git",
-		"--resource", "repositories",
-		"--org", "https://dev.azure.com/" + org,
-		"--api-version", "7.1",
-		"--only-show-errors", "-o", "json", "--detect", "false",
-	}
-	return fetchReposFromCLI(ctx, args, run)
-}
-
+// fetchRepos fetches the repos of an organization, or of one of its projects
+// when project is set.
 func fetchRepos(ctx context.Context, org, project string, run Runner) ([]Repo, error) {
 	args := []string{
 		"devops", "invoke",
 		"--area", "git",
 		"--resource", "repositories",
 		"--org", "https://dev.azure.com/" + org,
-		"--route-parameters", "project=" + project,
-		"--api-version", "7.1",
-		"--only-show-errors", "-o", "json", "--detect", "false",
 	}
-	return fetchReposFromCLI(ctx, args, run)
-}
+	if project != "" {
+		args = append(args, "--route-parameters", "project="+project)
+	}
+	args = append(args, "--api-version", "7.1", "--only-show-errors", "-o", "json", "--detect", "false")
 
-// fetchReposFromCLI runs `az devops invoke` and unmarshals the response,
-// which wraps repos in {"count": N, "value": [...]}.
-func fetchReposFromCLI(ctx context.Context, args []string, run Runner) ([]Repo, error) {
 	out, err := run(ctx, args...)
 	if err != nil {
 		return nil, err
 	}
+	// The repos are wrapped in {"count": N, "value": [...]}
 	var resp struct {
-		Count int    `json:"count"`
 		Value []Repo `json:"value"`
 	}
 	if err := json.Unmarshal(out, &resp); err != nil {
@@ -249,7 +249,7 @@ func filter(repos []Repo, opts ListOptions) []Repo {
 }
 
 // isNotFound checks if an `az` call failed with a 404, which is what `az`
-// says of an org or a project that doesn't exist.
+// says of an org that doesn't exist, or TF200016, which it says of a project.
 func isNotFound(err error) bool {
 	if err == nil {
 		return false

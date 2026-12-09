@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/alajmo/mani/core/provider/ado"
 	"github.com/alajmo/mani/core/provider/gitea"
@@ -476,7 +477,6 @@ func (s Source) ToADOMapOptions() ado.MapOptions {
 		NoArchivedTag:   !s.WritesTags("archived"),
 		NoForkTag:       !s.WritesTags("fork"),
 		NoVisibilityTag: !s.WritesTags("visibility"),
-		NoTopicTags:     !s.WritesTags("topics"),
 	}
 }
 
@@ -585,22 +585,40 @@ func validOwnerName(provider, hint, name string) (bool, string) {
 			return true, allowed
 		}
 	case "ado":
-		// An org, or org/project for a single project.
-		// Org names: letters, digits, -, _ (same as GitHub).
-		// Project names can have spaces and dots, so we allow
-		// any segment after the first / without validating.
-		if org, project, has := strings.Cut(name, "/"); has {
-			if !validName(org, "-_", "") {
-				return false, allowed
-			}
-			if project == "" {
-				return false, "the project name that follows the org after a /"
-			}
-			return true, allowed + "; a project follows the org after a / (acme/main)"
+		// An organization, or one of its projects after a / (acme/main):
+		// ado-org/ takes an organization alone, and ado-project/ a project
+		// of one
+		org, project, hasProject := strings.Cut(name, "/")
+		switch {
+		case hint == "org" && hasProject:
+			return false, "an organization without a project (ado-project/<org>/<project> lists a project)"
+		case hint == "project" && !hasProject:
+			return false, "an organization and a project, <org>/<project> (ado-org/<org> lists an organization)"
 		}
-		return validName(name, "-_", ""), allowed
+		if !hasProject {
+			return validName(name, chars, first), allowed
+		}
+		allowed += "; a project follows the organization after a / (acme/main), and has no / \\ ? # % : * \" < > | ; $ { } , + = [ ] nor control characters, doesn't start with - . or _, doesn't end with ., and has at most 64 characters"
+		return validName(org, chars, first) && validProjectName(project), allowed
 	}
 	return validName(name, chars, first), allowed
+}
+
+// validProjectName reports whether name is a name that Azure DevOps allows for
+// a project, which is put in the path of an API request. It may have spaces.
+func validProjectName(name string) bool {
+	if name == "" || len(name) > 64 || strings.Contains(name, "..") {
+		return false
+	}
+	if strings.ContainsAny(name[:1], "-._") || strings.HasSuffix(name, ".") {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) || strings.ContainsRune(`/\?#%:*"<>|;${},+=[]`, r) {
+			return false
+		}
+	}
+	return true
 }
 
 // validName reports whether name has only letters, digits and chars, and

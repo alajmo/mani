@@ -216,11 +216,9 @@ func fetchListing(ctx context.Context, s sources.Source) (sourceRepos, error) {
 			return sourceRepos{}, err
 		}
 		mapOpts := s.ToADOMapOptions()
-		// The protocol of the source, else the default (https, like gh)
+		// az has no git_protocol
 		if mapOpts.Protocol == "" && len(repos) > 0 {
-			if mapOpts.Protocol, err = ado.GitProtocol(ctx, "", nil); err != nil {
-				return sourceRepos{}, protocolError(err)
-			}
+			mapOpts.Protocol = ado.DefaultProtocol
 		}
 		listed := sourceRepos{Projects: make([]Project, 0, len(repos)), Partial: partial, Protocol: mapOpts.Protocol}
 		for _, r := range repos {

@@ -43,6 +43,5 @@ func synthesizeADOTags(r ado.Repo, opts ado.MapOptions) []string {
 	if r.Visibility() != "" && !opts.NoVisibilityTag {
 		add(strings.ToLower(r.Visibility()))
 	}
-	// ADO has no topic system: topic tags are never emitted
 	return tags
 }

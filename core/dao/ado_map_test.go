@@ -16,7 +16,7 @@ func TestProjectFromADORepo_AllTagsOn(t *testing.T) {
 	r.Project.Visibility = "private"
 	r.Project.Description = "the alpha repo"
 
-	p := ProjectFromADORepo(r, ado.MapOptions{})
+	p := ProjectFromADORepo(r, ado.MapOptions{Protocol: "ssh"})
 	if p.Name != "alpha" || p.Path != "alpha" {
 		t.Fatalf("name/path mismatch: %+v", p)
 	}
@@ -50,7 +50,7 @@ func TestProjectFromADORepo_BooleanFlagsArePresenceOnly(t *testing.T) {
 func TestProjectFromADORepo_NoTags(t *testing.T) {
 	r := ado.Repo{Name: "a"}
 	r.Project.Visibility = "public"
-	p := ProjectFromADORepo(r, ado.MapOptions{NoArchivedTag: true, NoForkTag: true, NoVisibilityTag: true, NoTopicTags: true})
+	p := ProjectFromADORepo(r, ado.MapOptions{NoArchivedTag: true, NoForkTag: true, NoVisibilityTag: true})
 	if p.Tags != nil {
 		t.Fatalf("expected no tags, got %v", p.Tags)
 	}
@@ -67,7 +67,6 @@ func TestProjectFromADORepo_EachKindOfTag(t *testing.T) {
 		{ado.MapOptions{NoArchivedTag: true}, []string{"fork", "public"}},
 		{ado.MapOptions{NoForkTag: true}, []string{"archived", "public"}},
 		{ado.MapOptions{NoVisibilityTag: true}, []string{"archived", "fork"}},
-		{ado.MapOptions{NoTopicTags: true}, []string{"archived", "fork", "public"}}, // topics already absent
 		{ado.MapOptions{NoArchivedTag: true, NoForkTag: true, NoVisibilityTag: true}, nil},
 	} {
 		if got := ProjectFromADORepo(r, tt.opts).Tags; !reflect.DeepEqual(got, tt.want) {
@@ -99,9 +98,9 @@ func TestProjectFromADORepo_Protocol(t *testing.T) {
 		RemoteURL: "https://acme@dev.azure.com/acme/main/_git/a",
 	}
 	for protocol, want := range map[string]string{
-		"":      r.SSHURL,
+		"":      "https://dev.azure.com/acme/main/_git/a",
 		"ssh":   r.SSHURL,
-		"https": "https://dev.azure.com/acme/main/_git/a", // user stripped
+		"https": "https://dev.azure.com/acme/main/_git/a",
 	} {
 		if got := ProjectFromADORepo(r, ado.MapOptions{Protocol: protocol}).URL; got != want {
 			t.Errorf("ado %q: url = %q, want %q", protocol, got, want)

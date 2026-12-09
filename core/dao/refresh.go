@@ -1208,22 +1208,43 @@ func parseGitURL(rawURL string) (host, repo string, ok bool) {
 	return host, repo, true
 }
 
-// normalizeADO turns the ssh and https URLs of an ADO repository into a
-// common shape, so that they share a host and path.
+// normalizeADO turns the URLs of an Azure DevOps repository into one host and
+// path, dev.azure.com and org/project/repo, so that its ssh and https URLs are
+// of one repository:
 //
-//   - ssh.dev.azure.com carries the org and project after a v3/ prefix.
-//   - The https URLs carry _git/ before the repository name.
+//	git@ssh.dev.azure.com:v3/org/project/repo              -> org/project/repo
+//	https://dev.azure.com/org/project/_git/repo            -> org/project/repo
+//	https://dev.azure.com/org/_git/repo                    -> org/repo/repo
+//	org@vs-ssh.visualstudio.com:v3/org/project/repo        -> org/project/repo
+//	https://org.visualstudio.com/project/_git/repo         -> org/project/repo
+//	https://org.visualstudio.com/DefaultCollection/...     -> as above
+//
+// A repository of the project of its own name has no project in its https URL.
+// A name with a space is percent-encoded in the path of an ssh URL, which is
+// not decoded as the one of an https URL is.
 func normalizeADO(host, repo string) (string, string) {
-	if host == "ssh.dev.azure.com" {
-		return host, strings.TrimPrefix(repo, "v3/")
-	}
-	// dev.azure.com/: org/project/_git/repo  →  org/project/repo
-	if host == "dev.azure.com" {
-		if i := strings.LastIndex(repo, "/_git/"); i >= 0 {
-			repo = repo[:i] + "/" + repo[i+len("/_git/"):]
+	switch {
+	case host == "ssh.dev.azure.com" || host == "vs-ssh.visualstudio.com":
+		repo = strings.TrimPrefix(repo, "v3/")
+		if unescaped, err := url.PathUnescape(repo); err == nil {
+			repo = unescaped
 		}
+		return "dev.azure.com", repo
+	case strings.HasSuffix(host, ".visualstudio.com"):
+		org := strings.TrimSuffix(host, ".visualstudio.com")
+		host, repo = "dev.azure.com", org+"/"+strings.TrimPrefix(repo, "defaultcollection/")
+	case host != "dev.azure.com":
+		return host, repo
 	}
-	return host, repo
+
+	owner, name, found := strings.Cut(repo, "/_git/")
+	if !found {
+		return host, repo
+	}
+	if !strings.Contains(owner, "/") {
+		owner += "/" + name
+	}
+	return host, owner + "/" + name
 }
 
 // instancePaths holds the path that an instance of Gitea or Forgejo is served
@@ -1285,7 +1306,6 @@ var sshEndpoints = map[string]string{
 	"ssh.github.com":       "github.com",
 	"altssh.gitlab.com":    "gitlab.com",
 	"altssh.bitbucket.org": "bitbucket.org",
-	"ssh.dev.azure.com":    "dev.azure.com",
 }
 
 // addInstancePaths records the paths of instances, by host.

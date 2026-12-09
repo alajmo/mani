@@ -1,0 +1,8 @@
+Index: 30
+Name: Error on an ado-project source without a project
+WantErr: true
+Cmd:
+mani init --source ado-project/acme --sync-gitignore=false --color=false
+
+---
+error: invalid source "ado-project/acme": "acme" is not a user or organization name: it takes an organization and a project, <org>/<project> (ado-org/<org> lists an organization)

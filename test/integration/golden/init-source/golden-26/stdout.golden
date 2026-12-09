@@ -1,0 +1,10 @@
+Index: 26
+Name: Initialize from a single ADO project
+WantErr: false
+Cmd:
+mani init --source ado-project/acme/main --sync-gitignore=false --color=false
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-26
+- Created mani.yaml

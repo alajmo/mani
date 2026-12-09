@@ -1978,13 +1978,19 @@ func TestSameRepository(t *testing.T) {
 		{"git@github-443:acme/api.git", "https://github.com/acme/api", true, nil},
 		{"ssh://git@ssh.github.com:443/acme/api.git", "git@gitlab.com:acme/api.git", false, nil},
 
-		// ADO: SSH and HTTPS URLs of one repository share a host and path.
-		// ssh.dev.azure.com is the SSH endpoint; the v3/ prefix is stripped.
-		// dev.azure.com stays, with /_git/ removed.
+		// The ssh and https URLs of an Azure DevOps repository, also on the
+		// legacy visualstudio.com hosts
 		{"git@ssh.dev.azure.com:v3/acme/main/repo.git", "https://dev.azure.com/acme/main/_git/repo", true, nil},
 		{"git@ssh.dev.azure.com:v3/acme/main/repo.git", "https://acme@dev.azure.com/acme/main/_git/repo", true, nil},
 		{"git@ssh.dev.azure.com:v3/acme/main/a", "https://dev.azure.com/acme/main/_git/b", false, nil},
-		{"https://dev.azure.com/acme/main/_git/repo", "https://dev.azure.com/acme/main/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/main/repo", "https://dev.azure.com/acme/other/_git/repo", false, nil},
+		{"git@ssh.dev.azure.com:v3/acme/my%20project/repo", "https://dev.azure.com/acme/my%20project/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/repo/repo", "https://dev.azure.com/acme/_git/repo", true, nil},
+		{"acme@vs-ssh.visualstudio.com:v3/acme/main/repo", "https://dev.azure.com/acme/main/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/main/repo", "https://acme.visualstudio.com/main/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/main/repo", "https://acme.visualstudio.com/DefaultCollection/main/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/repo/repo", "https://acme.visualstudio.com/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/main/repo", "https://other.visualstudio.com/main/_git/repo", false, nil},
 
 		// A host that is no alias: another instance
 		{"git@gitlab.example.com:acme/api.git", "git@github.com:acme/api.git", false, ptrTrue},
@@ -2031,13 +2037,16 @@ func TestNormalizeADO(t *testing.T) {
 		wantHost   string
 		wantRepo   string
 	}{
-		// SSH endpoint: v3/ prefix stripped, host stays
-		{"ssh.dev.azure.com", "v3/acme/main/repo", "ssh.dev.azure.com", "acme/main/repo"},
-		{"ssh.dev.azure.com", "v3/acme/main/nixos-configs", "ssh.dev.azure.com", "acme/main/nixos-configs"},
-		// dev.azure.com: /_git/ stripped from repo path
+		{"ssh.dev.azure.com", "v3/acme/main/repo", "dev.azure.com", "acme/main/repo"},
+		{"ssh.dev.azure.com", "v3/acme/my%20project/repo", "dev.azure.com", "acme/my project/repo"},
+		{"vs-ssh.visualstudio.com", "v3/acme/main/repo", "dev.azure.com", "acme/main/repo"},
 		{"dev.azure.com", "acme/main/_git/repo", "dev.azure.com", "acme/main/repo"},
+		{"dev.azure.com", "acme/_git/repo", "dev.azure.com", "acme/repo/repo"},
 		{"dev.azure.com", "acme/main/repo", "dev.azure.com", "acme/main/repo"},
-		// Non-ADO hosts pass through
+		{"acme.visualstudio.com", "main/_git/repo", "dev.azure.com", "acme/main/repo"},
+		{"acme.visualstudio.com", "defaultcollection/main/_git/repo", "dev.azure.com", "acme/main/repo"},
+		{"acme.visualstudio.com", "_git/repo", "dev.azure.com", "acme/repo/repo"},
+		// Other hosts are left as they are
 		{"github.com", "acme/repo", "github.com", "acme/repo"},
 		{"gitlab.com", "acme/backend/api", "gitlab.com", "acme/backend/api"},
 	}

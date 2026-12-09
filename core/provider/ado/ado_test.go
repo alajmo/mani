@@ -153,11 +153,8 @@ func TestList_NotFoundError(t *testing.T) {
 		},
 	}
 	_, _, err := ListAll(context.Background(), ListOptions{Name: "acme"}, f.run)
-	if err == nil {
-		t.Fatal("expected error for missing org")
-	}
-	if !isNotFound(err) {
-		t.Fatalf("expected not-found error, got %v", err)
+	if err == nil || err.Error() != "acme is not an organization that az can see" {
+		t.Fatalf("err = %v, want a short not-found error", err)
 	}
 }
 
@@ -168,11 +165,71 @@ func TestList_ProjectNotFound(t *testing.T) {
 		},
 	}
 	_, _, err := ListAll(context.Background(), ListOptions{Name: "acme/missing"}, f.run)
-	if err == nil {
-		t.Fatal("expected error for missing project")
+	if err == nil || err.Error() != "acme has no project missing that az can see, or is not an organization that az can see" {
+		t.Fatalf("err = %v, want a short not-found error", err)
 	}
-	if !isNotFound(err) {
-		t.Fatalf("expected not-found error, got %v", err)
+}
+
+func TestList_OtherErrorsPropagate(t *testing.T) {
+	f := &fakeRunner{
+		errors: map[string]error{
+			"git": &cliError{args: []string{"devops", "invoke"}, output: "401 Unauthorized"},
+		},
+	}
+	_, _, err := ListAll(context.Background(), ListOptions{Name: "acme"}, f.run)
+	if err == nil || !strings.Contains(err.Error(), "401 Unauthorized") {
+		t.Fatalf("err = %v, want the error of az", err)
+	}
+}
+
+func TestList_HintMustMatchTheName(t *testing.T) {
+	f := &fakeRunner{
+		responses: map[string]string{
+			"git":              wrapRepos(`[{"name":"a"}]`),
+			"git project=main": wrapRepos(`[{"name":"a"}]`),
+		},
+	}
+	for _, tt := range []struct {
+		name string
+		hint Hint
+		fail string
+	}{
+		{"acme", HintAuto, ""},
+		{"acme/main", HintAuto, ""},
+		{"acme", HintOrg, ""},
+		{"acme/main", HintProject, ""},
+		{"acme/main", HintOrg, "is not an organization"},
+		{"acme", HintProject, "is not a project"},
+	} {
+		_, _, err := ListAll(context.Background(), ListOptions{Name: tt.name, Hint: tt.hint}, f.run)
+		if tt.fail == "" && err != nil {
+			t.Errorf("%s %q: %v", tt.name, tt.hint, err)
+		}
+		if tt.fail != "" && (err == nil || !strings.Contains(err.Error(), tt.fail)) {
+			t.Errorf("%s %q: err = %v, want %q", tt.name, tt.hint, err, tt.fail)
+		}
+	}
+}
+
+func TestCheckExtension(t *testing.T) {
+	var args []string
+	ok := func(_ context.Context, a ...string) ([]byte, error) {
+		args = a
+		return nil, nil
+	}
+	if err := checkExtension(ok); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"extension", "show", "--name", "azure-devops", "--only-show-errors", "-o", "none"}; !reflect.DeepEqual(args, want) {
+		t.Errorf("args = %q, want %q", args, want)
+	}
+
+	missing := func(_ context.Context, a ...string) ([]byte, error) {
+		return nil, &cliError{args: a, output: "ERROR: The extension azure-devops is not installed."}
+	}
+	err := checkExtension(missing)
+	if err == nil || !strings.Contains(err.Error(), "az extension add --name azure-devops") {
+		t.Fatalf("err = %v, want the install hint", err)
 	}
 }
 
@@ -225,7 +282,8 @@ func TestRepo_URL(t *testing.T) {
 	if got := r.URL("ssh"); got != r.SSHURL {
 		t.Errorf("ssh: %q", got)
 	}
-	if got := r.URL(""); got != r.SSHURL {
+	// The default protocol is https
+	if got := r.URL(""); got != "https://dev.azure.com/acme/main/_git/repo" {
 		t.Errorf("none: %q", got)
 	}
 }
@@ -247,13 +305,6 @@ func TestStripUserFromURL(t *testing.T) {
 		if got := stripUserFromURL(tt.in); got != tt.want {
 			t.Errorf("stripUserFromURL(%q) = %q, want %q", tt.in, got, tt.want)
 		}
-	}
-}
-
-func TestGitProtocol(t *testing.T) {
-	got, err := GitProtocol(context.Background(), "dev.azure.com", nil)
-	if err != nil || got != "https" {
-		t.Errorf("GitProtocol = %q, %v; want https", got, err)
 	}
 }
 
@@ -295,25 +346,6 @@ func TestTruncate_ExcludedReposDontCount(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("limit %d: got %v, want %v", tt.limit, got, tt.want)
-		}
-	}
-}
-
-func TestSplitName(t *testing.T) {
-	tests := []struct {
-		name        string
-		wantOrg     string
-		wantProject string
-	}{
-		{"acme", "acme", ""},
-		{"acme/main", "acme", "main"},
-		{"acme/my project", "acme", "my project"},
-		{"", "", ""},
-	}
-	for _, tt := range tests {
-		org, project := splitName(tt.name)
-		if org != tt.wantOrg || project != tt.wantProject {
-			t.Errorf("splitName(%q) = %q, %q; want %q, %q", tt.name, org, project, tt.wantOrg, tt.wantProject)
 		}
 	}
 }
