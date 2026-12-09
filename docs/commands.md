@@ -156,6 +156,10 @@ Supported providers:
     codeberg/&lt;name&gt;               auto-detect (all Gitea-compatible) (requires 'gt')
   - gitea-org/&lt;name&gt;, forgejo-org/&lt;name&gt;, codeberg-org/&lt;name&gt;        (requires 'gt')
   - gitea-user/&lt;name&gt;, forgejo-user/&lt;name&gt;, codeberg-user/&lt;name&gt;    (requires 'gt')
+  - ado/&lt;name&gt;                     auto-detect: all projects in org  (requires 'az')
+  - ado-org/&lt;name&gt;                 explicit: all projects in org     (requires 'az')
+  - ado/&lt;org&gt;/&lt;project&gt;,
+    ado-project/&lt;org&gt;/&lt;project&gt;    single project                    (requires 'az')
 
 'glab' is the GitLab CLI (https://gitlab.com/gitlab-org/cli). gitlab/ lists the
 repositories of the host that glab is set to: GITLAB_HOST, else the host of its
@@ -168,6 +172,14 @@ in the group (backend/api), and is cloned in that directory.
 repositories of codeberg.org, with gt's account there ('gt auth login --host
 https://codeberg.org'). gitea/ and forgejo/ list those of gt's default
 instance.
+
+'az' is the Azure CLI with the 'azure-devops' extension
+(https://docs.microsoft.com/en-us/cli/azure/install-azure-cli).
+ado/ lists all repositories across all projects in the organization
+('az devops login --org https://dev.azure.com/&lt;org&gt;', or
+AZURE_DEVOPS_EXT_PAT). A single project is listed with ado/&lt;org&gt;/&lt;project&gt;.
+Cross-project repositories with the same name are not added (use
+ado/&lt;org&gt;/&lt;project&gt; or exclude.repos for those that collide).
 
 With --source, the repositories that are cloned locally already are not added,
 unless --auto-discovery is given. Without discovery (with --source, or with
@@ -200,9 +212,10 @@ the token of the provider's CLI can't see is missing from the listing as well.
 The projects get the URL that the provider's CLI clones with: its git_protocol
 ('gh config get git_protocol -h github.com', 'glab config get git_protocol
 --host gitlab.com', 'gt config get git_protocol'),
-ssh or https, unless --protocol is given. It is written to the 'protocol:' of
-the source, so that 'mani refresh' gives new projects the same URLs on every
-machine.
+ssh or https, unless --protocol is given. 'az' has no git_protocol: ado/
+sources get https URLs unless --protocol ssh is given. It is written to the
+'protocol:' of the source, so that 'mani refresh' gives new projects the same
+URLs on every machine.
 
 The projects get tags from their repository: archived, fork, its visibility
 (public, private, internal) and its topics. --tags-from says which of them, and
@@ -253,6 +266,12 @@ init [flags]
   # Initialize from a Codeberg user, with https URLs
   mani init --source codeberg/some-user --protocol https
 
+  # Initialize from an Azure DevOps organization
+  mani init --source ado/my-org
+
+  # Initialize from a single Azure DevOps project
+  mani init --source ado/my-org/main
+
   # Initialize without auto-discovering projects
   mani init --auto-discovery=false
 
@@ -270,8 +289,8 @@ init [flags]
       --exclude-topics strings   leave out the repositories of the source with one of these topics (comma-separated)
   -h, --help                     help for init
       --limit int                maximum number of repositories to add from the remote source (excluded ones don't count) (default 1000)
-      --protocol string          the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)
-      --source string            remote source to scaffold projects from (e.g. github/my-org, gitlab/my-group, gitea/foo, codeberg/joe)
+      --protocol string          the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI, https for ado sources)
+      --source string            remote source to scaffold projects from (e.g. github/my-org, gitlab/my-group, gitea/foo, codeberg/joe, ado/my-org)
       --source-path string       common path prefix under which the source's projects are placed
   -g, --sync-gitignore           synchronize .gitignore file (default true)
       --tags-from strings        the tags that the projects get: archived, fork, visibility and topics (comma-separated, empty for none) (default [archived,fork,visibility,topics])
@@ -379,6 +398,8 @@ to be installed and authenticated:
   - github sources need 'gh'
   - gitlab sources need 'glab' (https://gitlab.com/gitlab-org/cli)
   - gitea/forgejo/codeberg sources need 'gt' (https://gitea.com/gitea/cli)
+  - ado sources need 'az' with the 'azure-devops' extension
+    (az devops login --org https://dev.azure.com/&lt;org&gt;, or AZURE_DEVOPS_EXT_PAT)
 
 ```
 refresh [flags]

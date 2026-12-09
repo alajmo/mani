@@ -1,0 +1,8 @@
+Index: 27
+Name: Error on an ADO org that is not found
+WantErr: true
+Cmd:
+mani init --source ado/nope --sync-gitignore=false --color=false
+
+---
+error: fetching repos for ado/nope: nope is not an organization that az can see

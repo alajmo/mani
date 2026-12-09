@@ -13,7 +13,9 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 
+	"github.com/alajmo/mani/core/provider/ado"
 	"github.com/alajmo/mani/core/provider/gitea"
 	"github.com/alajmo/mani/core/provider/github"
 	"github.com/alajmo/mani/core/provider/gitlab"
@@ -458,6 +460,26 @@ func (s Source) ToGiteaMapOptions() gitea.MapOptions {
 	}
 }
 
+func (s Source) ToADOListOptions() ado.ListOptions {
+	return ado.ListOptions{
+		Name:     s.Name(),
+		Hint:     ado.Hint(s.Hint()),
+		Limit:    s.Limit,
+		Excludes: s.Excludes,
+		Archived: includeFilter(s.IncludesArchived()),
+		Fork:     includeFilter(s.IncludesForks()),
+	}
+}
+
+func (s Source) ToADOMapOptions() ado.MapOptions {
+	return ado.MapOptions{
+		Protocol:        s.Protocol,
+		NoArchivedTag:   !s.WritesTags("archived"),
+		NoForkTag:       !s.WritesTags("fork"),
+		NoVisibilityTag: !s.WritesTags("visibility"),
+	}
+}
+
 type providerName struct {
 	raw       string // "codeberg-org"
 	canonical string // "github" | "gitlab" | "gitea"
@@ -487,6 +509,9 @@ var providerPrefixes = map[string]struct{ canonical, hint, host string }{
 	"gitlab":        {"gitlab", "", ""},
 	"gitlab-group":  {"gitlab", "org", ""},
 	"gitlab-user":   {"gitlab", "user", ""},
+	"ado":           {"ado", "", ""},
+	"ado-org":       {"ado", "org", ""},
+	"ado-project":   {"ado", "project", ""},
 }
 
 func parseProviderName(flag string) (providerName, error) {
@@ -496,7 +521,7 @@ func parseProviderName(flag string) (providerName, error) {
 	}
 	p, ok := providerPrefixes[provider]
 	if !ok {
-		return providerName{}, fmt.Errorf("unsupported source provider %q (supported: github[-org|-user], gitlab[-group|-user], gitea[-org|-user], forgejo[-org|-user], codeberg[-org|-user])", provider)
+		return providerName{}, fmt.Errorf("unsupported source provider %q (supported: github[-org|-user], gitlab[-group|-user], gitea[-org|-user], forgejo[-org|-user], codeberg[-org|-user], ado[-org|-project])", provider)
 	}
 
 	// The name is put in the path of an API request: it has to be a name that
@@ -559,8 +584,41 @@ func validOwnerName(provider, hint, name string) (bool, string) {
 			}
 			return true, allowed
 		}
+	case "ado":
+		// An organization, or one of its projects after a / (acme/main):
+		// ado-org/ takes an organization alone, and ado-project/ a project
+		// of one
+		org, project, hasProject := strings.Cut(name, "/")
+		switch {
+		case hint == "org" && hasProject:
+			return false, "an organization without a project (ado-project/<org>/<project> lists a project)"
+		case hint == "project" && !hasProject:
+			return false, "an organization and a project, <org>/<project> (ado-org/<org> lists an organization)"
+		}
+		if !hasProject {
+			return validName(name, chars, first), allowed
+		}
+		allowed += "; a project follows the organization after a / (acme/main), and has no / \\ ? # % : * \" < > | ; $ { } , + = [ ] nor control characters, doesn't start with - . or _, doesn't end with ., and has at most 64 characters"
+		return validName(org, chars, first) && validProjectName(project), allowed
 	}
 	return validName(name, chars, first), allowed
+}
+
+// validProjectName reports whether name is a name that Azure DevOps allows for
+// a project, which is put in the path of an API request. It may have spaces.
+func validProjectName(name string) bool {
+	if name == "" || len(name) > 64 || strings.Contains(name, "..") {
+		return false
+	}
+	if strings.ContainsAny(name[:1], "-._") || strings.HasSuffix(name, ".") {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) || strings.ContainsRune(`/\?#%:*"<>|;${},+=[]`, r) {
+			return false
+		}
+	}
+	return true
 }
 
 // validName reports whether name has only letters, digits and chars, and

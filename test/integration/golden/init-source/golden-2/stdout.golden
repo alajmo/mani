@@ -5,4 +5,4 @@ Cmd:
 mani init --source bitbucket/acme --color=false
 
 ---
-error: unsupported source provider "bitbucket" (supported: github[-org|-user], gitlab[-group|-user], gitea[-org|-user], forgejo[-org|-user], codeberg[-org|-user])
+error: unsupported source provider "bitbucket" (supported: github[-org|-user], gitlab[-group|-user], gitea[-org|-user], forgejo[-org|-user], codeberg[-org|-user], ado[-org|-project])

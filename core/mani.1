@@ -1,4 +1,4 @@
-.TH "MANI" "1" "2026 December 06" "v0.35.1" "Mani Manual" "mani"
+.TH "MANI" "1" "2026 December 09" "v0.35.1" "Mani Manual" "mani"
 .SH NAME
 mani - repositories manager and task runner
 
@@ -191,6 +191,10 @@ Supported providers:
     codeberg/<name>               auto-detect (all Gitea-compatible) (requires 'gt')
   - gitea-org/<name>, forgejo-org/<name>, codeberg-org/<name>        (requires 'gt')
   - gitea-user/<name>, forgejo-user/<name>, codeberg-user/<name>    (requires 'gt')
+  - ado/<name>                     auto-detect: all projects in org  (requires 'az')
+  - ado-org/<name>                 explicit: all projects in org     (requires 'az')
+  - ado/<org>/<project>,
+    ado-project/<org>/<project>    single project                    (requires 'az')
 
 'glab' is the GitLab CLI (https://gitlab.com/gitlab-org/cli). gitlab/ lists the
 repositories of the host that glab is set to: GITLAB_HOST, else the host of its
@@ -203,6 +207,14 @@ in the group (backend/api), and is cloned in that directory.
 repositories of codeberg.org, with gt's account there ('gt auth login --host
 https://codeberg.org'). gitea/ and forgejo/ list those of gt's default
 instance.
+
+'az' is the Azure CLI with the 'azure-devops' extension
+(https://docs.microsoft.com/en-us/cli/azure/install-azure-cli).
+ado/ lists all repositories across all projects in the organization
+('az devops login --org https://dev.azure.com/<org>', or
+AZURE_DEVOPS_EXT_PAT). A single project is listed with ado/<org>/<project>.
+Cross-project repositories with the same name are not added (use
+ado/<org>/<project> or exclude.repos for those that collide).
 
 With --source, the repositories that are cloned locally already are not added,
 unless --auto-discovery is given. Without discovery (with --source, or with
@@ -235,9 +247,10 @@ the token of the provider's CLI can't see is missing from the listing as well.
 The projects get the URL that the provider's CLI clones with: its git_protocol
 ('gh config get git_protocol -h github.com', 'glab config get git_protocol
 --host gitlab.com', 'gt config get git_protocol'),
-ssh or https, unless --protocol is given. It is written to the 'protocol:' of
-the source, so that 'mani refresh' gives new projects the same URLs on every
-machine.
+ssh or https, unless --protocol is given. 'az' has no git_protocol: ado/
+sources get https URLs unless --protocol ssh is given. It is written to the
+'protocol:' of the source, so that 'mani refresh' gives new projects the same
+URLs on every machine.
 
 The projects get tags from their repository: archived, fork, its visibility
 (public, private, internal) and its topics. --tags-from says which of them, and
@@ -272,10 +285,10 @@ leave out the repositories of the source with one of these topics (comma-separat
 maximum number of repositories to add from the remote source (excluded ones don't count)
 .TP
 \fB--protocol=""\fR
-the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)
+the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI, https for ado sources)
 .TP
 \fB--source=""\fR
-remote source to scaffold projects from (e.g. github/my-org, gitlab/my-group, gitea/foo, codeberg/joe)
+remote source to scaffold projects from (e.g. github/my-org, gitlab/my-group, gitea/foo, codeberg/joe, ado/my-org)
 .TP
 \fB--source-path=""\fR
 common path prefix under which the source's projects are placed
@@ -385,6 +398,8 @@ to be installed and authenticated:
   - github sources need 'gh'
   - gitlab sources need 'glab' (https://gitlab.com/gitlab-org/cli)
   - gitea/forgejo/codeberg sources need 'gt' (https://gitea.com/gitea/cli)
+  - ado sources need 'az' with the 'azure-devops' extension
+    (az devops login --org https://dev.azure.com/<org>, or AZURE_DEVOPS_EXT_PAT)
 
 
 .B Available Options:
@@ -1442,6 +1457,9 @@ A source is one of:
 .PD 0
 .IP "\(bu" 2
 \fBcodeberg/\fR<owner>, listed through \fBgt\fR from codeberg.org (run \fBgt auth login --host https://codeberg.org\fR)
+.PD 0
+.IP "\(bu" 2
+\fBado/\fR<org>, listed through \fBaz\fR with the \fBazure-devops\fR extension (\fBaz devops login --org https://dev.azure.com/<org>\fR, or AZURE_DEVOPS_EXT_PAT). All repositories across all projects are listed. \fBado/\fR<org>\fB/\fR<project> lists a single project. The projects get https URLs unless the source has \fBprotocol: ssh\fR, as \fBaz\fR has no git_protocol.
 .PD 0
 .RE
 
