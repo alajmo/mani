@@ -794,9 +794,10 @@ func UpdateProjectsToGitignore(projectNames []string, gitignoreFilename string) 
 		l.PushBack(maniComment)
 	}
 
-	// Insert projects within # mani # section
+	// Insert projects within # mani # section, in the order of mani.yaml: each
+	// entry goes after the one before it, not after the opening marker (#158)
 	for _, projectName := range projectNames {
-		l.InsertAfter(projectName, beginElement)
+		beginElement = l.InsertAfter(projectName, beginElement)
 	}
 
 	err = gitignoreFile.Truncate(0)
