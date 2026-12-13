@@ -6,6 +6,10 @@
 
 - Added Azure DevOps sources: `mani init --source ado/<org>` lists all repositories across all projects in the organization through the `az` CLI with the `azure-devops` extension. A single project is listed with `ado/<org>/<project>`. Auth is delegated to `az devops login` or the `AZURE_DEVOPS_EXT_PAT` environment variable.
 
+### Fixes
+
+- A task `shell` given as a path is now matched by its program name only, so a directory with `sh` in its name (`/home/ashish/.nvm/.../bin/node`) no longer makes mani run `node -c`, which checks the syntax instead of running the command.
+
 ## 0.35.1
 
 ### Fixes

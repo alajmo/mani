@@ -217,15 +217,21 @@ func FormatShell(shell string) string {
 
 	if len(s) > 1 { // User provides correct flag, bash -c, /bin/bash -c, /bin/sh -c
 		return shell
-	} else if strings.Contains(shell, "bash") { // bash, /bin/bash
+	}
+
+	// Look at the program name only, not at the directories it's in:
+	// /home/ashish/.nvm/.../bin/node is node, not sh.
+	program := filepath.Base(shell)
+
+	if strings.Contains(program, "bash") { // bash, /bin/bash
 		return shell + " -c"
-	} else if strings.Contains(shell, "zsh") { // zsh, /bin/zsh
+	} else if strings.Contains(program, "zsh") { // zsh, /bin/zsh
 		return shell + " -c"
-	} else if strings.Contains(shell, "sh") { // sh, /bin/sh
+	} else if strings.Contains(program, "sh") { // sh, /bin/sh
 		return shell + " -c"
-	} else if strings.Contains(shell, "node") { // node, /bin/node
+	} else if strings.Contains(program, "node") { // node, /bin/node
 		return shell + " -e"
-	} else if strings.Contains(shell, "python") { // python, /bin/python
+	} else if strings.Contains(program, "python") { // python, /bin/python
 		return shell + " -c"
 	}
 	// TODO: Add fish and other shells
