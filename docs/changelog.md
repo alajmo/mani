@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.36.0
+
 ### Features
 
 - Added Azure DevOps sources: `mani init --source ado/<org>` lists all repositories across all projects in the organization through the `az` CLI with the `azure-devops` extension. A single project is listed with `ado/<org>/<project>`. Auth is delegated to `az devops login` or the `AZURE_DEVOPS_EXT_PAT` environment variable.
@@ -9,6 +11,7 @@
 
 ### Fixes
 
+- `mani sync` writes the projects of the `# mani #` block of `.gitignore` in the order of `mani.yaml` (#158): it listed them in reverse
 - `mani sync` exits with an error when a clone fails: it exited 0, with git's `fatal:` line above the table of projects. The projects that failed are named after the table, the others are cloned as before, and a project whose clone failed is not synced further (remotes, worktrees)
 - A `shell` with a space in the path of its program (`/opt/with space/bin/node`) runs that program: the path was cut at the space, and the rest of it was taken for the flag, so nothing ran, and nothing said why. The program is the longest path, up to a space, that is an executable file, else what's before the first space as before. A command that can't be started shows why, in the table and in the stream output
 - `mani sync` keeps the lines of `.gitignore` that are after a `# mani #` marker that is never closed: it removed all of them, also the ones that aren't mani's (`.env`, `node_modules`). The block is now closed right after its projects, and the lines are below it. A project that an older block of that kind listed is listed twice until you remove the line
