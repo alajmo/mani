@@ -149,10 +149,11 @@ func runSync(
 		}
 
 		cloneErr = exec.CloneRepos(config, projects, syncFlags)
-		// A directory that is not a clone is shown in the table, and is an
-		// error after it
+		// A directory that is not a clone, and a clone that failed, are shown
+		// in the table, and are an error after it
 		var notCloned *core.ProjectsNotCloned
-		if !errors.As(cloneErr, &notCloned) {
+		var cloneFailed *core.ProjectsCloneFailed
+		if !errors.As(cloneErr, &notCloned) && !errors.As(cloneErr, &cloneFailed) {
 			core.CheckIfError(cloneErr)
 		}
 	}
