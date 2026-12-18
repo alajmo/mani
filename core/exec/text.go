@@ -22,11 +22,22 @@ func (exec *Exec) Text(
 	stdout io.Writer,
 	stderr io.Writer,
 ) {
+	_ = exec.TextErrors(dryRun, stdout, stderr)
+}
+
+// TextErrors is Text, that also returns the error of each client that failed,
+// by the index of the client, and nil for one that didn't.
+func (exec *Exec) TextErrors(
+	dryRun bool,
+	stdout io.Writer,
+	stderr io.Writer,
+) []error {
 	task := exec.Tasks[0]
 	clients := exec.Clients
 
 	prefixMaxLen := calcMaxPrefixLength(clients)
 
+	errs := make([]error, len(clients))
 	wg := core.NewSizedWaitGroup(task.SpecData.Forks)
 	for i, c := range clients {
 		task := exec.Tasks[i]
@@ -35,12 +46,12 @@ func (exec *Exec) Text(
 		if task.SpecData.Parallel {
 			go func(i int, c Client, wg *core.SizedWaitGroup) {
 				defer wg.Done()
-				_ = exec.TextWork(i, prefixMaxLen, dryRun, stdout, stderr)
+				errs[i] = exec.TextWork(i, prefixMaxLen, dryRun, stdout, stderr)
 			}(i, c, &wg)
 		} else {
 			func(i int, c Client, wg *core.SizedWaitGroup) {
 				defer wg.Done()
-				_ = exec.TextWork(i, prefixMaxLen, dryRun, stdout, stderr)
+				errs[i] = exec.TextWork(i, prefixMaxLen, dryRun, stdout, stderr)
 			}(i, c, &wg)
 		}
 	}
@@ -48,6 +59,8 @@ func (exec *Exec) Text(
 	wg.Wait()
 
 	fmt.Fprintf(stdout, "\n")
+
+	return errs
 }
 
 func (exec *Exec) TextWork(
@@ -147,6 +160,8 @@ func RunTextCmd(
 
 	err := t.client.Run(t.shell, combinedEnvs, t.cmdArr)
 	if err != nil {
+		// The command didn't start: say why
+		fmt.Fprintf(stderr, "%s%s\n", prefix, err)
 		return err
 	}
 

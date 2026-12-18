@@ -243,11 +243,32 @@ func shellProgramName(shell string) string {
 	return versionSuffix.ReplaceAllString(name, "")
 }
 
+// shellProgramEnd returns where the program of a shell ends: at the end of the
+// string when it has no flag, or at the space before its flag.
+//
+// A space is where the flag starts, unless the program is a path with a space
+// in a directory: /opt/with space/bin/node. So the program is the longest path
+// that is a program, and else what's before the first space.
+func shellProgramEnd(shell string) int {
+	for end := len(shell); end > 0; end = strings.LastIndex(shell[:end], " ") {
+		// Only paths have directories with spaces: bash -c is not looked up
+		if path := shell[:end]; strings.ContainsAny(path, `/\`) {
+			if _, err := exec.LookPath(path); err == nil {
+				return end
+			}
+		}
+	}
+
+	if i := strings.Index(shell, " "); i >= 0 {
+		return i
+	}
+
+	return len(shell)
+}
+
 // FormatShell returns the shell program and associated command flag
 func FormatShell(shell string) string {
-	s := strings.Split(shell, " ")
-
-	if len(s) > 1 { // User provides correct flag, bash -c, /bin/bash -c, /bin/sh -c
+	if shellProgramEnd(shell) < len(shell) { // User provides correct flag, bash -c, /bin/bash -c, /bin/sh -c
 		return shell
 	}
 
@@ -282,8 +303,12 @@ func FormatShell(shell string) string {
 // "bash", "-c echo hello world"
 func FormatShellString(shell string, command string) (string, []string) {
 	shellProgram := FormatShell(shell)
-	args := strings.SplitN(shellProgram, " ", 2)
-	return args[0], append(args[1:], command)
+	end := shellProgramEnd(shellProgram)
+	if end == len(shellProgram) {
+		return shellProgram, []string{command}
+	}
+
+	return shellProgram[:end], []string{shellProgram[end+1:], command}
 }
 
 // Used when creating pointers to literal. Useful when you want set/unset attributes.

@@ -109,6 +109,19 @@ func (c *ProjectsNotCloned) Error() string {
 	return msg
 }
 
+// ProjectsCloneFailed are projects whose clone failed: git, or the clone
+// command of the project, ended with an error, that is in the output above it.
+type ProjectsCloneFailed struct {
+	Names []string
+}
+
+func (c *ProjectsCloneFailed) Error() string {
+	if len(c.Names) == 1 {
+		return fmt.Sprintf("failed to clone project `%s`", c.Names[0])
+	}
+	return fmt.Sprintf("failed to clone projects `%s`", strings.Join(c.Names, "`, `"))
+}
+
 type ProjectNotFound struct {
 	Name []string
 }
