@@ -147,6 +147,8 @@ func RunTextCmd(
 
 	err := t.client.Run(t.shell, combinedEnvs, t.cmdArr)
 	if err != nil {
+		// The command didn't start: say why
+		fmt.Fprintf(stderr, "%s%s\n", prefix, err)
 		return err
 	}
 

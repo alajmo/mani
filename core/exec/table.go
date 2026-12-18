@@ -174,6 +174,10 @@ func RunTableCmd(t TableCmd, data dao.TableOutput, dataMutex *sync.RWMutex, wg *
 
 	err := t.client.Run(t.shell, combinedEnvs, t.cmdArr)
 	if err != nil {
+		// The command didn't start: say why, in place of its output
+		dataMutex.Lock()
+		data.Rows[t.rIndex].Columns[t.cIndex] = err.Error()
+		dataMutex.Unlock()
 		return err
 	}
 

@@ -9,6 +9,7 @@
 
 ### Fixes
 
+- A `shell` with a space in the path of its program (`/opt/with space/bin/node`) runs that program: the path was cut at the space, and the rest of it was taken for the flag, so nothing ran, and nothing said why. The program is the longest path, up to a space, that is an executable file, else what's before the first space as before. A command that can't be started shows why, in the table and in the stream output
 - `mani sync` keeps the lines of `.gitignore` that are after a `# mani #` marker that is never closed: it removed all of them, also the ones that aren't mani's (`.env`, `node_modules`). The block is now closed right after its projects, and the lines are below it. A project that an older block of that kind listed is listed twice until you remove the line
 - `mani exec` and `mani run` with `--output table` no longer hang when a command prints more than 64 KB (#161). The output was read with the lock of the table held, so a command that filled a pipe nobody was reading never ended
 - `mani exec` and `mani run` with `--output table` put the stdout of a command and its stderr on lines of their own, stdout first: `echo out; echo err >&2` was `outerr`, or `errout` if stderr was read first
