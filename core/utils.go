@@ -211,6 +211,38 @@ func ResolveTildePath(path string) (string, error) {
 	return p, nil
 }
 
+// shellFlags maps a program name to what makes it run the command that follows
+// as code: a flag for most, a subcommand for deno.
+var shellFlags = map[string]string{
+	"bash":   "-c",
+	"zsh":    "-c",
+	"sh":     "-c",
+	"dash":   "-c",
+	"ksh":    "-c",
+	"csh":    "-c",
+	"tcsh":   "-c",
+	"fish":   "-c",
+	"pwsh":   "-c",
+	"nu":     "-c",
+	"python": "-c",
+	"node":   "-e",
+	"bun":    "-e",
+	"ruby":   "-e",
+	"perl":   "-e",
+	"php":    "-r",
+	"deno":   "eval",
+}
+
+var versionSuffix = regexp.MustCompile(`[-.0-9]+$`)
+
+// shellProgramName returns the name of the program of a shell, without its
+// directories, its .exe and its version: /usr/bin/python3.12 is python.
+func shellProgramName(shell string) string {
+	name := strings.ToLower(filepath.Base(shell))
+	name = strings.TrimSuffix(name, ".exe")
+	return versionSuffix.ReplaceAllString(name, "")
+}
+
 // FormatShell returns the shell program and associated command flag
 func FormatShell(shell string) string {
 	s := strings.Split(shell, " ")
@@ -221,20 +253,25 @@ func FormatShell(shell string) string {
 
 	// Look at the program name only, not at the directories it's in:
 	// /home/ashish/.nvm/.../bin/node is node, not sh.
+	if flag, ok := shellFlags[shellProgramName(shell)]; ok {
+		return shell + " " + flag
+	}
+
+	// Programs that aren't in the table but have a name of a known kind:
+	// ash, rbash, mksh, nodejs
 	program := filepath.Base(shell)
 
-	if strings.Contains(program, "bash") { // bash, /bin/bash
+	if strings.Contains(program, "bash") {
 		return shell + " -c"
-	} else if strings.Contains(program, "zsh") { // zsh, /bin/zsh
+	} else if strings.Contains(program, "zsh") {
 		return shell + " -c"
-	} else if strings.Contains(program, "sh") { // sh, /bin/sh
+	} else if strings.Contains(program, "sh") {
 		return shell + " -c"
-	} else if strings.Contains(program, "node") { // node, /bin/node
+	} else if strings.Contains(program, "node") {
 		return shell + " -e"
-	} else if strings.Contains(program, "python") { // python, /bin/python
+	} else if strings.Contains(program, "python") {
 		return shell + " -c"
 	}
-	// TODO: Add fish and other shells
 
 	return shell
 }

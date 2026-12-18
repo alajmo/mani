@@ -25,8 +25,10 @@ import:
 project_dir: .
 
 # Shell used for commands
-# If you use any other program than bash, zsh, sh, node, and python
-# then you have to provide the command flag if you want the command-line string evaluted
+# The command flag is added for bash, zsh, sh, dash, ksh, csh, tcsh, fish, pwsh, nu,
+# python (-c), node, bun, ruby, perl (-e), php (-r) and deno (eval)
+# If you use any other program then you have to provide the command flag
+# if you want the command-line string evaluted
 # For instance: bash -c
 shell: bash
 
