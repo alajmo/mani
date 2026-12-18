@@ -758,40 +758,41 @@ func UpdateProjectsToGitignore(projectNames []string, gitignoreFilename string) 
 	}
 
 	const maniComment = "# mani #"
-	var insideComment = false
+
+	// The block is between two markers: the first opens it, the next closes it
 	var beginElement *list.Element
 	var endElement *list.Element
-	var next *list.Element
+	for e := l.Front(); e != nil; e = e.Next() {
+		if e.Value != maniComment {
+			continue
+		}
 
-	// Remove all projects inside # mani #
-	for e := l.Front(); e != nil; e = next {
-		next = e.Next()
-
-		if e.Value == maniComment && !insideComment {
-			insideComment = true
+		if beginElement == nil {
 			beginElement = e
 			continue
 		}
 
-		if e.Value == maniComment {
-			endElement = e
-			break
-		}
-
-		if insideComment {
-			l.Remove(e)
-		}
+		endElement = e
+		break
 	}
 
-	// If missing start # mani #
-	if beginElement == nil {
+	switch {
+	case beginElement == nil:
+		// No block: add one at the end
 		l.PushBack(maniComment)
 		beginElement = l.Back()
-	}
-
-	// If missing ending # mani #
-	if endElement == nil {
 		l.PushBack(maniComment)
+	case endElement == nil:
+		// A marker that is never closed: the lines after it are not known to be
+		// mani's, so they are kept, below the block that is closed right after it
+		l.InsertAfter(maniComment, beginElement)
+	default:
+		// Remove all projects inside # mani #
+		for e := beginElement.Next(); e != endElement; {
+			next := e.Next()
+			l.Remove(e)
+			e = next
+		}
 	}
 
 	// Insert projects within # mani # section, in the order of mani.yaml: each
