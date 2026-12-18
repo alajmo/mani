@@ -96,3 +96,86 @@ func TestGetRemoteURL_Credentials(t *testing.T) {
 		t.Fatalf("GetRemoteURL = %q, want it without the credentials", got)
 	}
 }
+
+func TestFormatShellUsesProgramName(t *testing.T) {
+	tests := []struct {
+		shell string
+		want  string
+	}{
+		{"bash", "bash -c"},
+		{"/bin/bash", "/bin/bash -c"},
+		{"zsh", "zsh -c"},
+		{"sh", "sh -c"},
+		{"/bin/sh", "/bin/sh -c"},
+		{"node", "node -e"},
+		{"python3", "python3 -c"},
+		{"bash -c", "bash -c"},
+		// A directory whose name contains "sh" must not decide the flag:
+		// "node -c" takes the command for the path of a script to check.
+		{"/home/ashish/.nvm/versions/node/v22.0.0/bin/node", "/home/ashish/.nvm/versions/node/v22.0.0/bin/node -e"},
+		{"/usr/share/nodejs/bin/node", "/usr/share/nodejs/bin/node -e"},
+		{"/home/harsh/.local/bin/python3", "/home/harsh/.local/bin/python3 -c"},
+		// And a directory named after a shell must not add a flag to another program.
+		{"/opt/bash-tools/bin/julia", "/opt/bash-tools/bin/julia"},
+	}
+	for _, tt := range tests {
+		if got := FormatShell(tt.shell); got != tt.want {
+			t.Errorf("FormatShell(%q) = %q, want %q", tt.shell, got, tt.want)
+		}
+	}
+}
+
+func TestFormatShellPrograms(t *testing.T) {
+	tests := []struct {
+		shell string
+		want  string
+	}{
+		// Shells
+		{"dash", "dash -c"},
+		{"ksh", "ksh -c"},
+		{"csh", "csh -c"},
+		{"tcsh", "tcsh -c"},
+		{"fish", "fish -c"},
+		{"pwsh", "pwsh -c"},
+		{"nu", "nu -c"},
+		// Programs that run the command as code
+		{"bun", "bun -e"},
+		{"ruby", "ruby -e"},
+		{"perl", "perl -e"},
+		{"php", "php -r"},
+		// deno takes a subcommand, not a flag
+		{"deno", "deno eval"},
+		{"/home/ashish/.deno/bin/deno", "/home/ashish/.deno/bin/deno eval"},
+		{"deno eval", "deno eval"},
+		{"deno run", "deno run"},
+		// A version or an extension of the program doesn't change it
+		{"python3.12", "python3.12 -c"},
+		{"/usr/bin/php8.3", "/usr/bin/php8.3 -r"},
+		{"ruby3.2", "ruby3.2 -e"},
+		{"ksh93", "ksh93 -c"},
+		{"bash-5.2", "bash-5.2 -c"},
+		{"C:/tools/Bun.exe", "C:/tools/Bun.exe -e"},
+		// Names of a known kind that aren't in the table
+		{"ash", "ash -c"},
+		{"rbash", "rbash -c"},
+		{"nodejs", "nodejs -e"},
+		// The flag is given by the user
+		{"ruby -e", "ruby -e"},
+		{"php -r", "php -r"},
+		// Unknown programs get nothing
+		{"julia", "julia"},
+		{"/usr/share/julia/bin/julia", "/usr/share/julia/bin/julia"},
+	}
+	for _, tt := range tests {
+		if got := FormatShell(tt.shell); got != tt.want {
+			t.Errorf("FormatShell(%q) = %q, want %q", tt.shell, got, tt.want)
+		}
+	}
+}
+
+func TestFormatShellStringDeno(t *testing.T) {
+	program, args := FormatShellString("deno", `console.log("hi")`)
+	if program != "deno" || !reflect.DeepEqual(args, []string{"eval", `console.log("hi")`}) {
+		t.Errorf("FormatShellString(deno) = %q, %q", program, args)
+	}
+}

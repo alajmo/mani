@@ -5,6 +5,11 @@
 ### Features
 
 - Added Azure DevOps sources: `mani init --source ado/<org>` lists all repositories across all projects in the organization through the `az` CLI with the `azure-devops` extension. A single project is listed with `ado/<org>/<project>`. Auth is delegated to `az devops login` or the `AZURE_DEVOPS_EXT_PAT` environment variable.
+- `shell` without a command flag gets one for `bun`, `ruby`, `perl` (`-e`), `php` (`-r`), `deno` (`eval`) and `nu` (`-c`) too, and `dash`, `ksh`, `csh`, `tcsh`, `fish` and `pwsh` are known by name. A version or an `.exe` after the name is ignored: `python3.12`, `php8.3`, `bun.exe`.
+
+### Fixes
+
+- A `shell` given as a path gets its command flag from the program name, not from its directories: `/usr/share/nodejs/bin/node` got `-c`, so node looked for a file named after the command instead of running it. A program that mani doesn't know, in a directory with `sh` in its name, no longer gets `-c`; add it yourself (`shell: /path/to/julia -e`).
 
 ## 0.35.1
 
