@@ -9,6 +9,8 @@
 
 ### Fixes
 
+- `mani exec` and `mani run` with `--output table` no longer hang when a command prints more than 64 KB (#161). The output was read with the lock of the table held, so a command that filled a pipe nobody was reading never ended
+- `mani exec` and `mani run` with `--output table` put the stdout of a command and its stderr on lines of their own, stdout first: `echo out; echo err >&2` was `outerr`, or `errout` if stderr was read first
 - A `shell` given as a path gets its command flag from the program name, not from its directories: `/usr/share/nodejs/bin/node` got `-c`, so node looked for a file named after the command instead of running it. A program that mani doesn't know, in a directory with `sh` in its name, no longer gets `-c`; add it yourself (`shell: /path/to/julia -e`).
 
 ## 0.35.1
