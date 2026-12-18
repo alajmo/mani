@@ -8,7 +8,7 @@
 
 ### Fixes
 
-- A task `shell` given as a path is now matched by its program name only, so a directory with `sh` in its name (`/home/ashish/.nvm/.../bin/node`) no longer makes mani run `node -c`, which checks the syntax instead of running the command.
+- A `shell` given as a path gets its command flag from the program name, not from its directories: `/usr/share/nodejs/bin/node` got `-c`, so node looked for a file named after the command instead of running it. A program that mani doesn't know, in a directory with `sh` in its name, no longer gets `-c`; add it yourself (`shell: /path/to/nu -c`).
 
 ## 0.35.1
 
