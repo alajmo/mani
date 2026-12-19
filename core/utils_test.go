@@ -88,6 +88,21 @@ func TestWithoutCredentials(t *testing.T) {
 	}
 }
 
+func TestGitCloneURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://me@example.com:dummy password@host/a/b.git": "https://me%40example.com:dummy password@host/a/b.git",
+		"http://me@example.com:p@ss@host:8080/a/b@c.git":     "http://me%40example.com:p%40ss@host:8080/a/b@c.git",
+		"https://me%40example.com:p%40ss@host/a/b.git":       "https://me%40example.com:p%40ss@host/a/b.git",
+		"https://host/a/b@c.git":                             "https://host/a/b@c.git",
+		"git@host:a/b.git":                                   "git@host:a/b.git",
+		"ssh://git@host:22/a/b.git":                          "ssh://git@host:22/a/b.git",
+	} {
+		if got := GitCloneURL(in); got != want {
+			t.Errorf("GitCloneURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestGetRemoteURL_Credentials(t *testing.T) {
 	dir := t.TempDir()
 	git(t, dir, "init", "-q")

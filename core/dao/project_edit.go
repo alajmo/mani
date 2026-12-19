@@ -482,6 +482,10 @@ func IsRemoteURL(s string) bool {
 // (e.g. "https://github.com/alajmo/mani.git" -> "mani"). Returns "" if no
 // usable segment can be extracted.
 func ProjectNameFromURL(url string) string {
+	if _, rest, ok := strings.Cut(url, "://"); ok {
+		// Never use the host or credentials as a name when the path is empty.
+		_, url, _ = strings.Cut(rest, "/")
+	}
 	s := strings.TrimRight(url, "/")
 	if i := strings.LastIndexAny(s, "/:"); i >= 0 {
 		s = s[i+1:]

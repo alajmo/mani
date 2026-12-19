@@ -185,12 +185,15 @@ func TestIsRemoteURL(t *testing.T) {
 
 func TestProjectNameFromURL(t *testing.T) {
 	cases := map[string]string{
-		"https://github.com/alajmo/mani.git": "mani",
-		"https://github.com/alajmo/mani":     "mani",
-		"https://github.com/alajmo/mani/":    "mani",
-		"git@github.com:alajmo/mani.git":     "mani",
-		"ssh://git@host:2222/org/repo.git":   "repo",
-		"git://example.com/foo-bar.git":      "foo-bar",
+		"https://github.com/alajmo/mani.git":          "mani",
+		"https://github.com/alajmo/mani":              "mani",
+		"https://github.com/alajmo/mani/":             "mani",
+		"git@github.com:alajmo/mani.git":              "mani",
+		"ssh://git@host:2222/org/repo.git":            "repo",
+		"git://example.com/foo-bar.git":               "foo-bar",
+		"https://user:secret@github.com":              "",
+		"https://user:secret word@github.com/":        "",
+		"https://user:secret word@github.com/a/b.git": "b",
 	}
 	for in, want := range cases {
 		if got := ProjectNameFromURL(in); got != want {
