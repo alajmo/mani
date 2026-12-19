@@ -1,0 +1,11 @@
+Index: 2
+Name: With --sync=false the project is only added
+WantErr: false
+Cmd:
+mani add https://git.example.com/team/origin.git --no-fetch --sync=false --color=false;
+test ! -e origin && echo "not cloned"
+
+
+---
+Added project `origin` to /home/test/test/tmp/golden/project-add-sync/golden-2/mani.yaml
+not cloned

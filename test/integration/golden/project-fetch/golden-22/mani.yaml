@@ -1,0 +1,6 @@
+projects:
+  existing:
+    url: git@github.com:acme/existing.git
+
+  missing:
+    url: https://me@example.com:dummy password@github.com/acme/missing.git

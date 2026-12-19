@@ -1,0 +1,11 @@
+# A top-level tags_from that is not a list
+tags_from: topics
+
+projects:
+  beta:
+    url: https://github.com/acme/beta.git
+    desc: given
+    tags: [given]
+
+  alpha:
+    url: https://github.com/acme/alpha.git

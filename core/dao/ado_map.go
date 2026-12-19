@@ -7,12 +7,13 @@ import (
 )
 
 // ProjectFromADORepo maps an ADO repo into a dao.Project, synthesizing
-// tags per the same rules as the other providers.
+// tags per the same rules as the other providers. It has no description: a
+// repository of Azure DevOps has none, and the description of its project is
+// the one of every repository in it.
 func ProjectFromADORepo(r ado.Repo, opts ado.MapOptions) Project {
 	p := Project{
 		Name: r.Name,
 		Path: r.Name,
-		Desc: r.Project.Description,
 		URL:  r.URL(opts.Protocol),
 	}
 

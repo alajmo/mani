@@ -285,10 +285,11 @@ func CloneRepos(config *dao.Config, projects []dao.Project, syncFlags core.SyncF
 
 			shell = "git"
 			shellProgram = "git"
+			cloneURL := core.GitCloneURL(syncProjects[i].URL)
 			if syncFlags.Parallel {
-				cmdArr = []string{"clone", syncProjects[i].URL, projectPath}
+				cmdArr = []string{"clone", cloneURL, projectPath}
 			} else {
-				cmdArr = []string{"clone", "--progress", syncProjects[i].URL, projectPath}
+				cmdArr = []string{"clone", "--progress", cloneURL, projectPath}
 			}
 
 			if syncProjects[i].Branch != "" {

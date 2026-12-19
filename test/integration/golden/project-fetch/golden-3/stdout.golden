@@ -1,0 +1,14 @@
+Index: 3
+Name: A repository that is not found is added from its URL, and is an error by owner and name
+WantErr: true
+Cmd:
+mani add https://github.com/acme/missing.git --sync=false --color=false;
+mani add acme/gone --sync=false --color=false
+
+
+---
+warning: the description and tags of https://github.com/acme/missing.git are not fetched: acme/missing was not found, or the account that its CLI is logged in as can't see it: gh api --hostname github.com /repos/acme/missing: gh mock: unhandled invocation: gh api --hostname github.com /repos/acme/missing
+HTTP 404: Not Found
+Added project `missing` to /home/test/test/tmp/golden/project-fetch/golden-3/mani.yaml
+error: acme/gone was not found, or the account that its CLI is logged in as can't see it: gh api /repos/acme/gone: gh mock: unhandled invocation: gh api /repos/acme/gone
+HTTP 404: Not Found

@@ -23,8 +23,10 @@ func TestProjectFromADORepo_AllTagsOn(t *testing.T) {
 	if p.URL != "git@ssh.dev.azure.com:v3/acme/main/alpha" {
 		t.Fatalf("url mismatch: %s", p.URL)
 	}
-	if p.Desc != "the alpha repo" {
-		t.Fatalf("desc mismatch: %s", p.Desc)
+	// The description is the one of the project of the repository, which every
+	// repository in it has: it is not the repository's
+	if p.Desc != "" {
+		t.Fatalf("desc mismatch: %q", p.Desc)
 	}
 	want := []string{"private"}
 	if !reflect.DeepEqual(p.Tags, want) {

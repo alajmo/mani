@@ -1,0 +1,21 @@
+Index: 4
+Name: A repository of a source is cloned to the path of its source
+WantErr: false
+Cmd:
+mani add https://github.com/acme/beta.git --color=false;
+ls -d acme/beta/.git;
+rm -rf acme
+
+
+---
+Added project `beta` to /home/test/test/tmp/golden/project-add-sync/golden-4/mani.yaml
+
+Project [beta]
+
+
+
+ Project | Synced 
+---------+--------
+ beta    | ✓      
+
+acme/beta/.git

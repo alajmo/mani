@@ -1,0 +1,8 @@
+Index: 9
+Name: A path of the file system is not a repository of a provider
+WantErr: true
+Cmd:
+mani project add ./libs/x --sync=false --color=false
+
+---
+error: a project url is required — pass a repository URL as the argument, or a name with --url

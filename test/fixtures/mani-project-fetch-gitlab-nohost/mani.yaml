@@ -1,0 +1,8 @@
+# A source of no host is of the host that glab is set to, which a self-hosted
+# instance may be: a repository of its group is of it
+sources:
+  - source: gitlab/acme
+    path: work
+    protocol: https
+
+projects:

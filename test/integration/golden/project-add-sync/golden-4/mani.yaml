@@ -1,0 +1,17 @@
+# The settings of a source win over the top-level ones
+tags_from: [topics]
+fetch_desc: false
+
+sources:
+  - source: github/acme
+    path: acme
+    protocol: https
+    tags_from: [visibility]
+    fetch_desc: true
+
+projects:
+  beta:
+    path: acme/beta
+    url: https://github.com/acme/beta.git
+    desc: Beta worker
+    tags: [private]

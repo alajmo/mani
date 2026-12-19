@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Features
+
+- `mani add` is a shortcut for `mani project add`
+- `mani project add` and `mani add` clone the project after they add it, as `mani sync` clones it. `--sync=false` only edits `mani.yaml`, as they did before
+- `mani project add <url>` puts the project under the `path` of the source that lists its repository, and names a repository of a GitLab subgroup of a source as `mani refresh` does (`backend/api`), as it didn't before. It does so also with `--no-fetch`: the name and directory don't depend on the provider answering. A URL of no source gets the name and directory that it did
+- `mani project add` fetches the description and the tags of the repository from its provider (GitHub, GitLab, Gitea/Forgejo/Codeberg and Azure DevOps, through `gh`, `glab`, `gt` and `az`), as `mani init --source` does for a whole organization (#156). It takes the URL of a repository, or `<owner>/<repo>` (`mani project add alajmo/mani`) of a source in `sources:`, else of GitHub. The URL of the latter is the provider's, with the `protocol` of the source. `--provider` names the provider of a self-hosted host, `--no-fetch` skips the fetch, and `--desc` and `--tags` are used instead of what is fetched. A repository that can't be fetched (no CLI, no access, a host that isn't known) is added as before, with a warning that says why
+- `tags_from` and the new `fetch_desc` can be set at the top level of `mani.yaml`: they are what `mani project add` fetches for a repository of no source, and what a source gets that doesn't set them. A setting of a source wins. `fetch_desc: false`, on a source or at the top level, leaves the description out of the projects that `mani refresh` and `mani project add` add (`mani init` has no flag for it: write it in the config)
+
+### Fixes
+
+- A repository of an `ado/` source gets no `desc`: Azure DevOps repositories have none, and the description that was written was the one of the project, which every repository in it has
+- `mani project add` and `mani add` of a URL of a self-hosted GitLab match the `host` of a source with its port and base path (`git.example.com:8443`, `git.example.com/gitlab`), and take the repository from what follows them
+- `mani project add` fetches a repository of `github.com` from `github.com` when `GH_HOST` names another server: the host of the URL is passed to `gh`
+
 ## 0.36.0
 
 ### Features

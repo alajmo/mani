@@ -1,0 +1,21 @@
+Index: 6
+Name: A project in a directory of --path is cloned there
+WantErr: false
+Cmd:
+mani add https://git.example.com/team/origin.git --no-fetch --path libs/origin --color=false;
+ls -d libs/origin/.git;
+rm -rf libs
+
+
+---
+Added project `origin` to /home/test/test/tmp/golden/project-add-sync/golden-6/mani.yaml
+
+Project [origin]
+
+
+
+ Project | Synced 
+---------+--------
+ origin  | ✓      
+
+libs/origin/.git

@@ -65,6 +65,15 @@ Below is a config file detailing all of the available options and their defaults
  # are not discovered.
  auto_discovery: true
 
+ # The tags that a project gets from its repository, and whether it gets its
+ # description. They are what 'mani project add' fetches, and the ones of a source
+ # in 'sources:' that doesn't set them itself: a source's own 'tags_from' and
+ # 'fetch_desc' win. 'tags_from' lists kinds of tags (archived, fork, visibility,
+ # topics), [] is none; without it a project gets all of them. 'fetch_desc' is
+ # true unless it is set to false.
+ # tags_from: [archived, fork, visibility, topics]
+ # fetch_desc: true
+
  # When running the TUI, specifies whether it should reload when the mani config is changed
  reload_tui_on_change: false
 
@@ -694,6 +703,7 @@ themes retain their existing import behavior.
      path: my-org            # where their projects go
      protocol: ssh           # their URLs: ssh or https
      tags_from: [archived, fork, visibility, topics]
+     fetch_desc: true
      exclude:                # which repos are not added
        archived: true        # default true: left out
        forks: false          # default false: added
@@ -728,7 +738,7 @@ A source is one of:
 
 mani doesn't store or read provider tokens: the provider's CLI does the authentication.
 
-\fBpath\fR places the projects of the source under a directory: with \fBpath: my-org\fR, the repository alpha gets the path my-org/alpha, and keeps the name alpha. \fBprotocol\fR is the URL that the projects get, ssh or https; without it, the git_protocol of the provider's CLI on the machine that refreshes. \fBtags_from\fR lists the tags that the projects get from their repository: archived, fork, visibility (public, private or internal) and topics. Without it they get all of them, and with \fBtags_from: []\fR none.
+\fBpath\fR places the projects of the source under a directory: with \fBpath: my-org\fR, the repository alpha gets the path my-org/alpha, and keeps the name alpha. \fBprotocol\fR is the URL that the projects get, ssh or https; without it, the git_protocol of the provider's CLI on the machine that refreshes. \fBtags_from\fR lists the tags that the projects get from their repository: archived, fork, visibility (public, private or internal) and topics. Without it they get all of them, and with \fBtags_from: []\fR none. \fBfetch_desc: false\fR leaves out their description. An Azure DevOps repository has no description of its own, so an ado source writes none. Both can be set at the top level too, for the sources that don't set them and for \fBmani project add\fR; a setting of a source wins.
 
 \fBexclude\fR says which repositories are left out: archived ones unless \fBarchived: false\fR, forks with \fBforks: true\fR (on GitLab, only the forks of a repository that the account can see), repositories by name or glob pattern (\fBrepos\fR; a repository of a GitLab subgroup also by its path in the group: backend/* or backend/ leaves out the subgroup backend, with its subgroups, and a name without a / the repositories of that name in every subgroup), and repositories with one of the \fBtopics\fR. What a source leaves out is never added, also not when a clone of it is on disk. A key that a source or its exclude block doesn't have is an error.
 

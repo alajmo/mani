@@ -13,6 +13,9 @@ func ProjectFromGiteaRepo(r gitea.Repo, opts gitea.MapOptions) Project {
 		Desc: r.Description,
 		URL:  r.URL(opts.Protocol),
 	}
+	if opts.NoDesc {
+		p.Desc = ""
+	}
 	p.Tags = synthesizeGiteaTags(r, opts)
 	return p
 }

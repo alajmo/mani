@@ -1,0 +1,9 @@
+Index: 22
+Name: A malformed URL with a password is omitted from the warning
+WantErr: false
+Cmd:
+mani add 'https://me@example.com:dummy password@github.com/acme/missing.git' --sync=false --color=false
+
+---
+warning: the description and tags of the repository are not fetched: the argument is not a repository URL
+Added project `missing` to /home/test/test/tmp/golden/project-fetch/golden-22/mani.yaml

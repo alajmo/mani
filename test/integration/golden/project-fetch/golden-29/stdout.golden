@@ -1,0 +1,8 @@
+Index: 29
+Name: A source of a host with the default port is of a URL with it, and of one without
+WantErr: false
+Cmd:
+mani add https://git.example.com:443/acme/backend/api.git --sync=false --color=false
+
+---
+Added project `backend/api` to /home/test/test/tmp/golden/project-fetch/golden-29/mani.yaml

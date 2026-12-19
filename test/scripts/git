@@ -3,6 +3,13 @@
 
 git() {
   if [[ $1 == "clone" ]]; then
+    # A clone that fails, as one of a repository that doesn't exist does
+    case "$*" in
+      *fail-clone*)
+        echo "fatal: repository not found" >&2
+        return 128
+        ;;
+    esac
     # A repository, as mani checks that a clone is one
     /usr/bin/git init -q "$4"
     touch "$4/empty"

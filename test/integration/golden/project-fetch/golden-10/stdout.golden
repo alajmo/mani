@@ -1,0 +1,8 @@
+Index: 10
+Name: A repository by owner and name with .git
+WantErr: false
+Cmd:
+mani add acme/alpha.git --sync=false --color=false
+
+---
+Added project `alpha` to /home/test/test/tmp/golden/project-fetch/golden-10/mani.yaml

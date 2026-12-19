@@ -1,0 +1,8 @@
+Index: 24
+Name: A URL keeps the spelling of its name, when the provider is asked
+WantErr: false
+Cmd:
+mani add https://github.com/acme/Alpha.git --sync=false --color=false
+
+---
+Added project `Alpha` to /home/test/test/tmp/golden/project-fetch/golden-24/mani.yaml

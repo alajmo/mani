@@ -1,0 +1,23 @@
+Index: 0
+Name: The project is cloned after it is added
+WantErr: false
+Cmd:
+mani add https://git.example.com/team/origin.git --no-fetch --color=false;
+status=$?;
+ls -d origin/.git;
+rm -rf origin;
+exit $status
+
+
+---
+Added project `origin` to /home/test/test/tmp/golden/project-add-sync/golden-0/mani.yaml
+
+Project [origin]
+
+
+
+ Project | Synced 
+---------+--------
+ origin  | ✓      
+
+origin/.git
