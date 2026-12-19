@@ -1,4 +1,4 @@
-.TH "MANI" "1" "2026 December 18" "v0.36.0" "Mani Manual" "mani"
+.TH "MANI" "1" "2026 December 19" "v0.36.0" "Mani Manual" "mani"
 .SH NAME
 mani - repositories manager and task runner
 
@@ -483,7 +483,7 @@ byte-for-byte. The edited file is validated as YAML before it is written,
 so a failed edit never corrupts the config.
 
 .TP
-.B project add <name|url> [flags]
+.B project add <name|url|owner/repo> [flags]
 Add a project to mani.yaml.
 
 A repository URL is required — either as the argument or via --url:
@@ -499,6 +499,21 @@ A project name can't have a quote or a bracket (' " [ ] { }), nor be a name
 that YAML reads as another value (1.0 is the number 1, True the boolean true, ~
 null), and a tag can't have a '.
 
+The description and tags of the repository are fetched from its provider, with
+the CLI of the provider (gh, glab, gt, az) that is logged in to it. --desc and
+--tags are used instead of what is fetched, and --no-fetch skips it. The tags
+are the kinds that the 'tags_from' of the repository's source lists, else the
+top-level 'tags_from' of mani.yaml, else all of them (archived, fork,
+visibility and topics). The description is left out with 'fetch_desc: false', in
+the source or at the top level. A repository that can't be fetched (no CLI, no
+access, a host that isn't known) is added without them, and a warning says why.
+Nothing is fetched for a name with --url: that is the project as it is given.
+
+<owner>/<name> adds a repository by name: of the source in 'sources:' that is
+of the owner, else of GitHub. --provider says another provider (gitlab, gitea,
+forgejo, codeberg or ado), and for a self-hosted host. Its url is the provider's,
+with the protocol of the source, else the one that the CLI is set to.
+
 The project is appended to the 'projects:' mapping and cloned on the next
 'mani sync'. Comments and formatting elsewhere in mani.yaml are preserved.
 
@@ -508,16 +523,22 @@ The project is appended to the 'projects:' mapping and cloned on the next
 .RS
 .TP
 \fB--desc=""\fR
-project description
+project description (instead of the one fetched)
 .TP
 \fB--name=""\fR
 project name (defaults to the repo name derived from a URL argument)
 .TP
+\fB--no-fetch[=false]\fR
+don't fetch the description and tags from the provider
+.TP
 \fB--path=""\fR
 local directory path, relative to project_dir (defaults to the project name)
 .TP
+\fB--provider=""\fR
+provider of the repository, for a self-hosted host or an <owner>/<repo> of none of the sources: github, gitlab, gitea, forgejo, codeberg or ado
+.TP
 \fB--tags=""\fR
-comma-separated tags
+comma-separated tags (instead of the ones fetched)
 .TP
 \fB--url=""\fR
 git repository URL (cloned on next sync)
@@ -801,6 +822,15 @@ Below is a config file detailing all of the available options and their defaults
  # with --auto-discovery=false). Submodules, and worktrees of another repository,
  # are not discovered.
  auto_discovery: true
+
+ # The tags that a project gets from its repository, and whether it gets its
+ # description. They are what 'mani project add' fetches, and the ones of a source
+ # in 'sources:' that doesn't set them itself: a source's own 'tags_from' and
+ # 'fetch_desc' win. 'tags_from' lists kinds of tags (archived, fork, visibility,
+ # topics), [] is none; without it a project gets all of them. 'fetch_desc' is
+ # true unless it is set to false.
+ # tags_from: [archived, fork, visibility, topics]
+ # fetch_desc: true
 
  # When running the TUI, specifies whether it should reload when the mani config is changed
  reload_tui_on_change: false
@@ -1431,6 +1461,7 @@ themes retain their existing import behavior.
      path: my-org            # where their projects go
      protocol: ssh           # their URLs: ssh or https
      tags_from: [archived, fork, visibility, topics]
+     fetch_desc: true
      exclude:                # which repos are not added
        archived: true        # default true: left out
        forks: false          # default false: added
@@ -1465,7 +1496,7 @@ A source is one of:
 
 mani doesn't store or read provider tokens: the provider's CLI does the authentication.
 
-\fBpath\fR places the projects of the source under a directory: with \fBpath: my-org\fR, the repository alpha gets the path my-org/alpha, and keeps the name alpha. \fBprotocol\fR is the URL that the projects get, ssh or https; without it, the git_protocol of the provider's CLI on the machine that refreshes. \fBtags_from\fR lists the tags that the projects get from their repository: archived, fork, visibility (public, private or internal) and topics. Without it they get all of them, and with \fBtags_from: []\fR none.
+\fBpath\fR places the projects of the source under a directory: with \fBpath: my-org\fR, the repository alpha gets the path my-org/alpha, and keeps the name alpha. \fBprotocol\fR is the URL that the projects get, ssh or https; without it, the git_protocol of the provider's CLI on the machine that refreshes. \fBtags_from\fR lists the tags that the projects get from their repository: archived, fork, visibility (public, private or internal) and topics. Without it they get all of them, and with \fBtags_from: []\fR none. \fBfetch_desc: false\fR leaves out their description. Both can be set at the top level too, for the sources that don't set them and for \fBmani project add\fR; a setting of a source wins.
 
 \fBexclude\fR says which repositories are left out: archived ones unless \fBarchived: false\fR, forks with \fBforks: true\fR (on GitLab, only the forks of a repository that the account can see), repositories by name or glob pattern (\fBrepos\fR; a repository of a GitLab subgroup also by its path in the group: backend/* or backend/ leaves out the subgroup backend, with its subgroups, and a name without a / the repositories of that name in every subgroup), and repositories with one of the \fBtopics\fR. What a source leaves out is never added, also not when a clone of it is on disk. A key that a source or its exclude block doesn't have is an error.
 

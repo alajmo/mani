@@ -50,14 +50,14 @@ func TestProject(t *testing.T) {
 		{
 			TestName:   "Add from a URL, deriving the project name",
 			InputFiles: []string{"mani-project-add/mani.yaml"},
-			TestCmd:    "mani project add https://github.com/alajmo/mani.git --color=false",
+			TestCmd:    "mani project add https://github.com/alajmo/mani.git --no-fetch --color=false",
 			WantErr:    false,
 		},
 
 		{
 			TestName:   "Add from a URL with an explicit --name",
 			InputFiles: []string{"mani-project-add/mani.yaml"},
-			TestCmd:    "mani project add https://github.com/alajmo/koko.git --name kaka --color=false",
+			TestCmd:    "mani project add https://github.com/alajmo/koko.git --name kaka --no-fetch --color=false",
 			WantErr:    false,
 		},
 
@@ -92,7 +92,7 @@ second line" --color=false
 			// `tags: [?wip]` is valid YAML, and not a list of tags
 			TestName:   "Error when adding a project with a tag that starts with ?",
 			InputFiles: []string{"mani-project-add/mani.yaml"},
-			TestCmd:    "mani project add git@github.com:org/new-repo.git --tags 'backend,?wip' --color=false",
+			TestCmd:    "mani project add git@github.com:org/new-repo.git --tags 'backend,?wip' --no-fetch --color=false",
 			WantErr:    true,
 		},
 
@@ -107,7 +107,7 @@ second line" --color=false
 			// Two projects in one directory would be one clone
 			TestName:   "Error when adding a project with the path of another project",
 			InputFiles: []string{"mani-project-add/mani.yaml"},
-			TestCmd:    "mani project add git@github.com:org/new-repo.git --path ./alpha --color=false",
+			TestCmd:    "mani project add git@github.com:org/new-repo.git --path ./alpha --no-fetch --color=false",
 			WantErr:    true,
 		},
 
@@ -118,7 +118,7 @@ second line" --color=false
 			InputFiles: []string{},
 			TestCmd: `
 			printf -- '---\n# workspace\n' > mani.yaml;
-			mani project add git@github.com:org/new-repo.git --color=false
+			mani project add git@github.com:org/new-repo.git --no-fetch --color=false
 			`,
 			WantErr: true,
 		},
@@ -135,7 +135,7 @@ second line" --color=false
 			// An scp-style URL without a user is a URL
 			TestName:   "Add a project from a URL without a user",
 			InputFiles: []string{"mani-project-add/mani.yaml"},
-			TestCmd:    "mani project add github.com:org/new-repo.git --color=false",
+			TestCmd:    "mani project add github.com:org/new-repo.git --no-fetch --color=false",
 			WantErr:    false,
 		},
 
@@ -153,7 +153,7 @@ second line" --color=false
 			InputFiles: []string{},
 			TestCmd: `
 			printf 'projects: {} # none yet\ntasks: {}\n' > mani.yaml;
-			mani project add git@github.com:org/new-repo.git --color=false
+			mani project add git@github.com:org/new-repo.git --no-fetch --color=false
 			`,
 			WantErr: false,
 		},
@@ -165,7 +165,7 @@ second line" --color=false
 			InputFiles: []string{},
 			TestCmd: `
 			printf "projects:\n  web:\n    url: git@github.com:org/web.git\n    tags: [frontend, it's-fine]\n  api:\n    url: git@github.com:org/api.git\n" > mani.yaml;
-			mani project add git@github.com:org/new-repo.git --color=false;
+			mani project add git@github.com:org/new-repo.git --no-fetch --color=false;
 			mani project rm api --force --color=false
 			`,
 			WantErr: false,
@@ -174,7 +174,7 @@ second line" --color=false
 		{
 			TestName:   "Error when a tag has an apostrophe",
 			InputFiles: []string{"mani-project-add/mani.yaml"},
-			TestCmd:    `mani project add git@github.com:org/new-repo.git --tags "backend,it's" --color=false`,
+			TestCmd:    `mani project add git@github.com:org/new-repo.git --tags "backend,it's" --no-fetch --color=false`,
 			WantErr:    true,
 		},
 
@@ -197,7 +197,7 @@ second line" --color=false
 			InputFiles: []string{},
 			TestCmd: `
 			printf '\357\273\277projects:\n  web:\n    url: git@github.com:org/web.git\n' > mani.yaml;
-			mani project add git@github.com:org/new-repo.git --color=false;
+			mani project add git@github.com:org/new-repo.git --no-fetch --color=false;
 			head -c 3 mani.yaml | od -An -c
 			`,
 			WantErr: false,
@@ -209,7 +209,7 @@ second line" --color=false
 			InputFiles: []string{},
 			TestCmd: `
 			printf "projects:\n  it's:\n    url: git@github.com:org/web.git\n  api:\n    url: git@github.com:org/api.git\n" > mani.yaml;
-			mani project add git@github.com:org/new-repo.git --color=false;
+			mani project add git@github.com:org/new-repo.git --no-fetch --color=false;
 			mani project rm api --force --color=false;
 			mani project rm "it's" --force --color=false
 			`,
@@ -222,7 +222,7 @@ second line" --color=false
 			InputFiles: []string{},
 			TestCmd: `
 			printf 'projects:\n    web:\n        url: git@github.com:org/web.git\n' > mani.yaml;
-			mani project add git@github.com:org/new-repo.git --tags backend --color=false
+			mani project add git@github.com:org/new-repo.git --tags backend --no-fetch --color=false
 			`,
 			WantErr: false,
 		},
@@ -233,7 +233,7 @@ second line" --color=false
 			InputFiles: []string{},
 			TestCmd: `
 			printf '# my workspace\n\n# more to come' > mani.yaml;
-			mani project add git@github.com:org/new-repo.git --color=false
+			mani project add git@github.com:org/new-repo.git --no-fetch --color=false
 			`,
 			WantErr: false,
 		},
@@ -268,7 +268,7 @@ second line" --color=false
 			InputFiles: []string{"mani-project-add/mani.yaml"},
 			TestCmd: `
 			chmod 444 mani.yaml;
-			mani project add git@github.com:org/new-repo.git --color=false
+			mani project add git@github.com:org/new-repo.git --no-fetch --color=false
 			`,
 			WantErr: true,
 		},

@@ -115,6 +115,9 @@ type MapOptions struct {
 	NoForkTag       bool
 	NoVisibilityTag bool
 	NoTopicTags     bool
+
+	// NoDesc leaves out the description of the repo.
+	NoDesc bool
 }
 
 type Runner func(ctx context.Context, args ...string) ([]byte, error)
@@ -401,3 +404,51 @@ func newCLIError(args []string, stderr []byte) *cliError {
 	}
 	return &cliError{args: args, output: output}
 }
+
+// GetRepo fetches a single repo, by its full name (owner/name), from the
+// instance of host, or from the default instance of gt when host is empty.
+func GetRepo(ctx context.Context, host, fullName string, run Runner) (Repo, error) {
+	if !validRepoPath(fullName) {
+		return Repo{}, fmt.Errorf("gitea: %q is not a repository: it takes <owner>/<name>", fullName)
+	}
+	if run == nil {
+		run = DefaultRunner
+	}
+	if host != "" {
+		run = withHost(run, host)
+	}
+
+	out, err := run(ctx, "api", "/repos/"+fullName)
+	if err != nil {
+		return Repo{}, err
+	}
+	var repo Repo
+	if err := json.Unmarshal(out, &repo); err != nil {
+		return Repo{}, fmt.Errorf("gitea: decode response: %w", err)
+	}
+	return repo, nil
+}
+
+// validRepoPath reports whether s is <owner>/<name>, made of the characters
+// that Gitea allows, as it is put in the path of an API request.
+func validRepoPath(s string) bool {
+	owner, name, ok := strings.Cut(s, "/")
+	return ok && validSegment(owner) && validSegment(name)
+}
+
+func validSegment(s string) bool {
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	for _, r := range s {
+		alnum := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !alnum && !strings.ContainsRune("-_.", r) {
+			return false
+		}
+	}
+	return true
+}
+
+// IsNotFound reports whether a call failed with a 404: the repo doesn't exist,
+// or the account can't see it.
+func IsNotFound(err error) bool { return isNotFound(err) }

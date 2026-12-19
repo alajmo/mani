@@ -172,6 +172,13 @@ This fetches the org's repositories via the provider's CLI ([`gh`](https://cli.g
 To add or remove individual projects without hand-editing the file, use `mani project add` and `mani project rm`, and `mani project tag` for their tags. They edit `mani.yaml` losslessly — comments, blank lines, and formatting outside the touched entry are preserved.
 
 ```bash
+# The description and tags are fetched from the provider (gh, glab, gt or az)
+mani project add https://github.com/org/my-repo.git
+mani project add org/my-repo
+
+# `mani add` is a shortcut for `mani project add`
+mani add org/my-repo
+
 mani project add my-repo --url git@github.com:org/my-repo.git --tags backend
 mani project rm my-repo
 

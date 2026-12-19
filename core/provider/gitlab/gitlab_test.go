@@ -447,3 +447,26 @@ func TestGlabEnv(t *testing.T) {
 		t.Errorf("env = %v, want %v", got, want)
 	}
 }
+
+func TestGetRepo(t *testing.T) {
+	var calls [][]string
+	run := func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, args)
+		return []byte(`{"name":"API","path":"api","path_with_namespace":"acme/backend/api","description":"d","visibility":"internal","topics":["go"]}`), nil
+	}
+
+	r, err := GetRepo(context.Background(), "git.example.com", "acme/backend/api", run)
+	if err != nil || r.PathWithNamespace != "acme/backend/api" || r.Visibility != "internal" {
+		t.Fatalf("repo = %+v, err = %v", r, err)
+	}
+	// The path is one segment of the URL: its slashes are escaped
+	if want := []string{"api", "--hostname", "git.example.com", "projects/acme%2Fbackend%2Fapi"}; !reflect.DeepEqual(calls[0], want) {
+		t.Errorf("call = %v; want %v", calls[0], want)
+	}
+
+	for _, name := range []string{"", "api", "a//b", "a/../b", "a/-b", "a/b?c", "a/b c"} {
+		if _, err := GetRepo(context.Background(), "git.example.com", name, run); err == nil {
+			t.Errorf("%q: expected an error", name)
+		}
+	}
+}

@@ -1,0 +1,184 @@
+package dao
+
+import (
+	"context"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/alajmo/mani/core/provider/github"
+	"github.com/alajmo/mani/core/sources"
+)
+
+func TestParseRepoRef(t *testing.T) {
+	srcs := []sources.Source{
+		{Source: "gitlab/acme", HostName: "git.example.com"},
+		{Source: "github/mine"},
+		{Source: "ado/corp"},
+	}
+
+	for _, tt := range []struct {
+		arg, provider string
+		want          RepoRef
+		source        string // the source that lists it
+	}{
+		// Hosts that are known
+		{arg: "https://github.com/alajmo/mani.git", want: RepoRef{Provider: "github", Path: "alajmo/mani"}},
+		{arg: "git@github.com:Alajmo/Mani.git", want: RepoRef{Provider: "github", Path: "Alajmo/Mani"}},
+		{arg: "https://gitlab.com/g/sub/api", want: RepoRef{Provider: "gitlab", Host: "gitlab.com", Path: "g/sub/api"}},
+		{arg: "https://codeberg.org/joe/x.git", want: RepoRef{Provider: "gitea", Host: "codeberg.org", Path: "joe/x"}},
+		{arg: "https://dev.azure.com/org/proj/_git/repo", want: RepoRef{Provider: "ado", Path: "org/proj/repo"}},
+		{arg: "https://org@dev.azure.com/org/repo/_git/repo", want: RepoRef{Provider: "ado", Path: "org/repo/repo"}},
+		{arg: "git@ssh.dev.azure.com:v3/org/proj/repo", want: RepoRef{Provider: "ado", Path: "org/proj/repo"}},
+
+		// A self-hosted host is told by a source, or by --provider
+		{arg: "https://git.example.com/acme/backend/api.git", want: RepoRef{Provider: "gitlab", Host: "git.example.com", Path: "acme/backend/api"}, source: "gitlab/acme"},
+		{arg: "https://git.other.com/x/y.git", provider: "gitea", want: RepoRef{Provider: "gitea", Host: "git.other.com", Path: "x/y"}},
+		{arg: "https://ghe.corp.com/x/y.git", provider: "github", want: RepoRef{Provider: "github", Host: "ghe.corp.com", Path: "x/y"}},
+
+		// owner/repo: the source of the owner, else GitHub
+		{arg: "mine/tool", want: RepoRef{Provider: "github", Path: "mine/tool"}, source: "github/mine"},
+		{arg: "acme/backend/api", want: RepoRef{Provider: "gitlab", Host: "git.example.com", Path: "acme/backend/api"}, source: "gitlab/acme"},
+		{arg: "corp/proj/repo", want: RepoRef{Provider: "ado", Path: "corp/proj/repo"}, source: "ado/corp"},
+		{arg: "someone/else", want: RepoRef{Provider: "github", Path: "someone/else"}},
+		{arg: "joe/x", provider: "codeberg", want: RepoRef{Provider: "gitea", Host: "codeberg.org", Path: "joe/x"}},
+	} {
+		got, err := ParseRepoRef(tt.arg, tt.provider, srcs)
+		if err != nil {
+			t.Fatalf("%s: %v", tt.arg, err)
+		}
+		src := got.Source
+		got.Source = nil
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: got %+v; want %+v", tt.arg, got, tt.want)
+		}
+		if tt.source == "" && src != nil || tt.source != "" && (src == nil || src.Source != tt.source) {
+			t.Errorf("%s: source = %v; want %q", tt.arg, src, tt.source)
+		}
+	}
+}
+
+func TestParseRepoRef_Errors(t *testing.T) {
+	for arg, want := range map[string]string{
+		"https://git.example.com/a/b.git": "can't tell which provider git.example.com is of",
+		"https://github.com/onlyowner":    "is not a repository of github",
+		"https://github.com/a/b/c":        "is not a repository of github",
+		"corp/repo":                       "", // github: fine
+		"https://dev.azure.com/org/repo":  "is not an Azure DevOps repository",
+		"https://gitlab.com/justgroup":    "is not a repository of gitlab",
+		"https:///a/b":                    "is not a repository URL",
+		"git@github.com:":                 "is not a repository URL",
+	} {
+		_, err := ParseRepoRef(arg, "", nil)
+		if want == "" {
+			if err != nil {
+				t.Errorf("%s: %v", arg, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v; want %q", arg, err, want)
+		}
+	}
+
+	if _, err := ParseRepoRef("a/b", "bitbucket", nil); err == nil || !strings.Contains(err.Error(), "unknown provider") {
+		t.Errorf("unknown provider: err = %v", err)
+	}
+	if _, err := ParseRepoRef("a/b/c", "ado", nil); err != nil {
+		t.Errorf("ado with three segments: %v", err)
+	}
+	if _, err := ParseRepoRef("a/b", "ado", nil); err == nil {
+		t.Error("ado with two segments: expected an error")
+	}
+}
+
+func TestSourceDefaults(t *testing.T) {
+	read := func(body string) (SourceDefaults, error) {
+		path := writeConfig(t, body)
+		s, err := ReadAddSettings(path)
+		return s.Defaults, err
+	}
+
+	d, err := read("projects:\n")
+	if err != nil || d.TagsFrom != nil || d.FetchDesc != nil {
+		t.Fatalf("no settings: %+v, %v", d, err)
+	}
+
+	d, err = read("tags_from: [topics, fork]\nfetch_desc: false\n")
+	if err != nil || d.TagsFrom == nil || !reflect.DeepEqual(*d.TagsFrom, []string{"topics", "fork"}) || d.FetchDesc == nil || *d.FetchDesc {
+		t.Fatalf("settings: %+v, %v", d, err)
+	}
+
+	// [] is no tags, which is not the default
+	d, err = read("tags_from: []\n")
+	if err != nil || d.TagsFrom == nil || len(*d.TagsFrom) != 0 {
+		t.Fatalf("tags_from []: %+v, %v", d, err)
+	}
+
+	for body, want := range map[string]string{
+		"tags_from: topics\n":       "line 1: tags_from is not a list",
+		"tags_from: [topic]\n":      `line 1: tags_from has "topic"`,
+		"tags_from:\n":              "line 1: tags_from is not a list",
+		"fetch_desc: maybe\n":       "line 1: fetch_desc takes true or false",
+		"fetch_desc:\n":             "line 1: fetch_desc takes true or false",
+		"sources:\n  - source: x\n": "invalid source",
+	} {
+		if _, err := read(body); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v; want %q", body, err, want)
+		}
+	}
+}
+
+func TestSourceDefaults_SourceWins(t *testing.T) {
+	off, on := false, true
+	d := SourceDefaults{TagsFrom: &[]string{"topics"}, FetchDesc: &off}
+
+	// What the source doesn't set is the default
+	got := d.Apply(sources.Source{Source: "github/a"})
+	if got.WritesTags("visibility") || !got.WritesTags("topics") || got.FetchesDesc() {
+		t.Errorf("defaults not applied: %+v", got)
+	}
+
+	// What it sets is its own
+	got = d.Apply(sources.Source{Source: "github/a", TagsFrom: &[]string{"visibility"}, FetchDesc: &on})
+	if !got.WritesTags("visibility") || got.WritesTags("topics") || !got.FetchesDesc() {
+		t.Errorf("source overridden: %+v", got)
+	}
+
+	// An empty tags_from of a source is none, and is not replaced
+	got = d.Apply(sources.Source{Source: "github/a", TagsFrom: &[]string{}})
+	if got.WritesTags("topics") {
+		t.Errorf("empty tags_from replaced: %+v", got)
+	}
+}
+
+func TestRefresh_UsesTopLevelDefaults(t *testing.T) {
+	path := writeConfig(t, "tags_from: [topics]\nfetch_desc: false\nsources:\n  - source: github/acme\n  - source: github/other\n    tags_from: [visibility]\n    fetch_desc: true\nprojects:\n")
+
+	got := map[string]sources.Source{}
+	fetch := func(_ context.Context, s sources.Source) (sourceRepos, error) {
+		got[s.Source] = s
+		return sourceRepos{}, nil
+	}
+	if _, err := refreshMani(path, false, false, fetch, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if a := got["github/acme"]; a.WritesTags("visibility") || !a.WritesTags("topics") || a.FetchesDesc() {
+		t.Errorf("acme did not get the defaults: %+v", a)
+	}
+	if o := got["github/other"]; !o.WritesTags("visibility") || o.WritesTags("topics") || !o.FetchesDesc() {
+		t.Errorf("other lost its own settings: %+v", o)
+	}
+}
+
+func TestProjectFromRepo_NoDesc(t *testing.T) {
+	r := github.Repo{Name: "a", SSHURL: "git@github.com:o/a.git", Description: "d", Topics: []string{"go"}}
+	if p := ProjectFromGitHubRepo(r, github.MapOptions{}); p.Desc != "d" {
+		t.Errorf("desc = %q", p.Desc)
+	}
+	p := ProjectFromGitHubRepo(r, github.MapOptions{NoDesc: true})
+	if p.Desc != "" || !reflect.DeepEqual(p.Tags, []string{"go"}) {
+		t.Errorf("NoDesc: %+v", p)
+	}
+}

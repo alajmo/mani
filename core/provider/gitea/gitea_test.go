@@ -508,3 +508,31 @@ func TestTruncate_ExcludedReposDontCount(t *testing.T) {
 		}
 	}
 }
+
+func TestGetRepo(t *testing.T) {
+	var calls [][]string
+	run := func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, args)
+		return []byte(`{"name":"x","full_name":"joe/x","description":"d","private":true,"topics":["go"]}`), nil
+	}
+
+	r, err := GetRepo(context.Background(), "codeberg.org", "joe/x", run)
+	if err != nil || r.FullName != "joe/x" || r.Visibility() != "private" {
+		t.Fatalf("repo = %+v, err = %v", r, err)
+	}
+	if want := []string{"api", "--host", "https://codeberg.org", "/repos/joe/x"}; !reflect.DeepEqual(calls[0], want) {
+		t.Errorf("call = %v; want %v", calls[0], want)
+	}
+
+	// Without a host it is the default instance of gt
+	_, _ = GetRepo(context.Background(), "", "joe/x", run)
+	if want := []string{"api", "/repos/joe/x"}; !reflect.DeepEqual(calls[1], want) {
+		t.Errorf("call = %v; want %v", calls[1], want)
+	}
+
+	for _, name := range []string{"", "x", "a/b/c", "a/../b", "a/b?c"} {
+		if _, err := GetRepo(context.Background(), "", name, run); err == nil {
+			t.Errorf("%q: expected an error", name)
+		}
+	}
+}

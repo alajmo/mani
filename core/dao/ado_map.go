@@ -16,6 +16,9 @@ func ProjectFromADORepo(r ado.Repo, opts ado.MapOptions) Project {
 		URL:  r.URL(opts.Protocol),
 	}
 
+	if opts.NoDesc {
+		p.Desc = ""
+	}
 	p.Tags = synthesizeADOTags(r, opts)
 	return p
 }

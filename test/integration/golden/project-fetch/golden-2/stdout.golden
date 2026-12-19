@@ -1,0 +1,8 @@
+Index: 2
+Name: The description and tags that are given are used instead of the fetched ones
+WantErr: false
+Cmd:
+mani add acme/alpha --desc "mine" --tags custom --color=false
+
+---
+Added project `alpha` to /home/test/test/tmp/golden/project-fetch/golden-2/mani.yaml

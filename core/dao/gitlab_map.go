@@ -16,6 +16,9 @@ func ProjectFromGitLabRepo(r gitlab.Repo, opts gitlab.MapOptions) Project {
 		Desc: r.Description,
 		URL:  r.URL(opts.Protocol),
 	}
+	if opts.NoDesc {
+		p.Desc = ""
+	}
 	p.Tags = synthesizeGitLabTags(r, opts)
 	return p
 }

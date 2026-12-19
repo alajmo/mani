@@ -52,7 +52,12 @@ func init() {
 	rootCmd.PersistentFlags().StringVarP(&userConfigPath, "user-config", "u", "", "specify user config")
 	rootCmd.PersistentFlags().BoolVar(&color, "color", true, "enable color")
 
+	// `mani add` is `mani project add`, as a shortcut
+	addCmd := projectAddCmd(&config, &configErr)
+	addCmd.Short = "Add a project to mani.yaml (shortcut for 'mani project add')"
+
 	rootCmd.AddCommand(
+		addCmd,
 		completionCmd(),
 		genCmd(),
 		initCmd(),

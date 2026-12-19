@@ -1,0 +1,8 @@
+Index: 1
+Name: Add from a URL, which is kept, with the description and tags of the repository
+WantErr: false
+Cmd:
+mani project add https://github.com/acme/beta.git --color=false
+
+---
+Added project `beta` to /home/test/test/tmp/golden/project-fetch/golden-1/mani.yaml

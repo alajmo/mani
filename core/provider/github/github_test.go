@@ -429,3 +429,54 @@ func TestTruncate_ExcludedReposDontCount(t *testing.T) {
 		}
 	}
 }
+
+func TestGetRepo(t *testing.T) {
+	var calls [][]string
+	run := func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, args)
+		return []byte(`{"name":"mani","description":"d","visibility":"public","topics":["go"]}`), nil
+	}
+
+	r, err := GetRepo(context.Background(), "", "alajmo/mani", run)
+	if err != nil || r.Name != "mani" || r.Description != "d" || !reflect.DeepEqual(r.Topics, []string{"go"}) {
+		t.Fatalf("repo = %+v, err = %v", r, err)
+	}
+	if want := []string{"api", "/repos/alajmo/mani"}; !reflect.DeepEqual(calls[0], want) {
+		t.Errorf("call = %v; want %v", calls[0], want)
+	}
+
+	// github.com is the default host, another is given to gh
+	_, _ = GetRepo(context.Background(), "github.com", "a/b", run)
+	_, _ = GetRepo(context.Background(), "ghe.corp.com", "a/b", run)
+	if want := []string{"api", "/repos/a/b"}; !reflect.DeepEqual(calls[1], want) {
+		t.Errorf("github.com call = %v; want %v", calls[1], want)
+	}
+	if want := []string{"api", "--hostname", "ghe.corp.com", "/repos/a/b"}; !reflect.DeepEqual(calls[2], want) {
+		t.Errorf("enterprise call = %v; want %v", calls[2], want)
+	}
+}
+
+func TestGetRepo_Errors(t *testing.T) {
+	never := func(context.Context, ...string) ([]byte, error) {
+		t.Fatal("gh was called")
+		return nil, nil
+	}
+	// A name is put in the path of a request
+	for _, name := range []string{"", "a", "a/b/c", "../x", "a/..", "a/b?x=1", "a/b#c", "a b/c"} {
+		if _, err := GetRepo(context.Background(), "", name, never); err == nil {
+			t.Errorf("%q: expected an error", name)
+		}
+	}
+
+	notFound := func(context.Context, ...string) ([]byte, error) {
+		return nil, &cliError{args: []string{"api"}, output: "gh: Not Found (HTTP 404)"}
+	}
+	if _, err := GetRepo(context.Background(), "", "a/b", notFound); !IsNotFound(err) {
+		t.Errorf("err = %v; expected not found", err)
+	}
+
+	bad := func(context.Context, ...string) ([]byte, error) { return []byte("<html>"), nil }
+	if _, err := GetRepo(context.Background(), "", "a/b", bad); err == nil || !strings.Contains(err.Error(), "decode") {
+		t.Errorf("err = %v; expected a decode error", err)
+	}
+}

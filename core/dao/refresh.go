@@ -175,6 +175,15 @@ func refreshMani(configPath string, prune, dryRun bool, fetch fetchFunc, autoDis
 		if err := sourcesNode.Decode(&srcs); err != nil {
 			return nil, fmt.Errorf("decoding sources: %w", err)
 		}
+		// The top-level tags_from and fetch_desc are the ones of a source that
+		// doesn't set them
+		defaults, err := readSourceDefaults(doc)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", configPath, err)
+		}
+		for i := range srcs {
+			srcs[i] = defaults.Apply(srcs[i])
+		}
 	}
 	if len(srcs) == 0 && !autoDisc {
 		off := "`auto_discovery: false`"

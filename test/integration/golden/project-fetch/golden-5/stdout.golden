@@ -1,0 +1,8 @@
+Index: 5
+Name: The tags_from and fetch_desc of a source win over the top-level ones
+WantErr: false
+Cmd:
+mani add acme/alpha --color=false
+
+---
+Added project `alpha` to /home/test/test/tmp/golden/project-fetch/golden-5/mani.yaml

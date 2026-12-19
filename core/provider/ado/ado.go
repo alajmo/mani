@@ -86,6 +86,9 @@ type MapOptions struct {
 	NoArchivedTag   bool
 	NoForkTag       bool
 	NoVisibilityTag bool
+
+	// NoDesc leaves out the description of the repo.
+	NoDesc bool
 }
 
 // Runner shells out to `az`. Tests inject a fake.
@@ -281,3 +284,49 @@ type cliError struct {
 func (e *cliError) Error() string {
 	return fmt.Sprintf("az %s: %s", strings.Join(e.args, " "), e.output)
 }
+
+// GetRepo fetches a single repo of a project of an organization.
+func GetRepo(ctx context.Context, org, project, repo string, run Runner) (Repo, error) {
+	if run == nil {
+		run = DefaultRunner
+	}
+	if !validProjectName(org, false) || !validProjectName(project, true) || !validProjectName(repo, true) {
+		return Repo{}, fmt.Errorf("ado: %s/%s/%s is not a repository: it takes <org>/<project>/<repo>", org, project, repo)
+	}
+
+	out, err := run(ctx,
+		"devops", "invoke",
+		"--area", "git",
+		"--resource", "repositories",
+		"--org", "https://dev.azure.com/"+org,
+		"--route-parameters", "project="+project, "repositoryId="+repo,
+		"--api-version", "7.1", "--only-show-errors", "-o", "json", "--detect", "false",
+	)
+	if err != nil {
+		return Repo{}, err
+	}
+	var r Repo
+	if err := json.Unmarshal(out, &r); err != nil {
+		return Repo{}, fmt.Errorf("ado: decode response: %w", err)
+	}
+	return r, nil
+}
+
+// validProjectName reports whether name is usable as a segment of a request: a
+// project or a repository may have spaces, an organization may not.
+func validProjectName(name string, spaces bool) bool {
+	if name == "" || len(name) > 64 || name == "." || name == ".." || strings.ContainsAny(name[:1], "-._") {
+		return false
+	}
+	for _, r := range name {
+		alnum := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !alnum && !strings.ContainsRune("-_.", r) && (!spaces || r != ' ') {
+			return false
+		}
+	}
+	return true
+}
+
+// IsNotFound reports whether a call failed with a 404: the repo doesn't exist,
+// or the account can't see it.
+func IsNotFound(err error) bool { return isNotFound(err) }

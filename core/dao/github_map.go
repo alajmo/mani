@@ -16,6 +16,9 @@ func ProjectFromGitHubRepo(r github.Repo, opts github.MapOptions) Project {
 		URL:  r.URL(opts.Protocol),
 	}
 
+	if opts.NoDesc {
+		p.Desc = ""
+	}
 	p.Tags = synthesizeGitHubTags(r, opts)
 	return p
 }

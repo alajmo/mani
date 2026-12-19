@@ -349,3 +349,32 @@ func TestTruncate_ExcludedReposDontCount(t *testing.T) {
 		}
 	}
 }
+
+func TestGetRepo(t *testing.T) {
+	var calls [][]string
+	run := func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, args)
+		return []byte(`{"id":"1","name":"repo","remoteUrl":"https://org@dev.azure.com/org/proj/_git/repo","project":{"name":"proj","visibility":"private","description":"d"}}`), nil
+	}
+
+	r, err := GetRepo(context.Background(), "org", "My Project", "repo", run)
+	if err != nil || r.Name != "repo" || r.Visibility() != "private" {
+		t.Fatalf("repo = %+v, err = %v", r, err)
+	}
+	joined := strings.Join(calls[0], " ")
+	for _, want := range []string{"--org https://dev.azure.com/org", "--route-parameters project=My Project repositoryId=repo"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("call %q lacks %q", joined, want)
+		}
+	}
+
+	never := func(context.Context, ...string) ([]byte, error) {
+		t.Fatal("az was called")
+		return nil, nil
+	}
+	for _, c := range [][3]string{{"", "p", "r"}, {"o", "", "r"}, {"o", "p", ""}, {"o r", "p", "r"}, {"o", "p/q", "r"}, {"o", "p", ".."}, {"o", "p", "r?x"}} {
+		if _, err := GetRepo(context.Background(), c[0], c[1], c[2], never); err == nil {
+			t.Errorf("%v: expected an error", c)
+		}
+	}
+}

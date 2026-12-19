@@ -1,0 +1,8 @@
+Index: 0
+Name: Add a repository by owner and name, with its description and tags
+WantErr: false
+Cmd:
+mani add acme/alpha --color=false
+
+---
+Added project `alpha` to /home/test/test/tmp/golden/project-fetch/golden-0/mani.yaml

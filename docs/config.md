@@ -54,6 +54,15 @@ sync_gitignore: true
 # are not discovered.
 auto_discovery: true
 
+# The tags that a project gets from its repository, and whether it gets its
+# description. They are what 'mani project add' fetches, and the ones of a source
+# in 'sources:' that doesn't set them itself: a source's own 'tags_from' and
+# 'fetch_desc' win. 'tags_from' lists kinds of tags (archived, fork, visibility,
+# topics), [] is none; without it a project gets all of them. 'fetch_desc' is
+# true unless it is set to false.
+# tags_from: [archived, fork, visibility, topics]
+# fetch_desc: true
+
 # When running the TUI, specifies whether it should reload when the mani config is changed
 reload_tui_on_change: false
 
@@ -493,6 +502,7 @@ sources:
     path: my-org                # where their projects go
     protocol: ssh               # which URL they get: ssh or https
     tags_from: [archived, fork, visibility, topics]   # which tags their projects get
+    fetch_desc: true            # whether their projects get the description of the repo
     exclude:                    # which repos are not added
       archived: true            # archived repos (default true: left out)
       forks: false              # forks (default false: added)
@@ -533,6 +543,19 @@ repository that is public, with the topics `go` and `api`, `tags_from:
 [visibility]` gives the tag `public`, and `tags_from: [topics]` the tags `go`
 and `api`. Set it on init with `--tags-from visibility,topics`, or
 `--tags-from=` for none.
+
+The optional `fetch_desc` says whether the projects of the source get the
+description of their repository as their `desc`. They do, unless it is
+`fetch_desc: false`.
+
+Both `tags_from` and `fetch_desc` can be set at the top level of the config as
+well. That is what a source gets that doesn't set them itself, and what `mani
+project add` fetches for a repository of no source. A setting of a source wins
+over the top-level one, so `tags_from: [topics]` at the top level and
+`tags_from: [visibility]` on one source gives that source's projects the
+visibility, and the others their topics. A top-level `tags_from` that lists
+something else than kinds of tags, or a `fetch_desc` that is not true or false,
+is an error.
 
 The optional `exclude:` block says which repositories of the source are left
 out:

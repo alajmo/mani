@@ -1,0 +1,8 @@
+Index: 4
+Name: The top-level tags_from and fetch_desc are what a repository of no source gets
+WantErr: false
+Cmd:
+mani add acme/alpha --color=false
+
+---
+Added project `alpha` to /home/test/test/tmp/golden/project-fetch/golden-4/mani.yaml
