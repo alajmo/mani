@@ -1,0 +1,21 @@
+Index: 5
+Name: A repository of a GitLab subgroup is cloned to the path of its source
+WantErr: false
+Cmd:
+mani add https://git.example.com:8443/acme/backend/api.git --color=false;
+ls -d work/backend/api/.git;
+rm -rf work
+
+
+---
+Added project `backend/api` to /home/test/test/tmp/golden/project-add-sync/golden-5/mani.yaml
+
+Project [backend/api]
+
+
+
+ Project     | Synced 
+-------------+--------
+ backend/api | ✓      
+
+work/backend/api/.git

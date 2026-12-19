@@ -1,0 +1,9 @@
+Index: 23
+Name: A URL of a host that may be a self-hosted provider says how to fetch from it
+WantErr: false
+Cmd:
+mani add git@ghe.corp.example:platform/api.git --sync=false --color=false
+
+---
+warning: the description and tags of git@ghe.corp.example:platform/api.git are not fetched: can't tell which provider ghe.corp.example is of: pass --provider (github, gitlab, gitea, forgejo, codeberg, ado), or list it in `sources:` with a `host:`
+Added project `api` to /home/test/test/tmp/golden/project-fetch/golden-23/mani.yaml

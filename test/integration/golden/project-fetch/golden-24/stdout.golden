@@ -1,0 +1,8 @@
+Index: 24
+Name: The default port of a URL is the instance with no port
+WantErr: false
+Cmd:
+mani add https://github.com:443/acme/beta.git --sync=false --color=false
+
+---
+Added project `beta` to /home/test/test/tmp/golden/project-fetch/golden-24/mani.yaml

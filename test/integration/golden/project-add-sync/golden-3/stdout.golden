@@ -1,19 +1,21 @@
 Index: 3
-Name: A project that can't be cloned is added, and the command fails
-WantErr: true
+Name: A repository of a provider is cloned to the directory that its name gives
+WantErr: false
 Cmd:
-mani add https://git.example.com/team/fail-clone.git --no-fetch --color=false
+mani add acme/Alpha --color=false;
+ls -d alpha/.git;
+rm -rf alpha
+
 
 ---
-Added project `fail-clone` to /home/test/test/tmp/golden/project-add-sync/golden-3/mani.yaml
+Added project `alpha` to /home/test/test/tmp/golden/project-add-sync/golden-3/mani.yaml
 
-Project [fail-clone]
-
-fatal: repository not found
+Project [alpha]
 
 
- Project    | Synced 
-------------+--------
- fail-clone | ✕      
 
-error: failed to clone project `fail-clone`
+ Project | Synced 
+---------+--------
+ alpha   | ✓      
+
+alpha/.git

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -136,9 +137,10 @@ preserved.`,
 					ref, settings = &r, s
 				case shorthand:
 					core.CheckIfError(redacted(err))
-				case wantFetch && !dao.IsUnknownProvider(err):
-					// A host of no provider that mani knows has nothing to
-					// fetch: that is no reason to warn
+				case wantFetch && (!dao.IsUnknownProvider(err) || !dao.IsPlainGitHost(err)):
+					// A host of no provider that mani knows is said, with
+					// what to do: it may be a self-hosted GitHub or GitLab. A
+					// git server that has no provider is no reason to warn
 					warnNotFetched(arg, err)
 				}
 			}
@@ -157,7 +159,7 @@ preserved.`,
 					p.Name = dao.ProjectNameFromURL(arg)
 				}
 				if p.Name == "" {
-					core.CheckIfError(fmt.Errorf("could not derive a project name from %q; pass --name", dao.RedactURLs(arg)))
+					core.CheckIfError(errors.New("could not derive a project name from the URL; pass --name"))
 				}
 			case shorthand:
 				// The url is the provider's, below
@@ -306,6 +308,12 @@ func redacted(err error) error {
 // warnNotFetched says that the description and tags of target are not fetched:
 // the project is added without them.
 func warnNotFetched(target string, err error) {
+	// A parse error can leave the boundary between credentials and host unclear.
+	if strings.Contains(target, "://") {
+		if u, parseErr := url.Parse(target); parseErr != nil || u.Hostname() == "" {
+			target = "the repository"
+		}
+	}
 	fmt.Fprintln(os.Stderr, dao.RedactURLs(fmt.Sprintf("warning: the description and tags of %s are not fetched: %v", target, err)))
 }
 

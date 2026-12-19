@@ -169,6 +169,27 @@ func TestProjectFetch(t *testing.T) {
 			TestCmd:    "mani add acme/Alpha --sync=false --color=false",
 			WantErr:    false,
 		},
+
+		{
+			TestName:   "A malformed URL with a password is omitted from the warning",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani add 'https://me@example.com:dummy password@github.com/acme/missing.git' --sync=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "A URL of a host that may be a self-hosted provider says how to fetch from it",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani add git@ghe.corp.example:platform/api.git --sync=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "The default port of a URL is the instance with no port",
+			InputFiles: []string{"mani-project-fetch-source/mani.yaml"},
+			TestCmd:    "mani add https://github.com:443/acme/beta.git --sync=false --color=false",
+			WantErr:    false,
+		},
 	}
 
 	for i, tt := range cases {
@@ -215,6 +236,50 @@ func TestProjectAddSync(t *testing.T) {
 			TestCmd: `
 			mani add https://git.example.com/team/origin.git --no-fetch --sync=false --color=false;
 			test ! -e origin && echo "not cloned"
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "A repository of a provider is cloned to the directory that its name gives",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd: `
+			mani add acme/Alpha --color=false;
+			ls -d alpha/.git;
+			rm -rf alpha
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "A repository of a source is cloned to the path of its source",
+			InputFiles: []string{"mani-project-fetch-source/mani.yaml"},
+			TestCmd: `
+			mani add https://github.com/acme/beta.git --color=false;
+			ls -d acme/beta/.git;
+			rm -rf acme
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "A repository of a GitLab subgroup is cloned to the path of its source",
+			InputFiles: []string{"mani-project-fetch-gitlab/mani.yaml"},
+			TestCmd: `
+			mani add https://git.example.com:8443/acme/backend/api.git --color=false;
+			ls -d work/backend/api/.git;
+			rm -rf work
+			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "A project in a directory of --path is cloned there",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd: `
+			mani add https://git.example.com/team/origin.git --no-fetch --path libs/origin --color=false;
+			ls -d libs/origin/.git;
+			rm -rf libs
 			`,
 			WantErr: false,
 		},

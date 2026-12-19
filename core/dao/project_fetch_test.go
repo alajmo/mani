@@ -352,10 +352,11 @@ func TestRedactURLs_UnescapedAtInUser(t *testing.T) {
 	// A user that is an email address has an @ that is not escaped: the
 	// password follows the last one of the authority
 	for in, want := range map[string]string{
-		"https://me@corp.com:s3cret@github.com/a/b.git":     "https://***@github.com/a/b.git",
-		"https://me@corp.com@github.com/a/b.git":            "https://***@github.com/a/b.git",
-		"not fetched: https://me@corp.com:s3cret@host/x: y": "not fetched: https://***@host/x: y",
-		"https://github.com/a/b@c.git":                      "https://github.com/a/b@c.git",
+		"https://me@corp.com:s3cret@github.com/a/b.git":      "https://***@github.com/a/b.git",
+		"https://me@corp.com:s3cret word@github.com/a/b.git": "https://***@github.com/a/b.git",
+		"https://me@corp.com@github.com/a/b.git":             "https://***@github.com/a/b.git",
+		"not fetched: https://me@corp.com:s3cret@host/x: y":  "not fetched: https://***@host/x: y",
+		"https://github.com/a/b@c.git":                       "https://github.com/a/b@c.git",
 	} {
 		if got := RedactURLs(in); got != want {
 			t.Errorf("%q: got %q; want %q", in, got, want)
@@ -363,9 +364,14 @@ func TestRedactURLs_UnescapedAtInUser(t *testing.T) {
 	}
 
 	// A URL that is not one that can be read is not repeated either
-	for _, arg := range []string{"https://me@corp.com:s3cret@/a/b.git", "https://me@corp.com:s3cret@github.com:badport/a/b.git"} {
+	for _, arg := range []string{
+		"https://me@corp.com:s3cret@/a/b.git",
+		"https://me@corp.com:s3cret@github.com:badport/a/b.git",
+		"https://me@corp.com:s3cret word@github.com/a/b.git",
+		"https://me@corp.com:s3cret\nword@github.com/a/b.git",
+	} {
 		_, err := ParseRepoRef(arg, "", nil)
-		if err == nil || strings.Contains(err.Error(), "s3cret") {
+		if err == nil || strings.Contains(err.Error(), "s3cret") || strings.Contains(err.Error(), "://") {
 			t.Errorf("%s: err = %v", arg, err)
 		}
 	}
@@ -513,5 +519,32 @@ func TestValidProvider(t *testing.T) {
 	}
 	if ValidProvider("gitlabb") || ValidProvider("") {
 		t.Error("not a provider")
+	}
+}
+
+func TestParseRepoRef_DefaultPort(t *testing.T) {
+	for arg, want := range map[string]string{
+		"https://github.com:443/acme/api.git":  "github.com",
+		"http://github.com:80/acme/api.git":    "github.com",
+		"https://ghe.corp.com:8443/acme/api":   "ghe.corp.com:8443",
+		"http://ghe.corp.com:443/acme/api.git": "ghe.corp.com:443",
+	} {
+		if ref := mustRef(t, arg, "github", nil); ref.Host != want {
+			t.Errorf("%s: host = %q; want %q", arg, ref.Host, want)
+		}
+	}
+}
+
+func TestIsPlainGitHost(t *testing.T) {
+	_, err := ParseRepoRef("git@bitbucket.org:team/repo.git", "", nil)
+	if !IsPlainGitHost(err) {
+		t.Errorf("bitbucket.org: %v", err)
+	}
+	_, err = ParseRepoRef("git@ghe.corp.example:team/repo.git", "", nil)
+	if !IsUnknownProvider(err) || IsPlainGitHost(err) {
+		t.Errorf("ghe.corp.example: %v", err)
+	}
+	if IsPlainGitHost(nil) || IsPlainGitHost(errors.New("x")) {
+		t.Error("other errors are not it")
 	}
 }

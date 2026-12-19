@@ -2,5 +2,7 @@ projects:
   existing:
     url: git@github.com:acme/existing.git
 
-  fail-clone:
-    url: https://git.example.com/team/fail-clone.git
+  alpha:
+    url: git@github.com:acme/alpha.git
+    desc: Alpha service
+    tags: [public, go, api]

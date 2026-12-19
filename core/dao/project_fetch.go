@@ -159,6 +159,20 @@ func IsUnknownProvider(err error) bool {
 	return errors.As(err, &e)
 }
 
+// IsPlainGitHost reports whether err is of a host that is a git server that
+// mani has no provider for (bitbucket.org), where there is nothing to hint at.
+func IsPlainGitHost(err error) bool {
+	var e *UnknownProviderError
+	if !errors.As(err, &e) {
+		return false
+	}
+	switch strings.ToLower(e.Host) {
+	case "bitbucket.org", "git.sr.ht", "gitee.com":
+		return true
+	}
+	return false
+}
+
 // RepoRef is a repository on a provider, as the argument of `mani project add`
 // names it.
 type RepoRef struct {
@@ -408,7 +422,8 @@ type repoURL struct {
 // splitRepoURL takes a git URL apart. The case of the path is kept.
 func splitRepoURL(raw string) (repoURL, error) {
 	raw = strings.TrimSpace(raw)
-	bad := fmt.Errorf("%q is not a repository URL", RedactURLs(raw))
+	// Malformed user information may contain a password. Do not echo it.
+	bad := errors.New("the argument is not a repository URL")
 
 	var u repoURL
 	var path string
@@ -434,6 +449,10 @@ func splitRepoURL(raw string) (repoURL, error) {
 		u.host, u.hostport, path = hostPart, hostPart, p
 	}
 	u.host, u.hostport = strings.ToLower(u.host), strings.ToLower(u.hostport)
+	// The default port of the scheme names the same instance as no port
+	if u.web && (u.scheme == "https" && strings.HasSuffix(u.hostport, ":443") || u.scheme == "http" && strings.HasSuffix(u.hostport, ":80")) {
+		u.hostport = u.host
+	}
 	// A public host's ssh endpoint on port 443 (altssh.gitlab.com,
 	// ssh.github.com) is of that host, as `mani refresh` takes it
 	if h := instanceHost(u.host); h != u.host {
@@ -512,8 +531,8 @@ func hostnameOf(spec string) string {
 
 // credentials matches the user and password of a URL (https://user:pass@host),
 // up to the last @ of its authority: a user may be an email address, whose @ is
-// not escaped.
-var credentials = regexp.MustCompile(`(://)[^/\s]*@`)
+// not escaped. A malformed password may contain spaces or tabs.
+var credentials = regexp.MustCompile(`(://)[^/\r\n]*@`)
 
 // RedactURLs returns s without the user and password of the URLs in it, so that
 // a message doesn't print a secret that was put in a URL.
