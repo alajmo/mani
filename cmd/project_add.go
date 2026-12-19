@@ -43,7 +43,10 @@ top-level 'tags_from' of mani.yaml, else all of them (archived, fork,
 visibility and topics). The description is left out with 'fetch_desc: false', in
 the source or at the top level. A repository that can't be fetched (no CLI, no
 access, a host that isn't known, a setting in the config that isn't valid) is
-added without them, and a warning says why. A tag that can't be written to the
+added without them, and a warning says why. A URL of a host that isn't one of
+a provider's (Bitbucket, a plain git server) is added without a warning: say its
+provider with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or
+list it in 'sources:' with a 'host:'. A tag that can't be written to the
 config is left out, with a warning.
 
 The name and directory of the project don't depend on the fetch: they are the
@@ -120,9 +123,15 @@ The project is appended to the 'projects:' mapping and cloned on the next
 					ref, settings = &r, s
 				case shorthand:
 					core.CheckIfError(err)
-				case wantFetch:
+				case wantFetch && !dao.IsUnknownProvider(err):
+					// A host of no provider that mani knows has nothing to
+					// fetch: that is no reason to warn
 					warnNotFetched(arg, err)
 				}
+			}
+			// Nothing to ask for when what the project gets is given, or left out
+			if ref != nil && !shorthand && !settings.Wants(*ref, descGiven, tagsGiven) {
+				wantFetch = false
 			}
 
 			switch {
@@ -211,6 +220,13 @@ The project is appended to the 'projects:' mapping and cloned on the next
 	cmd.Flags().BoolVar(&noFetch, "no-fetch", false, "don't fetch the description and tags from the provider")
 
 	return &cmd
+}
+
+// addShortcutCmd is `mani add`, the shortcut for `mani project add`.
+func addShortcutCmd(config *dao.Config, configErr *error) *cobra.Command {
+	cmd := projectAddCmd(config, configErr)
+	cmd.Short = "Add a project to mani.yaml (shortcut for 'mani project add')"
+	return cmd
 }
 
 // splitTags parses a comma-separated --tags value into a trimmed,

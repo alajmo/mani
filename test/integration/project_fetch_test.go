@@ -99,6 +99,20 @@ func TestProjectFetch(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			TestName:   "A URL of a host that is of no provider is added without a warning",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani add git@bitbucket.org:team/repo.git --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "Nothing is asked of the provider when the settings leave nothing to fetch",
+			InputFiles: []string{"mani-project-fetch-defaults/mani.yaml"},
+			TestCmd:    "mani add https://github.com/acme/missing.git --tags given --color=false",
+			WantErr:    false,
+		},
 	}
 
 	for i, tt := range cases {

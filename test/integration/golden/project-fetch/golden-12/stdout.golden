@@ -1,0 +1,8 @@
+Index: 12
+Name: A URL of a host that is of no provider is added without a warning
+WantErr: false
+Cmd:
+mani add git@bitbucket.org:team/repo.git --color=false
+
+---
+Added project `repo` to /home/test/test/tmp/golden/project-fetch/golden-12/mani.yaml

@@ -224,3 +224,77 @@ func TestParseRepoRef_ShorthandWithGitSuffix(t *testing.T) {
 		t.Fatalf("ref = %+v, err = %v", ref, err)
 	}
 }
+
+func TestParseRepoRef_SourceHost(t *testing.T) {
+	srcs := []sources.Source{
+		{Source: "github/acme", Path: "work"},
+		{Source: "gitlab/acme", HostName: "git.example.com", Path: "gl"},
+	}
+
+	// A GitHub source is of github.com: a repository of another GitHub host with
+	// the same owner is not of it
+	ref, err := ParseRepoRef("https://ghe.corp.com/acme/x.git", "github", srcs)
+	if err != nil || ref.Source != nil || ref.Host != "ghe.corp.com" {
+		t.Errorf("enterprise: ref = %+v, err = %v", ref, err)
+	}
+	if got := ref.ProjectPath("x"); got != "x" {
+		t.Errorf("enterprise path = %q; want x", got)
+	}
+
+	ref, err = ParseRepoRef("https://github.com/acme/x.git", "", srcs)
+	if err != nil || ref.Source == nil || ref.ProjectPath("x") != "work/x" {
+		t.Errorf("github.com: ref = %+v, err = %v", ref, err)
+	}
+
+	// A GitLab source of a host is of that host alone
+	ref, err = ParseRepoRef("https://gitlab.com/acme/x.git", "", srcs)
+	if err != nil || ref.Source != nil {
+		t.Errorf("gitlab.com: ref = %+v, err = %v", ref, err)
+	}
+	ref, err = ParseRepoRef("https://git.example.com/acme/x.git", "", srcs)
+	if err != nil || ref.Source == nil || ref.ProjectPath("x") != "gl/x" {
+		t.Errorf("git.example.com: ref = %+v, err = %v", ref, err)
+	}
+}
+
+func TestParseRepoRef_UnknownProvider(t *testing.T) {
+	_, err := ParseRepoRef("git@bitbucket.org:team/repo.git", "", nil)
+	if !IsUnknownProvider(err) || !strings.Contains(err.Error(), "can't tell which provider bitbucket.org is of") {
+		t.Fatalf("err = %v", err)
+	}
+
+	// Other errors are not it
+	_, err = ParseRepoRef("https://github.com/onlyowner", "", nil)
+	if err == nil || IsUnknownProvider(err) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAddSettings_Wants(t *testing.T) {
+	off, none := false, []string{}
+
+	for _, tt := range []struct {
+		name                 string
+		s                    AddSettings
+		ref                  RepoRef
+		descGiven, tagsGiven bool
+		want                 bool
+	}{
+		{"defaults", AddSettings{}, RepoRef{}, false, false, true},
+		{"both given", AddSettings{}, RepoRef{}, true, true, false},
+		{"desc given, tags wanted", AddSettings{}, RepoRef{}, true, false, true},
+		{"tags given, desc wanted", AddSettings{}, RepoRef{}, false, true, true},
+		{"nothing written, desc given", AddSettings{Defaults: SourceDefaults{TagsFrom: &none}}, RepoRef{}, true, false, false},
+		{"nothing written", AddSettings{Defaults: SourceDefaults{TagsFrom: &none, FetchDesc: &off}}, RepoRef{}, false, false, false},
+		{"desc off, tags given", AddSettings{Defaults: SourceDefaults{FetchDesc: &off}}, RepoRef{}, false, true, false},
+		{
+			// The source writes tags, though the top level doesn't
+			"source wins", AddSettings{Defaults: SourceDefaults{TagsFrom: &none, FetchDesc: &off}},
+			RepoRef{Source: &sources.Source{Source: "github/a", TagsFrom: &[]string{"topics"}}}, true, false, true,
+		},
+	} {
+		if got := tt.s.Wants(tt.ref, tt.descGiven, tt.tagsGiven); got != tt.want {
+			t.Errorf("%s: Wants = %v; want %v", tt.name, got, tt.want)
+		}
+	}
+}

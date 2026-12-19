@@ -2,6 +2,7 @@ package dao
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -81,6 +82,19 @@ func readSourceDefaults(doc *yaml.Node) (SourceDefaults, error) {
 	return d, nil
 }
 
+// Wants reports whether the settings give the project of the repository
+// anything from its provider: a description that isn't given, or tags that
+// aren't given and that its source writes. It is false for a project of which
+// everything is given, or that the settings leave empty.
+func (s AddSettings) Wants(ref RepoRef, descGiven, tagsGiven bool) bool {
+	var src sources.Source
+	if ref.Source != nil {
+		src = *ref.Source
+	}
+	src = s.Defaults.Apply(src)
+	return !descGiven && src.FetchesDesc() || !tagsGiven && len(src.TagKinds()) > 0
+}
+
 // ReadAddSettings reads the settings that fetch the metadata of a repository
 // from the config at configPath (the one that the standard search finds when
 // it is empty).
@@ -111,6 +125,22 @@ func ReadAddSettings(configPath string) (AddSettings, error) {
 		}
 	}
 	return s, nil
+}
+
+// UnknownProviderError is the error of a URL whose host is not one of a
+// provider that mani knows, and that no source and no --provider tells.
+type UnknownProviderError struct {
+	Host string
+}
+
+func (e *UnknownProviderError) Error() string {
+	return fmt.Sprintf("can't tell which provider %s is of: pass --provider (%s), or list it in `sources:` with a `host:`", e.Host, strings.Join(Providers, ", "))
+}
+
+// IsUnknownProvider reports whether err is an UnknownProviderError.
+func IsUnknownProvider(err error) bool {
+	var e *UnknownProviderError
+	return errors.As(err, &e)
 }
 
 // RepoRef is a repository on a provider, as the argument of `mani project add`
@@ -229,7 +259,7 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 			}
 		}
 		if ref.Provider == "" {
-			return ref, fmt.Errorf("can't tell which provider %s is of: pass --provider (%s), or list it in `sources:` with a `host:`", host, strings.Join(Providers, ", "))
+			return ref, &UnknownProviderError{Host: host}
 		}
 
 		switch ref.Provider {
@@ -267,7 +297,7 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 	// path, and the host that it is on
 	for i := range srcs {
 		s := srcs[i]
-		if s.Provider() == ref.Provider && ownsRepo(s, ref.Path) && (s.Host() == "" || ref.Host == "" || strings.EqualFold(s.Host(), ref.Host)) {
+		if s.Provider() == ref.Provider && ownsRepo(s, ref.Path) && sourceOnHost(s, ref) {
 			ref.Source = &s
 			if ref.Host == "" {
 				ref.Host = s.Host()
@@ -277,6 +307,21 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 	}
 
 	return ref, checkRepoPath(ref)
+}
+
+// sourceOnHost reports whether the source is of the host that the repository is
+// on. A source of no host is of the default host of its provider's CLI, which
+// is github.com on GitHub: a repository of another GitHub host is not of it.
+// A GitLab or Gitea source of no host is of the instance that its CLI is set
+// to, which isn't known here, so it is taken for the one of the repository.
+func sourceOnHost(s sources.Source, ref RepoRef) bool {
+	switch {
+	case ref.Host == "":
+		return true
+	case s.Host() == "":
+		return ref.Provider != "github"
+	}
+	return strings.EqualFold(s.Host(), ref.Host)
 }
 
 // ownsRepo reports whether the repository at path is in the namespace of the

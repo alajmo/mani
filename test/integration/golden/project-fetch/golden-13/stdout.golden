@@ -1,0 +1,8 @@
+Index: 13
+Name: Nothing is asked of the provider when the settings leave nothing to fetch
+WantErr: false
+Cmd:
+mani add https://github.com/acme/missing.git --tags given --color=false
+
+---
+Added project `missing` to /home/test/test/tmp/golden/project-fetch/golden-13/mani.yaml
