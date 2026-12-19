@@ -362,6 +362,10 @@ func TestRedactURLs_UnescapedAtInUser(t *testing.T) {
 		"https://me@corp.com@github.com/a/b.git":             "https://***@github.com/a/b.git",
 		"not fetched: https://me@corp.com:s3cret@host/x: y":  "not fetched: https://***@host/x: y",
 		"https://github.com/a/b@c.git":                       "https://github.com/a/b@c.git",
+		"https://user:@github.com/a/b.git":                   "https://***@github.com/a/b.git",
+		// A message after a URL is not a part of it
+		"https://api.example.com: token of user@example.com expired": "https://api.example.com: token of user@example.com expired",
+		"post https://x:y@api.example.com: user@example.com expired": "post https://***@api.example.com: user@example.com expired",
 	} {
 		if got := RedactURLs(in); got != want {
 			t.Errorf("%q: got %q; want %q", in, got, want)

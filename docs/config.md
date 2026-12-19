@@ -563,6 +563,11 @@ source with no `host` is of the host that `gh` or `gt` is set to, which mani
 can't read: `mani project add` takes it for a repository of its owner on any
 host.
 
+The metadata of a repository is asked over https. Only a Gitea or Forgejo
+instance that is served over http (`http://gitea.lan:3000/acme/api.git`) is
+asked over http: `glab` and `gh` talk https to a host, unless their own config
+says otherwise.
+
 Both `tags_from` and `fetch_desc` can be set at the top level of the config as
 well. That is what a source gets that doesn't set them itself, and what `mani
 project add` fetches for a repository of no source. A setting of a source wins
@@ -712,7 +717,9 @@ characters.
 Multiple entries are allowed; `mani refresh` iterates all of them.
 `mani project add` and `mani add` read the block as well, to give a repository
 the `path`, `protocol`, `tags_from` and `fetch_desc` of its source, and to tell
-the provider of a self-hosted URL by its `host`. Every other command ignores it.
+the provider of a self-hosted URL by its `host`, from the config that they edit:
+the `sources:` of an imported config are not read by them. Every other command
+ignores it.
 See [`mani refresh`](commands.md#refresh) for refresh semantics.
 
 Provider CLIs are required:

@@ -62,7 +62,9 @@ A GitLab source of no host is of the host that glab is set to (GITLAB_HOST, else
 its config, else gitlab.com), as 'mani refresh' lists it, and no other. A source
 of GitHub or Gitea of no host is of the host that gh or gt is set to, which mani
 can't read: it is of a repository of its owner on any host. A Gitea or Forgejo
-instance served over http is fetched over http, the others over https.
+instance served over http is fetched over http, the others over https. Only
+the 'sources:' of the config that is edited are read, not those of an imported
+config.
 
 The name and directory of the project don't depend on the fetch: they are the
 name of the repository, under the 'path' of its source, as 'mani refresh' gives

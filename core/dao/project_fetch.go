@@ -566,8 +566,10 @@ func hostnameOf(spec string) string {
 
 // credentials matches the user and password of a URL (https://user:pass@host),
 // up to the last @ of its authority: a user may be an email address, whose @ is
-// not escaped. A malformed password may contain spaces or tabs.
-var credentials = regexp.MustCompile(`(://)[^/\r\n]*@`)
+// not escaped. A malformed password may contain spaces or tabs, but a colon
+// that is followed by one is punctuation of a message ("https://host: token of
+// user@corp.com expired"), where the URL has ended.
+var credentials = regexp.MustCompile(`(://)(?:[^/\r\n:]|:[^\s/])*:?@`)
 
 // RedactURLs returns s without the user and password of the URLs in it, so that
 // a message doesn't print a secret that was put in a URL.
