@@ -1,0 +1,8 @@
+# A host with the default port of https: a URL has no port for it
+sources:
+  - source: gitlab/acme
+    host: git.example.com:443
+    path: work
+    protocol: https
+
+projects:

@@ -632,16 +632,19 @@ added without them, and a warning says why. A tag that can't be written to the
 config is left out, with a warning.
 
 A URL of a host that isn't one of a provider's (Bitbucket, a plain git server)
-is added without a warning: say its provider with --provider (gitlab, gitea,
-forgejo, codeberg, github or ado), or list it in 'sources:' with a 'host:' (with
-its port and base path, as in git.example.com:8443 or git.example.com/gitlab,
-when it has them). A Gitea or Forgejo instance served over http is fetched over
+is added with a warning that says so, and nothing is fetched: say its provider
+with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or list it in
+'sources:' with a 'host:' (with its port and base path, as in git.example.com:8443
+or git.example.com/gitlab, when it has them). A source of no host is of the
+host that its CLI is set to: it is of a repository of its group or user on any
+host that the provider is told of. A Gitea or Forgejo instance served over http is fetched over
 http.
 
 The name and directory of the project don't depend on the fetch: they are the
 name of the repository, under the 'path' of its source, as 'mani refresh' gives
 them (backend/api for a repository of a GitLab subgroup of the source).
-Nothing is fetched for a name with --url: that is the project as it is given.
+A URL keeps the name that it has, whatever spelling the provider has. Nothing is
+fetched for a name with --url: that is the project as it is given.
 
 &lt;owner&gt;/&lt;name&gt; adds a repository by name: of the source in 'sources:' that is
 of the owner, else of GitHub. --provider says another provider (gitlab, gitea,
@@ -882,16 +885,19 @@ added without them, and a warning says why. A tag that can't be written to the
 config is left out, with a warning.
 
 A URL of a host that isn't one of a provider's (Bitbucket, a plain git server)
-is added without a warning: say its provider with --provider (gitlab, gitea,
-forgejo, codeberg, github or ado), or list it in 'sources:' with a 'host:' (with
-its port and base path, as in git.example.com:8443 or git.example.com/gitlab,
-when it has them). A Gitea or Forgejo instance served over http is fetched over
+is added with a warning that says so, and nothing is fetched: say its provider
+with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or list it in
+'sources:' with a 'host:' (with its port and base path, as in git.example.com:8443
+or git.example.com/gitlab, when it has them). A source of no host is of the
+host that its CLI is set to: it is of a repository of its group or user on any
+host that the provider is told of. A Gitea or Forgejo instance served over http is fetched over
 http.
 
 The name and directory of the project don't depend on the fetch: they are the
 name of the repository, under the 'path' of its source, as 'mani refresh' gives
 them (backend/api for a repository of a GitLab subgroup of the source).
-Nothing is fetched for a name with --url: that is the project as it is given.
+A URL keeps the name that it has, whatever spelling the provider has. Nothing is
+fetched for a name with --url: that is the project as it is given.
 
 &lt;owner&gt;/&lt;name&gt; adds a repository by name: of the source in 'sources:' that is
 of the owner, else of GitHub. --provider says another provider (gitlab, gitea,

@@ -273,6 +273,9 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 			// A source of a host is of its port and base path as well: the
 			// path of the repository is what follows them
 			ref.Provider, ref.Host, path = src.Provider(), src.Host(), rest
+			if u.web {
+				ref.Host = trimDefaultPort(ref.Host, u.scheme)
+			}
 			if owned {
 				chosen = &src
 			}
@@ -361,24 +364,13 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 }
 
 // sourceOnHost reports whether the source is of the host that the repository is
-// on. A source of no host is of the default host of its provider: github.com,
-// gitlab.com or codeberg.org. A repository of another host, a self-hosted
-// instance, is of a source that names it with a `host:`.
+// on. A source that names a host is of it alone. A source of no host is of the
+// host that the CLI of its provider is set to, as `mani refresh` asks it, which
+// is not known here: it is of the host of a repository of its namespace, so
+// that a self-hosted instance whose CLI is the default one gets its settings.
 func sourceOnHost(s sources.Source, ref RepoRef) bool {
-	switch {
-	case ref.Host == "":
-		return true
-	case s.Host() != "":
+	if s.Host() != "" && ref.Host != "" {
 		return strings.EqualFold(s.Host(), ref.Host)
-	}
-	switch ref.Provider {
-	case "github":
-		return strings.EqualFold(ref.Host, "github.com")
-	case "gitlab":
-		return strings.EqualFold(ref.Host, "gitlab.com")
-	case "gitea":
-		// A source of no host is of the default instance of gt
-		return strings.EqualFold(ref.Host, "codeberg.org")
 	}
 	return true
 }
@@ -497,6 +489,9 @@ func sourceOfURL(u repoURL, srcs []sources.Source, provider string) (src sources
 		if spec == "" || provider != "" && s.Provider() != provider {
 			continue
 		}
+		if u.web {
+			spec = trimDefaultPort(spec, u.scheme)
+		}
 
 		var r string
 		if u.web {
@@ -517,6 +512,23 @@ func sourceOfURL(u repoURL, srcs []sources.Source, provider string) (src sources
 		}
 	}
 	return src, rest, owned, ok
+}
+
+// trimDefaultPort returns the host of a source (git.example.com:443/gitlab)
+// without the default port of the scheme of a URL, as a URL of it has none.
+func trimDefaultPort(spec, scheme string) string {
+	hostport, base, hasBase := strings.Cut(spec, "/")
+	host, port, err := net.SplitHostPort(hostport)
+	if err != nil || (scheme != "https" || port != "443") && (scheme != "http" || port != "80") {
+		return spec
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if hasBase {
+		return host + "/" + base
+	}
+	return host
 }
 
 // hostnameOf returns the name of the host of a source's host, without its port

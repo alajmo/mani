@@ -233,14 +233,17 @@ func TestParseRepoRef_SourceHost(t *testing.T) {
 		{Source: "gitlab/acme", HostName: "git.example.com", Path: "gl"},
 	}
 
-	// A GitHub source is of github.com: a repository of another GitHub host with
-	// the same owner is not of it
+	// A GitHub source has no host, as refresh asks the host that gh is set to,
+	// which is not known: a repository of its owner on another GitHub host is
+	// of it
 	ref, err := ParseRepoRef("https://ghe.corp.com/acme/x.git", "github", srcs)
-	if err != nil || ref.Source != nil || ref.Host != "ghe.corp.com" {
+	if err != nil || ref.Source == nil || ref.Host != "ghe.corp.com" || ref.ProjectPath("x") != "work/x" {
 		t.Errorf("enterprise: ref = %+v, err = %v", ref, err)
 	}
-	if got := ref.ProjectPath("x"); got != "x" {
-		t.Errorf("enterprise path = %q; want x", got)
+	// ... and one of another owner is not
+	ref, err = ParseRepoRef("https://ghe.corp.com/other/x.git", "github", srcs)
+	if err != nil || ref.Source != nil || ref.ProjectPath("x") != "x" {
+		t.Errorf("other owner: ref = %+v, err = %v", ref, err)
 	}
 
 	ref, err = ParseRepoRef("https://github.com/acme/x.git", "", srcs)
@@ -414,19 +417,70 @@ func TestParseRepoRef_SelectsTheSourceOfTheNamespace(t *testing.T) {
 	}
 }
 
-func TestParseRepoRef_SourceOfNoHostIsOfTheDefaultHost(t *testing.T) {
+func TestParseRepoRef_SourceOfNoHostIsOfTheHostOfTheCLI(t *testing.T) {
 	srcs := []sources.Source{{Source: "gitlab/acme", Path: "work"}}
 
-	// gitlab.com is the host of a source of no host
-	ref := mustRef(t, "https://gitlab.com/acme/api.git", "", srcs)
-	if ref.Source == nil || ref.ProjectPath("api") != "work/api" {
-		t.Errorf("gitlab.com: ref = %+v", ref)
+	// The host of the CLI is not known: a repository of the namespace of the
+	// source is of it, on gitlab.com and on a self-hosted instance
+	for _, arg := range []string{
+		"https://gitlab.com/acme/backend/api.git",
+		"https://git.example.com:8443/acme/backend/api.git",
+	} {
+		ref := mustRef(t, arg, "gitlab", srcs)
+		if ref.Source == nil || ref.ProjectName() != "backend/api" || ref.ProjectPath("backend/api") != "work/backend/api" {
+			t.Errorf("%s: ref = %+v", arg, ref)
+		}
 	}
 
-	// A self-hosted instance with a group of the same name is not of it
-	ref = mustRef(t, "https://git.example.com/acme/api.git", "gitlab", srcs)
+	// A group of another name is not of it
+	ref := mustRef(t, "https://git.example.com/other/api.git", "gitlab", srcs)
 	if ref.Source != nil || ref.ProjectPath("api") != "api" {
-		t.Errorf("self-hosted: ref = %+v", ref)
+		t.Errorf("other group: ref = %+v", ref)
+	}
+
+	// A source of a host goes before one of no host
+	srcs = []sources.Source{
+		{Source: "gitlab/acme", Path: "any"},
+		{Source: "gitlab/acme", HostName: "git.example.com:8443", Path: "work"},
+	}
+	ref = mustRef(t, "https://git.example.com:8443/acme/api.git", "gitlab", srcs)
+	if ref.ProjectPath("api") != "work/api" {
+		t.Errorf("explicit: ref = %+v", ref)
+	}
+
+	// Gitea, as GitLab
+	srcs = []sources.Source{{Source: "gitea/acme", Path: "tea"}}
+	ref = mustRef(t, "https://gitea.example.com/acme/tea-one.git", "gitea", srcs)
+	if ref.Source == nil || ref.ProjectPath("tea-one") != "tea/tea-one" {
+		t.Errorf("gitea: ref = %+v", ref)
+	}
+}
+
+func TestParseRepoRef_SourceHostWithTheDefaultPort(t *testing.T) {
+	srcs := []sources.Source{{Source: "gitlab/acme", HostName: "git.example.com:443", Path: "work"}}
+	for _, arg := range []string{
+		"https://git.example.com:443/acme/backend/api.git",
+		"https://git.example.com/acme/backend/api.git",
+		"git@git.example.com:acme/backend/api.git",
+	} {
+		ref := mustRef(t, arg, "", srcs)
+		if ref.Source == nil || ref.ProjectPath(ref.ProjectName()) != "work/backend/api" {
+			t.Errorf("%s: ref = %+v", arg, ref)
+		}
+	}
+
+	if got := trimDefaultPort("git.example.com:443/gitlab", "https"); got != "git.example.com/gitlab" {
+		t.Errorf("base path: %q", got)
+	}
+	for spec, scheme := range map[string]string{
+		"git.example.com:8443":   "https",
+		"git.example.com:443":    "http",
+		"git.example.com:80/gl":  "https",
+		"git.example.com/gitlab": "https",
+	} {
+		if got := trimDefaultPort(spec, scheme); got != spec {
+			t.Errorf("%s over %s: %q", spec, scheme, got)
+		}
 	}
 }
 

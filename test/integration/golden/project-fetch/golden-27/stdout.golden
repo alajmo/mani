@@ -1,0 +1,8 @@
+Index: 27
+Name: A source of no host is of a self-hosted instance that has its group
+WantErr: false
+Cmd:
+mani add https://git.example.com:8443/acme/backend/api.git --provider gitlab --sync=false --color=false
+
+---
+Added project `backend/api` to /home/test/test/tmp/golden/project-fetch/golden-27/mani.yaml

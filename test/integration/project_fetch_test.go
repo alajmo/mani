@@ -185,6 +185,48 @@ func TestProjectFetch(t *testing.T) {
 		},
 
 		{
+			TestName:   "A URL keeps the spelling of its name, when the provider is asked",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani add https://github.com/acme/Alpha.git --sync=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "A URL keeps the spelling of its name, when the provider is not asked",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani add https://github.com/acme/Alpha.git --no-fetch --sync=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "A URL keeps the spelling of its name, when the provider can't be asked",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani add https://github.com/acme/Missing.git --sync=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "A source of no host is of a self-hosted instance that has its group",
+			InputFiles: []string{"mani-project-fetch-gitlab-nohost/mani.yaml"},
+			TestCmd:    "mani add https://git.example.com:8443/acme/backend/api.git --provider gitlab --sync=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "A source of no host is not of a group of another name",
+			InputFiles: []string{"mani-project-fetch-gitlab-nohost/mani.yaml"},
+			TestCmd:    "mani add https://git.example.com:8443/other/backend/api.git --provider gitlab --no-fetch --sync=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "A source of a host with the default port is of a URL with it, and of one without",
+			InputFiles: []string{"mani-project-fetch-gitlab-port443/mani.yaml"},
+			TestCmd:    "mani add https://git.example.com:443/acme/backend/api.git --sync=false --color=false",
+			WantErr:    false,
+		},
+
+		{
 			TestName:   "The default port of a URL is the instance with no port",
 			InputFiles: []string{"mani-project-fetch-source/mani.yaml"},
 			TestCmd:    "mani add https://github.com:443/acme/beta.git --sync=false --color=false",

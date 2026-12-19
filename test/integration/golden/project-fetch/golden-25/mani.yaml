@@ -1,0 +1,6 @@
+projects:
+  existing:
+    url: git@github.com:acme/existing.git
+
+  Alpha:
+    url: https://github.com/acme/Alpha.git
