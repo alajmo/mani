@@ -1,0 +1,9 @@
+# A self-hosted GitLab, on a port: its URLs have the port, which the host of
+# the source has too
+sources:
+  - source: gitlab/acme
+    host: git.example.com:8443
+    path: work
+    protocol: https
+
+projects:

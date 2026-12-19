@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -226,54 +228,50 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 	}
 
 	if IsRemoteURL(arg) {
-		host, path, err := splitRepoURL(arg)
+		u, err := splitRepoURL(arg)
 		if err != nil {
 			return ref, err
 		}
+		path := u.path
 
-		// A host that is known tells its provider, unless it is given
-		known, ok := "", true
-		switch host {
-		case "github.com":
-			known = "github"
-		case "gitlab.com":
-			known = "gitlab"
-		case "codeberg.org":
-			known = "gitea"
-		case "dev.azure.com", "ssh.dev.azure.com", "vs-ssh.visualstudio.com":
-			known = "ado"
-		default:
-			ok = false
-		}
-		if ref.Provider == "" && ok {
-			ref.Provider = known
-		}
+		if src, rest, ok := sourceOfURL(u, srcs, ref.Provider); ok {
+			// A source of a host is of its port and base path as well: the
+			// path of the repository is what follows them
+			ref.Provider, ref.Host, path = src.Provider(), src.Host(), rest
+		} else {
+			// A host that is known tells its provider, unless it is given
+			known, ok := "", true
+			switch u.host {
+			case "github.com":
+				known = "github"
+			case "gitlab.com":
+				known = "gitlab"
+			case "codeberg.org":
+				known = "gitea"
+			case "dev.azure.com", "ssh.dev.azure.com", "vs-ssh.visualstudio.com":
+				known = "ado"
+			default:
+				ok = false
+			}
+			if ref.Provider == "" && ok {
+				ref.Provider = known
+			}
+			if ref.Provider == "" {
+				return ref, &UnknownProviderError{Host: u.host}
+			}
 
-		// A source that is of the host tells it as well
-		if ref.Provider == "" {
-			for _, s := range srcs {
-				if s.Host() != "" && strings.EqualFold(s.Host(), host) {
-					ref.Provider = s.Provider()
-					break
+			switch ref.Provider {
+			case "ado":
+				if path, err = adoPath(u.host, path); err != nil {
+					return ref, err
 				}
+			case "github":
+				// The host is kept also when it is github.com: gh would
+				// otherwise use the one of GH_HOST
+				ref.Host = u.host
+			default:
+				ref.Host = u.hostport
 			}
-		}
-		if ref.Provider == "" {
-			return ref, &UnknownProviderError{Host: host}
-		}
-
-		switch ref.Provider {
-		case "ado":
-			if path, err = adoPath(host, path); err != nil {
-				return ref, err
-			}
-		case "github":
-			// github.com is the host that gh is set to by default
-			if host != "github.com" {
-				ref.Host = host
-			}
-		default:
-			ref.Host = host
 		}
 		ref.Path = path
 	} else {
@@ -319,7 +317,8 @@ func sourceOnHost(s sources.Source, ref RepoRef) bool {
 	case ref.Host == "":
 		return true
 	case s.Host() == "":
-		return ref.Provider != "github"
+		// A GitHub source is of github.com
+		return ref.Provider != "github" || strings.EqualFold(ref.Host, "github.com")
 	}
 	return strings.EqualFold(s.Host(), ref.Host)
 }
@@ -351,33 +350,88 @@ func checkRepoPath(ref RepoRef) error {
 	return nil
 }
 
-// splitRepoURL returns the host of a git URL, and the path of its repository,
-// without its .git. The case of the path is kept.
-func splitRepoURL(raw string) (host, path string, err error) {
+// repoURL is a git URL taken apart.
+type repoURL struct {
+	host     string // the host, without its port, in lower case
+	hostport string // the host with its port, in lower case (git.example.com:8443)
+	path     string // the path of the repository, with the base path of the instance, without .git
+	web      bool   // an http(s) URL, which has the port and base path of the instance
+}
+
+// splitRepoURL takes a git URL apart. The case of the path is kept.
+func splitRepoURL(raw string) (repoURL, error) {
 	raw = strings.TrimSpace(raw)
+	bad := fmt.Errorf("%q is not a repository URL", RedactURLs(raw))
+
+	var u repoURL
+	var path string
 	if strings.Contains(raw, "://") {
-		u, perr := url.Parse(raw)
-		if perr != nil || u.Hostname() == "" {
-			return "", "", fmt.Errorf("%q is not a repository URL", raw)
+		parsed, err := url.Parse(raw)
+		if err != nil || parsed.Hostname() == "" {
+			return u, bad
 		}
-		host, path = u.Hostname(), u.Path
+		u.host, u.hostport, path = parsed.Hostname(), parsed.Host, parsed.Path
+		u.web = parsed.Scheme == "http" || parsed.Scheme == "https"
 	} else {
 		// scp-like: [user@]host:path
 		hostPart, p, found := strings.Cut(raw, ":")
 		if !found {
-			return "", "", fmt.Errorf("%q is not a repository URL", raw)
+			return u, bad
 		}
 		if i := strings.LastIndex(hostPart, "@"); i >= 0 {
 			hostPart = hostPart[i+1:]
 		}
-		host, path = hostPart, p
+		u.host, u.hostport, path = hostPart, hostPart, p
 	}
-	host = strings.ToLower(host)
-	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
-	if host == "" || path == "" {
-		return "", "", fmt.Errorf("%q is not a repository URL", raw)
+	u.host, u.hostport = strings.ToLower(u.host), strings.ToLower(u.hostport)
+	u.path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
+	if u.host == "" || u.path == "" {
+		return u, bad
 	}
-	return host, path, nil
+	return u, nil
+}
+
+// sourceOfURL returns the source that the URL is of, by its host, and the path
+// of the repository in it. A source of a host is of the port and the base path
+// that it has (git.example.com:8443, git.example.com/gitlab): an http(s) URL
+// has to start with them, and the repository is what follows. An ssh URL has
+// neither, and is matched by the name of the host alone. provider, when not
+// empty, leaves out the sources of other providers.
+func sourceOfURL(u repoURL, srcs []sources.Source, provider string) (sources.Source, string, bool) {
+	for _, s := range srcs {
+		spec := s.Host()
+		if spec == "" || provider != "" && s.Provider() != provider {
+			continue
+		}
+		if u.web {
+			full := u.hostport + "/" + u.path
+			if len(full) > len(spec)+1 && strings.EqualFold(full[:len(spec)+1], spec+"/") {
+				return s, full[len(spec)+1:], true
+			}
+		} else if strings.EqualFold(hostnameOf(spec), u.host) {
+			return s, u.path, true
+		}
+	}
+	return sources.Source{}, "", false
+}
+
+// hostnameOf returns the name of the host of a source's host, without its port
+// and base path.
+func hostnameOf(spec string) string {
+	spec, _, _ = strings.Cut(spec, "/")
+	if h, _, err := net.SplitHostPort(spec); err == nil {
+		return h
+	}
+	return spec
+}
+
+// credentials matches the user and password of a URL (https://user:pass@host).
+var credentials = regexp.MustCompile(`(://)[^/\s@]*@`)
+
+// RedactURLs returns s without the user and password of the URLs in it, so that
+// a message doesn't print a secret that was put in a URL.
+func RedactURLs(s string) string {
+	return credentials.ReplaceAllString(s, "${1}***@")
 }
 
 // adoPath turns the path of an Azure DevOps URL into <org>/<project>/<name>:
@@ -417,6 +471,15 @@ func CheckRefCLI(ref RepoRef) error {
 	return fmt.Errorf("%q is not a provider", ref.Provider)
 }
 
+// providerRunners run the CLIs of the providers. Nil is the CLI itself; tests
+// replace them.
+var providerRunners struct {
+	github github.Runner
+	gitea  gitea.Runner
+	gitlab gitlab.Runner
+	ado    ado.Runner
+}
+
 // FetchProject asks the provider of the repository for it, and maps it into a
 // project: with the description, the tags and the URL of the provider. The tags
 // and description are the ones that the source of the repository has, else the
@@ -436,9 +499,10 @@ func FetchProject(ctx context.Context, ref RepoRef, defaults SourceDefaults, kee
 	src = defaults.Apply(src)
 
 	var p Project
+	var rejected []string
 	switch ref.Provider {
 	case "github":
-		r, err := github.GetRepo(ctx, ref.Host, ref.Path, nil)
+		r, err := github.GetRepo(ctx, ref.Host, ref.Path, providerRunners.github)
 		if err != nil {
 			return Project{}, nil, err
 		}
@@ -448,20 +512,20 @@ func FetchProject(ctx context.Context, ref RepoRef, defaults SourceDefaults, kee
 			if !ok {
 				host, _, _ = parseGitURL(r.SSHURL)
 			}
-			if opts.Protocol, err = github.GitProtocol(ctx, host, nil); err != nil {
+			if opts.Protocol, err = github.GitProtocol(ctx, host, providerRunners.github); err != nil {
 				return Project{}, nil, protocolError(err)
 			}
 		}
 		p = ProjectFromGitHubRepo(r, opts)
 
 	case "gitea":
-		r, err := gitea.GetRepo(ctx, ref.Host, ref.Path, nil)
+		r, err := gitea.GetRepo(ctx, ref.Host, ref.Path, providerRunners.gitea)
 		if err != nil {
 			return Project{}, nil, err
 		}
 		opts := src.ToGiteaMapOptions()
 		if opts.Protocol == "" && keepURL == "" {
-			if opts.Protocol, err = gitea.GitProtocol(ctx, ref.Host, nil); err != nil {
+			if opts.Protocol, err = gitea.GitProtocol(ctx, ref.Host, providerRunners.gitea); err != nil {
 				return Project{}, nil, protocolError(err)
 			}
 		}
@@ -470,24 +534,33 @@ func FetchProject(ctx context.Context, ref RepoRef, defaults SourceDefaults, kee
 	case "gitlab":
 		host := ref.Host
 		if host == "" {
-			host = gitlab.Host(ctx, nil)
+			host = gitlab.Host(ctx, providerRunners.gitlab)
 		}
-		r, err := gitlab.GetRepo(ctx, host, ref.Path, nil)
+		r, err := gitlab.GetRepo(ctx, host, ref.Path, providerRunners.gitlab)
 		if err != nil {
 			return Project{}, nil, err
 		}
 		opts := src.ToGitLabMapOptions()
 		if opts.Protocol == "" && keepURL == "" {
-			if opts.Protocol, err = gitlab.GitProtocol(ctx, host, nil); err != nil {
+			if opts.Protocol, err = gitlab.GitProtocol(ctx, host, providerRunners.gitlab); err != nil {
 				return Project{}, nil, protocolError(err)
 			}
 		}
 		p = ProjectFromGitLabRepo(r, opts)
+		// The mapping leaves out the topics that can't be written as tags, and
+		// doesn't say which
+		if !opts.NoTopicTags {
+			for _, t := range r.RepoTopics() {
+				if validateTag(t) != nil {
+					rejected = append(rejected, t)
+				}
+			}
+		}
 
 	case "ado":
 		org, rest, _ := strings.Cut(ref.Path, "/")
 		project, name, _ := strings.Cut(rest, "/")
-		r, err := ado.GetRepo(ctx, org, project, name, nil)
+		r, err := ado.GetRepo(ctx, org, project, name, providerRunners.ado)
 		if err != nil {
 			return Project{}, nil, err
 		}
@@ -504,10 +577,15 @@ func FetchProject(ctx context.Context, ref RepoRef, defaults SourceDefaults, kee
 	if keepURL != "" {
 		p.URL = keepURL
 	}
+	// The URL of the protocol is not always in the answer: a project without a
+	// URL can't be cloned
+	if p.URL == "" {
+		return Project{}, nil, fmt.Errorf("%s has no clone URL in the answer of its provider: add it with its URL", ref.Path)
+	}
 
 	// A tag that can't be written to the config (a free-text topic) is left
 	// out, and reported
-	var dropped []string
+	dropped := rejected
 	tags := p.Tags[:0]
 	for _, t := range p.Tags {
 		if validateTag(t) == nil {

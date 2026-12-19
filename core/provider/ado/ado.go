@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // DefaultProtocol is the protocol of the URLs of a source without one. `az`
@@ -86,9 +88,6 @@ type MapOptions struct {
 	NoArchivedTag   bool
 	NoForkTag       bool
 	NoVisibilityTag bool
-
-	// NoDesc leaves out the description of the repo.
-	NoDesc bool
 }
 
 // Runner shells out to `az`. Tests inject a fake.
@@ -290,7 +289,7 @@ func GetRepo(ctx context.Context, org, project, repo string, run Runner) (Repo, 
 	if run == nil {
 		run = DefaultRunner
 	}
-	if !validProjectName(org, false) || !validProjectName(project, true) || !validProjectName(repo, true) {
+	if !validOrgName(org) || !validSegmentName(project) || !validSegmentName(repo) {
 		return Repo{}, fmt.Errorf("ado: %s/%s/%s is not a repository: it takes <org>/<project>/<repo>", org, project, repo)
 	}
 
@@ -312,15 +311,35 @@ func GetRepo(ctx context.Context, org, project, repo string, run Runner) (Repo, 
 	return r, nil
 }
 
-// validProjectName reports whether name is usable as a segment of a request: a
-// project or a repository may have spaces, an organization may not.
-func validProjectName(name string, spaces bool) bool {
-	if name == "" || len(name) > 64 || name == "." || name == ".." || strings.ContainsAny(name[:1], "-._") {
+// validOrgName reports whether name is an organization, which has letters,
+// digits, - and _ alone: it is put in the host path of a request.
+func validOrgName(name string) bool {
+	if name == "" || len(name) > 50 || strings.HasPrefix(name, "-") {
 		return false
 	}
 	for _, r := range name {
 		alnum := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
-		if !alnum && !strings.ContainsRune("-_.", r) && (!spaces || r != ' ') {
+		if !alnum && r != '-' && r != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// validSegmentName reports whether name is a project or a repository, as
+// Azure DevOps names them: up to 64 characters, also of other alphabets and
+// with spaces, and none of /\?#%:*"<>|;${},+=[] nor a control character. It
+// doesn't start with - . or _, or with a space, and doesn't end with . or a
+// space. It is put in a route parameter of a request.
+func validSegmentName(name string) bool {
+	if name == "" || utf8.RuneCountInString(name) > 64 || strings.Contains(name, "..") {
+		return false
+	}
+	if strings.ContainsAny(name[:1], "-._ ") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) || strings.ContainsRune(`/\?#%:*"<>|;${},+=[]`, r) {
 			return false
 		}
 	}

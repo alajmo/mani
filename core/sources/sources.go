@@ -496,7 +496,6 @@ func (s Source) ToADOMapOptions() ado.MapOptions {
 		NoArchivedTag:   !s.WritesTags("archived"),
 		NoForkTag:       !s.WritesTags("fork"),
 		NoVisibilityTag: !s.WritesTags("visibility"),
-		NoDesc:          !s.FetchesDesc(),
 	}
 }
 

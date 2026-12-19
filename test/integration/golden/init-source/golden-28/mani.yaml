@@ -14,7 +14,6 @@ sources:
 projects:
   delta:
     url: git@ssh.dev.azure.com:v3/acme/other/delta
-    desc: Other project
     tags:
       - fork
       - private

@@ -303,9 +303,8 @@ func (e *cliError) Error() string {
 	return fmt.Sprintf("gh %s: %s", strings.Join(e.args, " "), e.output)
 }
 
-// GetRepo fetches a single repo, by its full name (owner/name), from the host
-// that gh is set to, or from host when it is not empty or github.com (a GitHub
-// Enterprise server).
+// GetRepo fetches a single repo, by its full name (owner/name), from host when
+// it is not empty, and from the host that gh is set to otherwise.
 func GetRepo(ctx context.Context, host, fullName string, run Runner) (Repo, error) {
 	if !validRepoPath(fullName) {
 		return Repo{}, fmt.Errorf("github: %q is not a repository: it takes <owner>/<name>", fullName)
@@ -315,7 +314,8 @@ func GetRepo(ctx context.Context, host, fullName string, run Runner) (Repo, erro
 	}
 
 	args := []string{"api"}
-	if host != "" && !strings.EqualFold(host, "github.com") {
+	// Also github.com: without it gh takes the host of GH_HOST
+	if host != "" {
 		args = append(args, "--hostname", host)
 	}
 	out, err := run(ctx, append(args, "/repos/"+fullName)...)

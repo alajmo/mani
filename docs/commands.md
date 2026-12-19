@@ -631,7 +631,8 @@ access, a host that isn't known, a setting in the config that isn't valid) is
 added without them, and a warning says why. A URL of a host that isn't one of
 a provider's (Bitbucket, a plain git server) is added without a warning: say its
 provider with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or
-list it in 'sources:' with a 'host:'. A tag that can't be written to the
+list it in 'sources:' with a 'host:' (with its port and base path, as in
+git.example.com:8443 or git.example.com/gitlab, when it has them). A tag that can't be written to the
 config is left out, with a warning.
 
 The name and directory of the project don't depend on the fetch: they are the
@@ -874,7 +875,8 @@ access, a host that isn't known, a setting in the config that isn't valid) is
 added without them, and a warning says why. A URL of a host that isn't one of
 a provider's (Bitbucket, a plain git server) is added without a warning: say its
 provider with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or
-list it in 'sources:' with a 'host:'. A tag that can't be written to the
+list it in 'sources:' with a 'host:' (with its port and base path, as in
+git.example.com:8443 or git.example.com/gitlab, when it has them). A tag that can't be written to the
 config is left out, with a warning.
 
 The name and directory of the project don't depend on the fetch: they are the

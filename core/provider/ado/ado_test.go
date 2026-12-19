@@ -378,3 +378,29 @@ func TestGetRepo(t *testing.T) {
 		}
 	}
 }
+
+func TestGetRepo_Names(t *testing.T) {
+	run := func(context.Context, ...string) ([]byte, error) { return []byte(`{"name":"api"}`), nil }
+
+	// Names of other alphabets, and with spaces, as the sources take them
+	for _, c := range [][3]string{{"acme", "Malmö", "api"}, {"acme", "Projekt Östra", "api"}, {"acme", "プロジェクト", "リポジトリ"}} {
+		if _, err := GetRepo(context.Background(), c[0], c[1], c[2], run); err != nil {
+			t.Errorf("%v: %v", c, err)
+		}
+	}
+
+	for _, c := range [][3]string{
+		{"acme", " lead", "api"},
+		{"acme", "trail ", "api"},
+		{"acme", "a;b", "api"},
+		{"acme", "a\nb", "api"},
+		{"acme", "p", ".hidden"},
+		{"acme", "p", strings.Repeat("ö", 65)},
+		{"ac me", "p", "api"},
+		{"acmé", "p", "api"},
+	} {
+		if _, err := GetRepo(context.Background(), c[0], c[1], c[2], run); err == nil {
+			t.Errorf("%q: expected an error", c)
+		}
+	}
+}

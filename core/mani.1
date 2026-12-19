@@ -510,7 +510,8 @@ access, a host that isn't known, a setting in the config that isn't valid) is
 added without them, and a warning says why. A URL of a host that isn't one of
 a provider's (Bitbucket, a plain git server) is added without a warning: say its
 provider with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or
-list it in 'sources:' with a 'host:'. A tag that can't be written to the
+list it in 'sources:' with a 'host:' (with its port and base path, as in
+git.example.com:8443 or git.example.com/gitlab, when it has them). A tag that can't be written to the
 config is left out, with a warning.
 
 The name and directory of the project don't depend on the fetch: they are the
@@ -627,7 +628,8 @@ access, a host that isn't known, a setting in the config that isn't valid) is
 added without them, and a warning says why. A URL of a host that isn't one of
 a provider's (Bitbucket, a plain git server) is added without a warning: say its
 provider with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or
-list it in 'sources:' with a 'host:'. A tag that can't be written to the
+list it in 'sources:' with a 'host:' (with its port and base path, as in
+git.example.com:8443 or git.example.com/gitlab, when it has them). A tag that can't be written to the
 config is left out, with a warning.
 
 The name and directory of the project don't depend on the fetch: they are the
@@ -1576,7 +1578,7 @@ A source is one of:
 
 mani doesn't store or read provider tokens: the provider's CLI does the authentication.
 
-\fBpath\fR places the projects of the source under a directory: with \fBpath: my-org\fR, the repository alpha gets the path my-org/alpha, and keeps the name alpha. \fBprotocol\fR is the URL that the projects get, ssh or https; without it, the git_protocol of the provider's CLI on the machine that refreshes. \fBtags_from\fR lists the tags that the projects get from their repository: archived, fork, visibility (public, private or internal) and topics. Without it they get all of them, and with \fBtags_from: []\fR none. \fBfetch_desc: false\fR leaves out their description. Both can be set at the top level too, for the sources that don't set them and for \fBmani project add\fR; a setting of a source wins.
+\fBpath\fR places the projects of the source under a directory: with \fBpath: my-org\fR, the repository alpha gets the path my-org/alpha, and keeps the name alpha. \fBprotocol\fR is the URL that the projects get, ssh or https; without it, the git_protocol of the provider's CLI on the machine that refreshes. \fBtags_from\fR lists the tags that the projects get from their repository: archived, fork, visibility (public, private or internal) and topics. Without it they get all of them, and with \fBtags_from: []\fR none. \fBfetch_desc: false\fR leaves out their description. An Azure DevOps repository has no description of its own, so an ado source writes none. Both can be set at the top level too, for the sources that don't set them and for \fBmani project add\fR; a setting of a source wins.
 
 \fBexclude\fR says which repositories are left out: archived ones unless \fBarchived: false\fR, forks with \fBforks: true\fR (on GitLab, only the forks of a repository that the account can see), repositories by name or glob pattern (\fBrepos\fR; a repository of a GitLab subgroup also by its path in the group: backend/* or backend/ leaves out the subgroup backend, with its subgroups, and a name without a / the repositories of that name in every subgroup), and repositories with one of the \fBtopics\fR. What a source leaves out is never added, also not when a clone of it is on disk. A key that a source or its exclude block doesn't have is an error.
 

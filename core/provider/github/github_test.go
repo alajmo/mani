@@ -445,10 +445,11 @@ func TestGetRepo(t *testing.T) {
 		t.Errorf("call = %v; want %v", calls[0], want)
 	}
 
-	// github.com is the default host, another is given to gh
+	// The host that is given is passed to gh
 	_, _ = GetRepo(context.Background(), "github.com", "a/b", run)
 	_, _ = GetRepo(context.Background(), "ghe.corp.com", "a/b", run)
-	if want := []string{"api", "/repos/a/b"}; !reflect.DeepEqual(calls[1], want) {
+	// Also github.com is given: gh would take the host of GH_HOST without it
+	if want := []string{"api", "--hostname", "github.com", "/repos/a/b"}; !reflect.DeepEqual(calls[1], want) {
 		t.Errorf("github.com call = %v; want %v", calls[1], want)
 	}
 	if want := []string{"api", "--hostname", "ghe.corp.com", "/repos/a/b"}; !reflect.DeepEqual(calls[2], want) {

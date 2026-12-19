@@ -23,8 +23,8 @@ func TestParseRepoRef(t *testing.T) {
 		source        string // the source that lists it
 	}{
 		// Hosts that are known
-		{arg: "https://github.com/alajmo/mani.git", want: RepoRef{Provider: "github", Path: "alajmo/mani"}},
-		{arg: "git@github.com:Alajmo/Mani.git", want: RepoRef{Provider: "github", Path: "Alajmo/Mani"}},
+		{arg: "https://github.com/alajmo/mani.git", want: RepoRef{Provider: "github", Host: "github.com", Path: "alajmo/mani"}},
+		{arg: "git@github.com:Alajmo/Mani.git", want: RepoRef{Provider: "github", Host: "github.com", Path: "Alajmo/Mani"}},
 		{arg: "https://gitlab.com/g/sub/api", want: RepoRef{Provider: "gitlab", Host: "gitlab.com", Path: "g/sub/api"}},
 		{arg: "https://codeberg.org/joe/x.git", want: RepoRef{Provider: "gitea", Host: "codeberg.org", Path: "joe/x"}},
 		{arg: "https://dev.azure.com/org/proj/_git/repo", want: RepoRef{Provider: "ado", Path: "org/proj/repo"}},

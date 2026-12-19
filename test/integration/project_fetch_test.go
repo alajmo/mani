@@ -113,6 +113,20 @@ func TestProjectFetch(t *testing.T) {
 			TestCmd:    "mani add https://github.com/acme/missing.git --tags given --color=false",
 			WantErr:    false,
 		},
+
+		{
+			TestName:   "A URL of a self-hosted GitLab with a port is of its source, and named as a refresh names it",
+			InputFiles: []string{"mani-project-fetch-gitlab/mani.yaml"},
+			TestCmd:    "mani add https://git.example.com:8443/acme/backend/api.git --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "The credentials of a URL are not printed in a warning",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani add https://user:secret@github.com/acme/missing.git --color=false",
+			WantErr:    false,
+		},
 	}
 
 	for i, tt := range cases {

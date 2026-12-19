@@ -546,7 +546,15 @@ and `api`. Set it on init with `--tags-from visibility,topics`, or
 
 The optional `fetch_desc` says whether the projects of the source get the
 description of their repository as their `desc`. They do, unless it is
-`fetch_desc: false`.
+`fetch_desc: false`. An Azure DevOps repository has no
+description of its own, so an `ado/` source writes none: the description of its
+project is the same for every repository in it.
+
+A GitLab source's `host` is the one that `mani project add` matches the URL of
+a repository with, port and base path included (`git.example.com:8443`,
+`git.example.com/gitlab`): the repository is the path after them. An ssh URL
+(`git@git.example.com:acme/api.git`) has neither, and is matched by the name of
+the host.
 
 Both `tags_from` and `fetch_desc` can be set at the top level of the config as
 well. That is what a source gets that doesn't set them itself, and what `mani

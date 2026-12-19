@@ -45,6 +45,10 @@ JSON
   "api --hostname gitlab.com groups/acme%2Fbackend/projects?"*"&page=1")
     echo "[$api, $legacy]"
     ;;
+  "api --hostname gitlab.com projects/acme%2Fbackend%2Fapi"|"api --hostname git.example.com:8443 projects/acme%2Fbackend%2Fapi")
+    # One repository, as the self-hosted instance of port 8443 gives it too
+    echo "$api"
+    ;;
   "api --hostname gitlab.com groups/"*)
     not_found Group
     ;;

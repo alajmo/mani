@@ -14,13 +14,11 @@ sources:
 projects:
   alpha:
     url: https://dev.azure.com/acme/main/_git/alpha
-    desc: Main project
     tags:
       - public
   
   beta:
     url: https://dev.azure.com/acme/main/_git/beta
-    desc: Main project
     tags:
       - public
   

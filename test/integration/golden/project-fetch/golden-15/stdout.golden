@@ -1,0 +1,10 @@
+Index: 15
+Name: The credentials of a URL are not printed in a warning
+WantErr: false
+Cmd:
+mani add https://user:secret@github.com/acme/missing.git --color=false
+
+---
+warning: the description and tags of https://***@github.com/acme/missing.git are not fetched: acme/missing was not found, or the account that its CLI is logged in as can't see it: gh api --hostname github.com /repos/acme/missing: gh mock: unhandled invocation: gh api --hostname github.com /repos/acme/missing
+HTTP 404: Not Found
+Added project `missing` to /home/test/test/tmp/golden/project-fetch/golden-15/mani.yaml

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -46,7 +47,8 @@ access, a host that isn't known, a setting in the config that isn't valid) is
 added without them, and a warning says why. A URL of a host that isn't one of
 a provider's (Bitbucket, a plain git server) is added without a warning: say its
 provider with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or
-list it in 'sources:' with a 'host:'. A tag that can't be written to the
+list it in 'sources:' with a 'host:' (with its port and base path, as in
+git.example.com:8443 or git.example.com/gitlab, when it has them). A tag that can't be written to the
 config is left out, with a warning.
 
 The name and directory of the project don't depend on the fetch: they are the
@@ -122,7 +124,7 @@ The project is appended to the 'projects:' mapping and cloned on the next
 				case err == nil:
 					ref, settings = &r, s
 				case shorthand:
-					core.CheckIfError(err)
+					core.CheckIfError(redacted(err))
 				case wantFetch && !dao.IsUnknownProvider(err):
 					// A host of no provider that mani knows has nothing to
 					// fetch: that is no reason to warn
@@ -144,7 +146,7 @@ The project is appended to the 'projects:' mapping and cloned on the next
 					p.Name = dao.ProjectNameFromURL(arg)
 				}
 				if p.Name == "" {
-					core.CheckIfError(fmt.Errorf("could not derive a project name from %q; pass --name", arg))
+					core.CheckIfError(fmt.Errorf("could not derive a project name from %q; pass --name", dao.RedactURLs(arg)))
 				}
 			case shorthand:
 				// The url is the provider's, below
@@ -195,10 +197,10 @@ The project is appended to the 'projects:' mapping and cloned on the next
 						p.Tags = fetched.Tags
 					}
 					if len(dropped) > 0 {
-						fmt.Fprintf(os.Stderr, "warning: left out the tags %s of %s: they can't be written to the config. Add them by hand, in quotes\n", strings.Join(dropped, ", "), arg)
+						fmt.Fprintln(os.Stderr, dao.RedactURLs(fmt.Sprintf("warning: left out the tags %s of %s: they can't be written to the config. Add them by hand, in quotes", strings.Join(dropped, ", "), arg)))
 					}
 				case shorthand:
-					core.CheckIfError(err)
+					core.CheckIfError(redacted(err))
 				default:
 					warnNotFetched(arg, err)
 				}
@@ -261,10 +263,15 @@ func resolveRepo(configPath, target, provider string) (dao.RepoRef, dao.AddSetti
 	return ref, settings, err
 }
 
+// redacted returns err without the credentials of the URLs in its message.
+func redacted(err error) error {
+	return errors.New(dao.RedactURLs(err.Error()))
+}
+
 // warnNotFetched says that the description and tags of target are not fetched:
 // the project is added without them.
 func warnNotFetched(target string, err error) {
-	fmt.Fprintf(os.Stderr, "warning: the description and tags of %s are not fetched: %v\n", target, err)
+	fmt.Fprintln(os.Stderr, dao.RedactURLs(fmt.Sprintf("warning: the description and tags of %s are not fetched: %v", target, err)))
 }
 
 // fetchMetadata asks the provider of the repository for it. It returns the
