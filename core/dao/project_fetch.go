@@ -131,6 +131,29 @@ type RepoRef struct {
 	Source *sources.Source
 }
 
+// ProjectName returns the name that the project of the repository gets, which
+// doesn't depend on the provider answering: the name of the repository. The
+// name of a repository of a GitLab source is its path in the namespace of the
+// source (backend/api), as `mani refresh` names it.
+func (r RepoRef) ProjectName() string {
+	if r.Provider == "gitlab" && r.Source != nil {
+		prefix := r.Source.Name() + "/"
+		if len(r.Path) > len(prefix) && strings.EqualFold(r.Path[:len(prefix)], prefix) {
+			return r.Path[len(prefix):]
+		}
+	}
+	return r.Path[strings.LastIndex(r.Path, "/")+1:]
+}
+
+// ProjectPath returns the directory of the project of the repository: its
+// name, under the `path` of its source, as `mani refresh` places it.
+func (r RepoRef) ProjectPath(name string) string {
+	if r.Source != nil {
+		return applySourcePath(*r.Source, Project{Path: name}).Path
+	}
+	return name
+}
+
 // Providers are the values that a repository's provider is given with.
 var Providers = []string{"github", "gitlab", "gitea", "forgejo", "codeberg", "ado"}
 
@@ -224,7 +247,7 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 		}
 		ref.Path = path
 	} else {
-		path := strings.Trim(arg, "/")
+		path := strings.TrimSuffix(strings.Trim(arg, "/"), ".git")
 		if ref.Provider == "" {
 			// The source that is of the owner tells the provider and host
 			for _, s := range srcs {
@@ -357,7 +380,10 @@ func CheckRefCLI(ref RepoRef) error {
 // A URL that the project is cloned from is the one of the provider's, with the
 // protocol of the source, else the one that its CLI is set to. When
 // keepURL is not empty it is the URL, as the one that the user wrote is kept.
-func FetchProject(ctx context.Context, ref RepoRef, defaults SourceDefaults, keepURL string) (Project, error) {
+// The tags that can't be written to the config are returned as the third value.
+// The name and the directory of the project are those of ref.ProjectName and
+// ref.ProjectPath.
+func FetchProject(ctx context.Context, ref RepoRef, defaults SourceDefaults, keepURL string) (Project, []string, error) {
 	var src sources.Source
 	if ref.Source != nil {
 		src = *ref.Source
@@ -369,7 +395,7 @@ func FetchProject(ctx context.Context, ref RepoRef, defaults SourceDefaults, kee
 	case "github":
 		r, err := github.GetRepo(ctx, ref.Host, ref.Path, nil)
 		if err != nil {
-			return Project{}, err
+			return Project{}, nil, err
 		}
 		opts := src.ToGitHubMapOptions()
 		if opts.Protocol == "" && keepURL == "" {
@@ -378,7 +404,7 @@ func FetchProject(ctx context.Context, ref RepoRef, defaults SourceDefaults, kee
 				host, _, _ = parseGitURL(r.SSHURL)
 			}
 			if opts.Protocol, err = github.GitProtocol(ctx, host, nil); err != nil {
-				return Project{}, protocolError(err)
+				return Project{}, nil, protocolError(err)
 			}
 		}
 		p = ProjectFromGitHubRepo(r, opts)
@@ -386,12 +412,12 @@ func FetchProject(ctx context.Context, ref RepoRef, defaults SourceDefaults, kee
 	case "gitea":
 		r, err := gitea.GetRepo(ctx, ref.Host, ref.Path, nil)
 		if err != nil {
-			return Project{}, err
+			return Project{}, nil, err
 		}
 		opts := src.ToGiteaMapOptions()
 		if opts.Protocol == "" && keepURL == "" {
 			if opts.Protocol, err = gitea.GitProtocol(ctx, ref.Host, nil); err != nil {
-				return Project{}, protocolError(err)
+				return Project{}, nil, protocolError(err)
 			}
 		}
 		p = ProjectFromGiteaRepo(r, opts)
@@ -403,12 +429,12 @@ func FetchProject(ctx context.Context, ref RepoRef, defaults SourceDefaults, kee
 		}
 		r, err := gitlab.GetRepo(ctx, host, ref.Path, nil)
 		if err != nil {
-			return Project{}, err
+			return Project{}, nil, err
 		}
 		opts := src.ToGitLabMapOptions()
 		if opts.Protocol == "" && keepURL == "" {
 			if opts.Protocol, err = gitlab.GitProtocol(ctx, host, nil); err != nil {
-				return Project{}, protocolError(err)
+				return Project{}, nil, protocolError(err)
 			}
 		}
 		p = ProjectFromGitLabRepo(r, opts)
@@ -418,7 +444,7 @@ func FetchProject(ctx context.Context, ref RepoRef, defaults SourceDefaults, kee
 		project, name, _ := strings.Cut(rest, "/")
 		r, err := ado.GetRepo(ctx, org, project, name, nil)
 		if err != nil {
-			return Project{}, err
+			return Project{}, nil, err
 		}
 		opts := src.ToADOMapOptions()
 		if opts.Protocol == "" {
@@ -427,26 +453,27 @@ func FetchProject(ctx context.Context, ref RepoRef, defaults SourceDefaults, kee
 		p = ProjectFromADORepo(r, opts)
 
 	default:
-		return Project{}, fmt.Errorf("%q is not a provider", ref.Provider)
+		return Project{}, nil, fmt.Errorf("%q is not a provider", ref.Provider)
 	}
 
 	if keepURL != "" {
 		p.URL = keepURL
 	}
 
-	// A tag that can't be written to the config (a free-text topic) is left out
+	// A tag that can't be written to the config (a free-text topic) is left
+	// out, and reported
+	var dropped []string
 	tags := p.Tags[:0]
 	for _, t := range p.Tags {
 		if validateTag(t) == nil {
 			tags = append(tags, t)
+		} else {
+			dropped = append(dropped, t)
 		}
 	}
 	p.Tags = tags
 
-	if ref.Source != nil {
-		p = applySourcePath(*ref.Source, p)
-	}
-	return p, nil
+	return p, dropped, nil
 }
 
 // IsRepoNotFound reports whether a provider said that the repository doesn't

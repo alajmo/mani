@@ -42,7 +42,13 @@ are the kinds that the 'tags_from' of the repository's source lists, else the
 top-level 'tags_from' of mani.yaml, else all of them (archived, fork,
 visibility and topics). The description is left out with 'fetch_desc: false', in
 the source or at the top level. A repository that can't be fetched (no CLI, no
-access, a host that isn't known) is added without them, and a warning says why.
+access, a host that isn't known, a setting in the config that isn't valid) is
+added without them, and a warning says why. A tag that can't be written to the
+config is left out, with a warning.
+
+The name and directory of the project don't depend on the fetch: they are the
+name of the repository, under the 'path' of its source, as 'mani refresh' gives
+them (backend/api for a repository of a GitLab subgroup of the source).
 Nothing is fetched for a name with --url: that is the project as it is given.
 
 <owner>/<name> adds a repository by name: of the source in 'sources:' that is
@@ -82,26 +88,62 @@ The project is appended to the 'projects:' mapping and cloned on the next
 			arg := args[0]
 			var p dao.Project
 
+			isURL := dao.IsRemoteURL(arg)
 			// owner/repo, when there is no url to say what the argument is of
-			shorthand := !dao.IsRemoteURL(arg) && url == "" && strings.Contains(arg, "/")
+			shorthand := !isURL && url == "" && isRepoShorthand(arg)
 
-			if dao.IsRemoteURL(arg) {
-				if url != "" {
-					core.CheckIfError(fmt.Errorf("url given both as the argument and --url; pass just one"))
+			if isURL && url != "" {
+				core.CheckIfError(fmt.Errorf("url given both as the argument and --url; pass just one"))
+			}
+			if shorthand && noFetch {
+				core.CheckIfError(fmt.Errorf("%q is a repository of a provider, which --no-fetch doesn't ask: pass its URL", arg))
+			}
+
+			descGiven, tagsGiven := cmd.Flags().Changed("desc"), cmd.Flags().Changed("tags")
+			p.Desc = desc
+			if tags != "" {
+				p.Tags = splitTags(tags)
+			}
+
+			// A URL has nothing to fetch when both of what it gives are
+			wantFetch := !noFetch && (shorthand || !descGiven || !tagsGiven)
+
+			// The repository of the project, as the config and the argument say
+			// what it is: no request is made, so the name and the directory of
+			// the project don't depend on the provider answering
+			var ref *dao.RepoRef
+			var settings dao.AddSettings
+			if isURL || shorthand {
+				r, s, err := resolveRepo(config.Path, arg, provider)
+				switch {
+				case err == nil:
+					ref, settings = &r, s
+				case shorthand:
+					core.CheckIfError(err)
+				case wantFetch:
+					warnNotFetched(arg, err)
 				}
+			}
+
+			switch {
+			case isURL:
 				p.URL = arg
-				if name != "" {
-					p.Name = name
-				} else {
+				p.Name = name
+				if p.Name == "" && ref != nil {
+					p.Name = ref.ProjectName()
+				} else if p.Name == "" {
 					p.Name = dao.ProjectNameFromURL(arg)
 				}
 				if p.Name == "" {
 					core.CheckIfError(fmt.Errorf("could not derive a project name from %q; pass --name", arg))
 				}
-			} else if shorthand {
-				// Named and given its url by the provider, below
+			case shorthand:
+				// The url is the provider's, below
 				p.Name = name
-			} else {
+				if p.Name == "" {
+					p.Name = ref.ProjectName()
+				}
+			default:
 				if name != "" && name != arg {
 					core.CheckIfError(fmt.Errorf("project name given twice: %q (argument) and %q (--name)", arg, name))
 				}
@@ -113,53 +155,44 @@ The project is appended to the 'projects:' mapping and cloned on the next
 				core.CheckIfError(fmt.Errorf("a project url is required — pass a repository URL as the argument, or a name with --url"))
 			}
 
-			descGiven, tagsGiven := cmd.Flags().Changed("desc"), cmd.Flags().Changed("tags")
-			p.Desc = desc
-			if tags != "" {
-				p.Tags = splitTags(tags)
+			p.Path = p.Name
+			if ref != nil {
+				p.Path = ref.ProjectPath(p.Name)
+			}
+			if path != "" {
+				p.Path = path
 			}
 
-			// The repository that the project is of, as the provider knows it
-			target := p.URL
-			if shorthand {
-				target = arg
+			// Before the provider is asked for what is not added
+			if _, err := config.GetProject(p.Name); err == nil {
+				core.CheckIfError(&core.ProjectAlreadyExists{Name: p.Name})
 			}
-			if shorthand && noFetch {
-				core.CheckIfError(fmt.Errorf("%q is a repository of a provider, which --no-fetch doesn't ask: pass its URL", arg))
-			}
-			// With both given, a URL has nothing to fetch
-			skip := noFetch || !shorthand && descGiven && tagsGiven
-			if !skip && (shorthand || dao.IsRemoteURL(arg)) {
+
+			if ref != nil && wantFetch {
 				keepURL := ""
-				if !shorthand {
-					keepURL = p.URL
+				if isURL {
+					keepURL = arg
 				}
-				if fetched, ok := fetchRepo(config.Path, target, keepURL, provider, shorthand); ok {
-					if p.Name == "" {
-						p.Name = fetched.Name
-					}
+				fetched, dropped, err := fetchMetadata(*ref, settings, keepURL)
+				switch {
+				case err == nil:
 					if shorthand {
 						p.URL = fetched.URL
 					}
-					// What a source puts the path under
-					p.Path = strings.TrimSuffix(fetched.Path, fetched.Name)
 					if !descGiven {
 						p.Desc = fetched.Desc
 					}
 					if !tagsGiven {
 						p.Tags = fetched.Tags
 					}
+					if len(dropped) > 0 {
+						fmt.Fprintf(os.Stderr, "warning: left out the tags %s of %s: they can't be written to the config. Add them by hand, in quotes\n", strings.Join(dropped, ", "), arg)
+					}
+				case shorthand:
+					core.CheckIfError(err)
+				default:
+					warnNotFetched(arg, err)
 				}
-			}
-
-			if path != "" {
-				p.Path = path
-			} else {
-				p.Path += p.Name
-			}
-
-			if _, err := config.GetProject(p.Name); err == nil {
-				core.CheckIfError(&core.ProjectAlreadyExists{Name: p.Name})
 			}
 
 			core.CheckIfError(dao.AddProject(config.Path, p, config.ProjectList))
@@ -170,7 +203,7 @@ The project is appended to the 'projects:' mapping and cloned on the next
 	}
 
 	cmd.Flags().StringVar(&name, "name", "", "project name (defaults to the repo name derived from a URL argument)")
-	cmd.Flags().StringVar(&path, "path", "", "local directory path, relative to project_dir (defaults to the project name)")
+	cmd.Flags().StringVar(&path, "path", "", "local directory path, relative to project_dir (defaults to the project name, under the path of its source)")
 	cmd.Flags().StringVar(&url, "url", "", "git repository URL (cloned on next sync)")
 	cmd.Flags().StringVar(&desc, "desc", "", "project description (instead of the one fetched)")
 	cmd.Flags().StringVar(&tags, "tags", "", "comma-separated tags (instead of the ones fetched)")
@@ -192,38 +225,47 @@ func splitTags(s string) []string {
 	return out
 }
 
-// fetchRepo fetches the project of a repository from its provider, with the
-// settings of the config at configPath. It reports false when it can't: for a
-// URL a warning says why, as the project can be added without, and for an
-// <owner>/<repo> that is an error, as nothing else says what it is.
-func fetchRepo(configPath, target, keepURL, provider string, required bool) (dao.Project, bool) {
-	fail := func(err error) (dao.Project, bool) {
-		if required {
-			core.CheckIfError(err)
-		}
-		fmt.Fprintf(os.Stderr, "warning: the description and tags of %s are not fetched: %v\n", target, err)
-		return dao.Project{}, false
+// isRepoShorthand reports whether arg is <owner>/<repo> of a provider, and not
+// a path of the file system (./libs/x, ../x, /srv/x, ~/x).
+func isRepoShorthand(arg string) bool {
+	if !strings.Contains(arg, "/") || strings.ContainsAny(arg, `\`) {
+		return false
 	}
+	return !strings.HasPrefix(arg, ".") && !strings.HasPrefix(arg, "/") && !strings.HasPrefix(arg, "~")
+}
 
+// resolveRepo works out which repository of which provider target is, with the
+// settings of the config at configPath. It makes no request.
+func resolveRepo(configPath, target, provider string) (dao.RepoRef, dao.AddSettings, error) {
 	settings, err := dao.ReadAddSettings(configPath)
-	core.CheckIfError(err)
-
-	ref, err := dao.ParseRepoRef(target, provider, settings.Sources)
 	if err != nil {
-		return fail(err)
+		return dao.RepoRef{}, dao.AddSettings{}, err
 	}
+	ref, err := dao.ParseRepoRef(target, provider, settings.Sources)
+	return ref, settings, err
+}
+
+// warnNotFetched says that the description and tags of target are not fetched:
+// the project is added without them.
+func warnNotFetched(target string, err error) {
+	fmt.Fprintf(os.Stderr, "warning: the description and tags of %s are not fetched: %v\n", target, err)
+}
+
+// fetchMetadata asks the provider of the repository for it. It returns the
+// tags that it left out, as they can't be written to the config.
+func fetchMetadata(ref dao.RepoRef, settings dao.AddSettings, keepURL string) (dao.Project, []string, error) {
 	if err := dao.CheckRefCLI(ref); err != nil {
-		return fail(err)
+		return dao.Project{}, nil, err
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	fetched, err := dao.FetchProject(ctx, ref, settings.Defaults, keepURL)
+	fetched, dropped, err := dao.FetchProject(ctx, ref, settings.Defaults, keepURL)
 	if err != nil {
 		if dao.IsRepoNotFound(ref, err) {
 			err = fmt.Errorf("%s was not found, or the account that its CLI is logged in as can't see it: %w", ref.Path, err)
 		}
-		return fail(err)
+		return dao.Project{}, nil, err
 	}
-	return fetched, true
+	return fetched, dropped, nil
 }

@@ -182,3 +182,45 @@ func TestProjectFromRepo_NoDesc(t *testing.T) {
 		t.Errorf("NoDesc: %+v", p)
 	}
 }
+
+func TestRepoRef_ProjectNameAndPath(t *testing.T) {
+	srcs := []sources.Source{
+		{Source: "gitlab/acme", HostName: "git.example.com", Path: "work"},
+		{Source: "github/mine", Path: "gh"},
+	}
+
+	for _, tt := range []struct {
+		arg, provider, name, path string
+	}{
+		// What a refresh names and places the repository of a source as
+		{"https://git.example.com/acme/backend/api.git", "", "backend/api", "work/backend/api"},
+		{"acme/backend/api", "", "backend/api", "work/backend/api"},
+		{"acme/tool", "", "tool", "work/tool"},
+		{"https://github.com/mine/tool.git", "", "tool", "gh/tool"},
+		{"mine/tool", "", "tool", "gh/tool"},
+
+		// Of no source: the name of the repository, in its own directory
+		{"https://gitlab.com/g/sub/api.git", "", "api", "api"},
+		{"someone/else", "", "else", "else"},
+		{"corp/proj/repo", "ado", "repo", "repo"},
+	} {
+		ref, err := ParseRepoRef(tt.arg, tt.provider, srcs)
+		if err != nil {
+			t.Fatalf("%s: %v", tt.arg, err)
+		}
+		name := ref.ProjectName()
+		if name != tt.name {
+			t.Errorf("%s: name = %q; want %q", tt.arg, name, tt.name)
+		}
+		if got := ref.ProjectPath(name); got != tt.path {
+			t.Errorf("%s: path = %q; want %q", tt.arg, got, tt.path)
+		}
+	}
+}
+
+func TestParseRepoRef_ShorthandWithGitSuffix(t *testing.T) {
+	ref, err := ParseRepoRef("acme/alpha.git", "", nil)
+	if err != nil || ref.Path != "acme/alpha" || ref.Provider != "github" {
+		t.Fatalf("ref = %+v, err = %v", ref, err)
+	}
+}

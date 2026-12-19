@@ -35,6 +35,12 @@ JSON
 {"name":"alpha","ssh_url":"git@github.com:acme/alpha.git","clone_url":"https://github.com/acme/alpha.git","description":"Alpha service","default_branch":"main","visibility":"public","archived":false,"fork":false,"topics":["go","api"]}
 JSON
     ;;
+  *"api /repos/acme/odd")
+    # A topic that can't be written to the config as a tag
+    cat <<'JSON'
+{"name":"odd","ssh_url":"git@github.com:acme/odd.git","clone_url":"https://github.com/acme/odd.git","description":"Odd topics","default_branch":"main","visibility":"public","archived":false,"fork":false,"topics":["go","?wip"]}
+JSON
+    ;;
   *"api /repos/acme/beta")
     cat <<'JSON'
 {"name":"beta","ssh_url":"git@github.com:acme/beta.git","clone_url":"https://github.com/acme/beta.git","description":"Beta worker","default_branch":"main","visibility":"private","archived":false,"fork":false,"topics":["go"]}

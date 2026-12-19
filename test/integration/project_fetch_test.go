@@ -36,7 +36,7 @@ func TestProjectFetch(t *testing.T) {
 			InputFiles: []string{"mani-project-fetch/mani.yaml"},
 			TestCmd: `
 				mani add https://github.com/acme/missing.git --color=false;
-				mani add acme/missing --color=false
+				mani add acme/gone --color=false
 			`,
 			WantErr: true,
 		},
@@ -53,6 +53,51 @@ func TestProjectFetch(t *testing.T) {
 			InputFiles: []string{"mani-project-fetch-source/mani.yaml"},
 			TestCmd:    "mani add acme/alpha --color=false",
 			WantErr:    false,
+		},
+
+		{
+			TestName:   "The directory under the path of a source does not depend on the fetch",
+			InputFiles: []string{"mani-project-fetch-source/mani.yaml"},
+			TestCmd:    "mani add https://github.com/acme/beta.git --no-fetch --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "A repository that exists is not fetched",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani add acme/alpha --name existing --color=false",
+			WantErr:    true,
+		},
+
+		{
+			TestName:   "A tag that can not be written to the config is left out, with a warning",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani add acme/odd --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "A path of the file system is not a repository of a provider",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani project add ./libs/x --color=false",
+			WantErr:    true,
+		},
+
+		{
+			TestName:   "A repository by owner and name with .git",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani add acme/alpha.git --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "A setting that is not valid does not stop a URL from being added",
+			InputFiles: []string{"mani-project-fetch-invalid/mani.yaml"},
+			TestCmd: `
+				mani add https://github.com/acme/beta.git --desc "given" --tags given --color=false;
+				mani add https://github.com/acme/alpha.git --color=false
+			`,
+			WantErr: false,
 		},
 	}
 

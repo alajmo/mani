@@ -1,0 +1,8 @@
+Index: 6
+Name: The directory under the path of a source does not depend on the fetch
+WantErr: false
+Cmd:
+mani add https://github.com/acme/beta.git --no-fetch --color=false
+
+---
+Added project `beta` to /home/test/test/tmp/golden/project-fetch/golden-6/mani.yaml
