@@ -583,7 +583,7 @@ so a failed edit never corrupts the config.
 ### Examples
 
 ```
-  # Add a remote project (cloned on next sync)
+  # Add a remote project, which is cloned (--sync=false leaves it to the next sync)
   mani project add my-repo --url git@github.com:org/my-repo.git --tags backend
 
   # Remove a project
@@ -607,14 +607,16 @@ Add a project to mani.yaml
 
 Add a project to mani.yaml.
 
-A repository URL is required — either as the argument or via --url:
+The argument is one of:
 
   - A git URL (https://…, ssh://…, git@host:org/repo.git, host.tld:org/repo.git)
     is recorded as the project's url and the project name is derived from the
     repo (the final path segment, minus ".git"). Override the derived name with
     --name. An ssh host alias without a dot (work:org/repo) is taken for a
     name: write it as git@work:org/repo, or pass it with --url.
-  - A plain name needs --url to supply the repository.
+  - &lt;owner&gt;/&lt;repo&gt; (alajmo/mani) is a repository of a provider, which gives
+    the url (described below).
+  - A plain name, which needs --url to supply the repository.
 
 A project name can't have a quote or a bracket (' " [ ] &#123; &#125;), nor be a name
 that YAML reads as another value (1.0 is the number 1, True the boolean true, ~
@@ -631,14 +633,19 @@ access, a host that isn't known, a setting in the config that isn't valid) is
 added without them, and a warning says why. A tag that can't be written to the
 config is left out, with a warning.
 
-A URL of a host that isn't one of a provider's (Bitbucket, a plain git server)
-is added with a warning that says so, and nothing is fetched: say its provider
-with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or list it in
-'sources:' with a 'host:' (with its port and base path, as in git.example.com:8443
-or git.example.com/gitlab, when it has them). A source of no host is of the
-host that its CLI is set to: it is of a repository of its group or user on any
-host that the provider is told of. A Gitea or Forgejo instance served over http is fetched over
-http.
+A URL of a host that isn't one of a provider's (a self-hosted GitHub, GitLab or
+Gitea) is added with a warning that says so, and nothing is fetched: say its
+provider with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or
+list it in 'sources:' with a 'host:' (with its port and base path, as in
+git.example.com:8443 or git.example.com/gitlab, when it has them). A URL of
+Bitbucket, sourcehut or Gitee is added without a warning, as there is no
+provider for them.
+
+A GitLab source of no host is of the host that glab is set to (GITLAB_HOST, else
+its config, else gitlab.com), as 'mani refresh' lists it, and no other. A source
+of GitHub or Gitea of no host is of the host that gh or gt is set to, which mani
+can't read: it is of a repository of its owner on any host. A Gitea or Forgejo
+instance served over http is fetched over http, the others over https.
 
 The name and directory of the project don't depend on the fetch: they are the
 name of the repository, under the 'path' of its source, as 'mani refresh' gives
@@ -697,7 +704,7 @@ project add <name|url|owner/repo> [flags]
       --provider string   provider of a URL or an <owner>/<repo>, for a self-hosted host or a repository of none of the sources: github, gitlab, gitea, forgejo, codeberg or ado
       --sync              clone the project after adding it, as 'mani sync' does (--sync=false only edits mani.yaml) (default true)
       --tags string       comma-separated tags (instead of the ones fetched)
-      --url string        git repository URL (cloned on next sync)
+      --url string        git repository URL (cloned after the project is added, unless --sync=false)
 ```
 
 ## project remove
@@ -860,14 +867,16 @@ Add a project to mani.yaml (shortcut for 'mani project add')
 
 Add a project to mani.yaml.
 
-A repository URL is required — either as the argument or via --url:
+The argument is one of:
 
   - A git URL (https://…, ssh://…, git@host:org/repo.git, host.tld:org/repo.git)
     is recorded as the project's url and the project name is derived from the
     repo (the final path segment, minus ".git"). Override the derived name with
     --name. An ssh host alias without a dot (work:org/repo) is taken for a
     name: write it as git@work:org/repo, or pass it with --url.
-  - A plain name needs --url to supply the repository.
+  - &lt;owner&gt;/&lt;repo&gt; (alajmo/mani) is a repository of a provider, which gives
+    the url (described below).
+  - A plain name, which needs --url to supply the repository.
 
 A project name can't have a quote or a bracket (' " [ ] &#123; &#125;), nor be a name
 that YAML reads as another value (1.0 is the number 1, True the boolean true, ~
@@ -884,14 +893,19 @@ access, a host that isn't known, a setting in the config that isn't valid) is
 added without them, and a warning says why. A tag that can't be written to the
 config is left out, with a warning.
 
-A URL of a host that isn't one of a provider's (Bitbucket, a plain git server)
-is added with a warning that says so, and nothing is fetched: say its provider
-with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or list it in
-'sources:' with a 'host:' (with its port and base path, as in git.example.com:8443
-or git.example.com/gitlab, when it has them). A source of no host is of the
-host that its CLI is set to: it is of a repository of its group or user on any
-host that the provider is told of. A Gitea or Forgejo instance served over http is fetched over
-http.
+A URL of a host that isn't one of a provider's (a self-hosted GitHub, GitLab or
+Gitea) is added with a warning that says so, and nothing is fetched: say its
+provider with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or
+list it in 'sources:' with a 'host:' (with its port and base path, as in
+git.example.com:8443 or git.example.com/gitlab, when it has them). A URL of
+Bitbucket, sourcehut or Gitee is added without a warning, as there is no
+provider for them.
+
+A GitLab source of no host is of the host that glab is set to (GITLAB_HOST, else
+its config, else gitlab.com), as 'mani refresh' lists it, and no other. A source
+of GitHub or Gitea of no host is of the host that gh or gt is set to, which mani
+can't read: it is of a repository of its owner on any host. A Gitea or Forgejo
+instance served over http is fetched over http, the others over https.
 
 The name and directory of the project don't depend on the fetch: they are the
 name of the repository, under the 'path' of its source, as 'mani refresh' gives
@@ -950,7 +964,7 @@ add <name|url|owner/repo> [flags]
       --provider string   provider of a URL or an <owner>/<repo>, for a self-hosted host or a repository of none of the sources: github, gitlab, gitea, forgejo, codeberg or ado
       --sync              clone the project after adding it, as 'mani sync' does (--sync=false only edits mani.yaml) (default true)
       --tags string       comma-separated tags (instead of the ones fetched)
-      --url string        git repository URL (cloned on next sync)
+      --url string        git repository URL (cloned after the project is added, unless --sync=false)
 ```
 
 ## list projects

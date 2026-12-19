@@ -556,6 +556,13 @@ a repository with, port and base path included (`git.example.com:8443`,
 (`git@git.example.com:acme/api.git`) has neither, and is matched by the name of
 the host.
 
+A GitLab source with no `host` is of the host that `glab` is set to
+(`GITLAB_HOST`, else its config, else `gitlab.com`), as `mani refresh` lists it,
+and `mani project add` matches that host in the same way. A GitHub or Gitea
+source with no `host` is of the host that `gh` or `gt` is set to, which mani
+can't read: `mani project add` takes it for a repository of its owner on any
+host.
+
 Both `tags_from` and `fetch_desc` can be set at the top level of the config as
 well. That is what a source gets that doesn't set them itself, and what `mani
 project add` fetches for a repository of no source. A setting of a source wins

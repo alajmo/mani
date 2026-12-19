@@ -1,8 +1,11 @@
 Index: 28
-Name: A source of no host is not of a group of another name
+Name: A GitLab source of no host is not of another host, nor of a group of another name
 WantErr: false
 Cmd:
-mani add https://git.example.com:8443/other/backend/api.git --provider gitlab --no-fetch --sync=false --color=false
+GITLAB_HOST=git.example.com:8443 mani add https://other.example.com/acme/backend/api.git --provider gitlab --no-fetch --sync=false --color=false;
+GITLAB_HOST=git.example.com:8443 mani add https://git.example.com:8443/other/backend/lib.git --provider gitlab --no-fetch --sync=false --color=false
+
 
 ---
 Added project `api` to /home/test/test/tmp/golden/project-fetch/golden-28/mani.yaml
+Added project `lib` to /home/test/test/tmp/golden/project-fetch/golden-28/mani.yaml

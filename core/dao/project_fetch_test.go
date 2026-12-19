@@ -3,6 +3,8 @@ package dao
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -417,42 +419,114 @@ func TestParseRepoRef_SelectsTheSourceOfTheNamespace(t *testing.T) {
 	}
 }
 
-func TestParseRepoRef_SourceOfNoHostIsOfTheHostOfTheCLI(t *testing.T) {
-	srcs := []sources.Source{{Source: "gitlab/acme", Path: "work"}}
+// addSettings reads the settings of a config of these sources
+func addSettings(t *testing.T, config string) AddSettings {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "mani.yaml")
+	if err := os.WriteFile(path, []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := ReadAddSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
 
-	// The host of the CLI is not known: a repository of the namespace of the
-	// source is of it, on gitlab.com and on a self-hosted instance
+func TestReadAddSettings_GitLabSourceOfNoHostIsOfTheHostOfGlab(t *testing.T) {
+	const config = "sources:\n  - source: gitlab/acme\n    path: work\nprojects:\n"
+	// glab says no host of its own
+	providerRunners.gitlab = func(context.Context, ...string) ([]byte, error) { return nil, errors.New("no config") }
+	t.Cleanup(func() { providerRunners.gitlab = nil })
+
+	for _, tt := range []struct {
+		env, arg, host string
+	}{
+		{"git.example.com:8443", "git@git.example.com:acme/backend/api.git", "git.example.com:8443"},
+		{"git.example.com:8443", "https://git.example.com:8443/acme/backend/api.git", "git.example.com:8443"},
+		{"git.example.com/gitlab", "https://git.example.com/gitlab/acme/backend/api.git", "git.example.com/gitlab"},
+		{"https://git.example.com/gitlab/", "https://git.example.com/gitlab/acme/backend/api.git", "git.example.com/gitlab"},
+		{"", "https://gitlab.com/acme/backend/api.git", "gitlab.com"},
+	} {
+		t.Setenv("GITLAB_HOST", tt.env)
+		settings := addSettings(t, config)
+		ref := mustRef(t, tt.arg, "gitlab", settings.Sources)
+		if ref.Source == nil || ref.Host != tt.host || ref.ProjectName() != "backend/api" || ref.ProjectPath("backend/api") != "work/backend/api" {
+			t.Errorf("%s with GITLAB_HOST=%q: ref = %+v", tt.arg, tt.env, ref)
+		}
+	}
+
+	// A server that glab is not set to is not of the source, for a group of the
+	// same name
+	t.Setenv("GITLAB_HOST", "git.example.com:8443")
+	settings := addSettings(t, config)
 	for _, arg := range []string{
 		"https://gitlab.com/acme/backend/api.git",
-		"https://git.example.com:8443/acme/backend/api.git",
+		"https://other.example.com/acme/backend/api.git",
+		"git@git.example.com:other/api.git",
 	} {
-		ref := mustRef(t, arg, "gitlab", srcs)
-		if ref.Source == nil || ref.ProjectName() != "backend/api" || ref.ProjectPath("backend/api") != "work/backend/api" {
+		if ref := mustRef(t, arg, "gitlab", settings.Sources); ref.Source != nil {
 			t.Errorf("%s: ref = %+v", arg, ref)
 		}
 	}
 
-	// A group of another name is not of it
-	ref := mustRef(t, "https://git.example.com/other/api.git", "gitlab", srcs)
-	if ref.Source != nil || ref.ProjectPath("api") != "api" {
-		t.Errorf("other group: ref = %+v", ref)
+	// The name of a repository by owner and name is of the host too
+	ref := mustRef(t, "acme/backend/api", "", settings.Sources)
+	if ref.Source == nil || ref.Host != "git.example.com:8443" {
+		t.Errorf("shorthand: ref = %+v", ref)
 	}
+}
 
+func TestParseRepoRef_SourceOfNoHostIsOfTheHostOfTheCLI(t *testing.T) {
 	// A source of a host goes before one of no host
-	srcs = []sources.Source{
+	srcs := []sources.Source{
 		{Source: "gitlab/acme", Path: "any"},
 		{Source: "gitlab/acme", HostName: "git.example.com:8443", Path: "work"},
 	}
-	ref = mustRef(t, "https://git.example.com:8443/acme/api.git", "gitlab", srcs)
+	ref := mustRef(t, "https://git.example.com:8443/acme/api.git", "gitlab", srcs)
 	if ref.ProjectPath("api") != "work/api" {
 		t.Errorf("explicit: ref = %+v", ref)
 	}
 
-	// Gitea, as GitLab
+	// Of GitHub and Gitea, whose CLIs keep their host in their own config, it is
+	// of a repository of the owner of the source on any host
 	srcs = []sources.Source{{Source: "gitea/acme", Path: "tea"}}
 	ref = mustRef(t, "https://gitea.example.com/acme/tea-one.git", "gitea", srcs)
 	if ref.Source == nil || ref.ProjectPath("tea-one") != "tea/tea-one" {
 		t.Errorf("gitea: ref = %+v", ref)
+	}
+	ref = mustRef(t, "https://gitea.example.com/other/tea-one.git", "gitea", srcs)
+	if ref.Source != nil {
+		t.Errorf("gitea, other owner: ref = %+v", ref)
+	}
+}
+
+func TestParseRepoRef_SourcesOfHostsWithTheDefaultPort(t *testing.T) {
+	// The longest host wins, with the default port left out of both
+	a := sources.Source{Source: "gitlab/gl", HostName: "git.example.com:443", Path: "root"}
+	b := sources.Source{Source: "gitlab/acme", HostName: "git.example.com/gl", Path: "work"}
+	for name, srcs := range map[string][]sources.Source{"root first": {a, b}, "base path first": {b, a}} {
+		for _, arg := range []string{
+			"https://git.example.com/gl/acme/backend/api.git",
+			"https://git.example.com:443/gl/acme/backend/api.git",
+		} {
+			ref := mustRef(t, arg, "", srcs)
+			if ref.Source == nil || ref.Path != "acme/backend/api" || ref.ProjectPath("backend/api") != "work/backend/api" {
+				t.Errorf("%s, %s: ref = %+v", name, arg, ref)
+			}
+		}
+	}
+}
+
+func TestParseRepoRef_ShorthandOfNoSourceHintsAtTheProvider(t *testing.T) {
+	_, err := ParseRepoRef("acme/backend/api", "", nil)
+	if err == nil || !strings.Contains(err.Error(), "--provider") {
+		t.Errorf("err = %v", err)
+	}
+	// With the provider given, there is nothing to hint at
+	_, err = ParseRepoRef("acme/backend/api/x", "github", nil)
+	if err == nil || strings.Contains(err.Error(), "--provider") {
+		t.Errorf("err = %v", err)
 	}
 }
 

@@ -206,17 +206,20 @@ func TestProjectFetch(t *testing.T) {
 		},
 
 		{
-			TestName:   "A source of no host is of a self-hosted instance that has its group",
+			TestName:   "A GitLab source of no host is of the host that glab is set to",
 			InputFiles: []string{"mani-project-fetch-gitlab-nohost/mani.yaml"},
-			TestCmd:    "mani add https://git.example.com:8443/acme/backend/api.git --provider gitlab --sync=false --color=false",
+			TestCmd:    "GITLAB_HOST=git.example.com:8443 mani add git@git.example.com:acme/backend/api.git --provider gitlab --sync=false --color=false",
 			WantErr:    false,
 		},
 
 		{
-			TestName:   "A source of no host is not of a group of another name",
+			TestName:   "A GitLab source of no host is not of another host, nor of a group of another name",
 			InputFiles: []string{"mani-project-fetch-gitlab-nohost/mani.yaml"},
-			TestCmd:    "mani add https://git.example.com:8443/other/backend/api.git --provider gitlab --no-fetch --sync=false --color=false",
-			WantErr:    false,
+			TestCmd: `
+				GITLAB_HOST=git.example.com:8443 mani add https://other.example.com/acme/backend/api.git --provider gitlab --no-fetch --sync=false --color=false;
+				GITLAB_HOST=git.example.com:8443 mani add https://git.example.com:8443/other/backend/lib.git --provider gitlab --no-fetch --sync=false --color=false
+			`,
+			WantErr: false,
 		},
 
 		{

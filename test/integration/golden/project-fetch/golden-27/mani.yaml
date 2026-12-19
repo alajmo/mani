@@ -1,5 +1,5 @@
-# A source of no host is of the host that glab is set to, which a self-hosted
-# instance may be: a repository of its group is of it
+# A source of no host is of the host that glab is set to (GITLAB_HOST), which a
+# self-hosted instance may be: a repository of its group is of it, on that host
 sources:
   - source: gitlab/acme
     path: work
@@ -8,6 +8,6 @@ sources:
 projects:
   backend/api:
     path: work/backend/api
-    url: https://git.example.com:8443/acme/backend/api.git
+    url: git@git.example.com:acme/backend/api.git
     desc: The API
     tags: [internal, go]

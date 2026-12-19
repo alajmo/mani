@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/alajmo/mani/core"
 	"github.com/alajmo/mani/core/provider/ado"
 	"github.com/alajmo/mani/core/provider/gitea"
 	"github.com/alajmo/mani/core/provider/github"
@@ -134,35 +136,41 @@ func ReadAddSettings(configPath string) (AddSettings, error) {
 		if err := n.Decode(&s.Sources); err != nil {
 			return AddSettings{}, fmt.Errorf("%s: decoding sources: %w", configPath, err)
 		}
-		for _, src := range s.Sources {
-			if err := src.Validate(); err != nil {
+		for i := range s.Sources {
+			if err := s.Sources[i].Validate(); err != nil {
 				return AddSettings{}, fmt.Errorf("%s: %w", configPath, err)
 			}
+			resolveGitLabHost(&s.Sources[i])
 		}
 	}
 	return s, nil
 }
 
-// UnknownProviderError is the error of a URL whose host is not one of a
-// provider that mani knows, and that no source and no --provider tells.
-type UnknownProviderError struct {
-	Host string
-}
-
-func (e *UnknownProviderError) Error() string {
-	return fmt.Sprintf("can't tell which provider %s is of: pass --provider (%s), or list it in `sources:` with a `host:`", e.Host, strings.Join(Providers, ", "))
+// resolveGitLabHost sets the host of a GitLab source without one to the host
+// that glab is set to (GITLAB_HOST, else its config, else gitlab.com), as
+// `mani refresh` lists it from: with its port and base path, which a URL of the
+// instance has. A host that isn't valid is left out, as refresh refuses it.
+func resolveGitLabHost(s *sources.Source) {
+	if s.Provider() != "gitlab" || s.HostName != "" {
+		return
+	}
+	resolved := *s
+	resolved.HostName = gitlab.Host(context.Background(), providerRunners.gitlab)
+	if resolved.Validate() == nil {
+		*s = resolved
+	}
 }
 
 // IsUnknownProvider reports whether err is an UnknownProviderError.
 func IsUnknownProvider(err error) bool {
-	var e *UnknownProviderError
+	var e *core.UnknownProviderError
 	return errors.As(err, &e)
 }
 
 // IsPlainGitHost reports whether err is of a host that is a git server that
 // mani has no provider for (bitbucket.org), where there is nothing to hint at.
 func IsPlainGitHost(err error) bool {
-	var e *UnknownProviderError
+	var e *core.UnknownProviderError
 	if !errors.As(err, &e) {
 		return false
 	}
@@ -251,6 +259,8 @@ func ValidProvider(name string) bool {
 // here: a URL is told by its host, a name by the sources.
 func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) {
 	var ref RepoRef
+	// GitHub, as no provider and no source says another one
+	var defaulted bool
 
 	var wantHost string
 	if provider != "" {
@@ -303,7 +313,7 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 				ref.Provider = known
 			}
 			if ref.Provider == "" {
-				return ref, &UnknownProviderError{Host: u.host}
+				return ref, &core.UnknownProviderError{Host: u.host, Providers: Providers}
 			}
 
 			switch ref.Provider {
@@ -333,7 +343,7 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 			}
 		}
 		if ref.Provider == "" {
-			ref.Provider = "github"
+			ref.Provider, defaulted = "github", true
 		}
 		ref.Host, ref.Path = wantHost, path
 	}
@@ -360,17 +370,27 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 		}
 	}
 
-	return ref, checkRepoPath(ref)
+	err := checkRepoPath(ref)
+	if err != nil && defaulted {
+		err = fmt.Errorf("%w: GitHub is taken as no source is of its owner: pass --provider (%s), or list the owner in `sources:`", err, strings.Join(Providers, ", "))
+	}
+	return ref, err
 }
 
 // sourceOnHost reports whether the source is of the host that the repository is
-// on. A source that names a host is of it alone. A source of no host is of the
-// host that the CLI of its provider is set to, as `mani refresh` asks it, which
-// is not known here: it is of the host of a repository of its namespace, so
-// that a self-hosted instance whose CLI is the default one gets its settings.
+// on. A source that names a host is of it alone, and so is a GitLab source of no
+// host that could not be resolved (it is of gitlab.com). A source of no host of
+// another provider is of the host that its CLI is set to, as `mani refresh` asks
+// it: that is not known here, as gh and gt keep it in their own config, so it
+// is of the host of a repository of its namespace.
 func sourceOnHost(s sources.Source, ref RepoRef) bool {
-	if s.Host() != "" && ref.Host != "" {
+	switch {
+	case ref.Host == "":
+		return true
+	case s.Host() != "":
 		return strings.EqualFold(s.Host(), ref.Host)
+	case s.Provider() == "gitlab":
+		return strings.EqualFold(ref.Host, "gitlab.com")
 	}
 	return true
 }
@@ -484,6 +504,9 @@ func (u repoURL) apiHost(provider string) string {
 // also when it doesn't have the namespace, as it says which provider the host
 // is of: owned says whether it does.
 func sourceOfURL(u repoURL, srcs []sources.Source, provider string) (src sources.Source, rest string, owned, ok bool) {
+	// The host of the source that is chosen, as it is compared: of a web URL
+	// without its default port
+	var bestSpec string
 	for _, s := range srcs {
 		spec := s.Host()
 		if spec == "" || provider != "" && s.Provider() != provider {
@@ -507,8 +530,8 @@ func sourceOfURL(u repoURL, srcs []sources.Source, provider string) (src sources
 		}
 
 		o := ownsRepo(s, r)
-		if !ok || o && !owned || o == owned && len(spec) > len(src.Host()) {
-			src, rest, owned, ok = s, r, o, true
+		if !ok || o && !owned || o == owned && len(spec) > len(bestSpec) {
+			src, rest, owned, ok, bestSpec = s, r, o, true, spec
 		}
 	}
 	return src, rest, owned, ok
@@ -589,17 +612,29 @@ func adoPath(host, path string) (string, error) {
 
 // CheckRefCLI returns an error if the CLI of the provider is not installed.
 func CheckRefCLI(ref RepoRef) error {
+	var cli string
+	var err error
 	switch ref.Provider {
 	case "github":
-		return github.CheckGhAvailable()
+		cli, err = "gh", github.CheckGhAvailable()
 	case "gitea":
-		return gitea.CheckGtAvailable()
+		cli, err = "gt", gitea.CheckGtAvailable()
 	case "gitlab":
-		return gitlab.CheckGlabAvailable()
+		cli, err = "glab", gitlab.CheckGlabAvailable()
 	case "ado":
-		return ado.CheckAzAvailable()
+		cli, err = "az", ado.CheckAzAvailable()
+	default:
+		return fmt.Errorf("%q is not a provider", ref.Provider)
 	}
-	return fmt.Errorf("%q is not a provider", ref.Provider)
+	if err != nil {
+		// az that is found has no extension: its own error says what to do
+		if _, notFound := exec.LookPath(cli); notFound == nil {
+			return err
+		}
+		// Of the CLI that is not found, not of a source: there may be none
+		return fmt.Errorf("`%s` is not on PATH, and the repository is fetched with it: install and log in to it, or pass --no-fetch", cli)
+	}
+	return nil
 }
 
 // providerRunners run the CLIs of the providers. Nil is the CLI itself; tests
