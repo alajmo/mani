@@ -347,3 +347,171 @@ func TestCheckProjectPath(t *testing.T) {
 		t.Errorf("AddProject: err = %v", err)
 	}
 }
+
+func TestRedactURLs_UnescapedAtInUser(t *testing.T) {
+	// A user that is an email address has an @ that is not escaped: the
+	// password follows the last one of the authority
+	for in, want := range map[string]string{
+		"https://me@corp.com:s3cret@github.com/a/b.git":     "https://***@github.com/a/b.git",
+		"https://me@corp.com@github.com/a/b.git":            "https://***@github.com/a/b.git",
+		"not fetched: https://me@corp.com:s3cret@host/x: y": "not fetched: https://***@host/x: y",
+		"https://github.com/a/b@c.git":                      "https://github.com/a/b@c.git",
+	} {
+		if got := RedactURLs(in); got != want {
+			t.Errorf("%q: got %q; want %q", in, got, want)
+		}
+	}
+
+	// A URL that is not one that can be read is not repeated either
+	for _, arg := range []string{"https://me@corp.com:s3cret@/a/b.git", "https://me@corp.com:s3cret@github.com:badport/a/b.git"} {
+		_, err := ParseRepoRef(arg, "", nil)
+		if err == nil || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("%s: err = %v", arg, err)
+		}
+	}
+}
+
+func TestParseRepoRef_SelectsTheSourceOfTheNamespace(t *testing.T) {
+	// Two instances of one host, by port, each with a group
+	srcs := []sources.Source{
+		{Source: "gitlab/other", HostName: "git.example.com:8442", Path: "o"},
+		{Source: "gitlab/acme", HostName: "git.example.com:8443", Path: "a"},
+	}
+
+	// An ssh URL has no port: the group says which
+	ref := mustRef(t, "git@git.example.com:acme/backend/api.git", "", srcs)
+	if ref.Host != "git.example.com:8443" || ref.Source == nil || ref.Source.Source != "gitlab/acme" {
+		t.Fatalf("ref = %+v", ref)
+	}
+	if ref.ProjectName() != "backend/api" || ref.ProjectPath(ref.ProjectName()) != "a/backend/api" {
+		t.Errorf("name = %q, path = %q", ref.ProjectName(), ref.ProjectPath(ref.ProjectName()))
+	}
+
+	// The base path of an instance goes before the root of its host
+	srcs = []sources.Source{
+		{Source: "gitlab/gitlab", HostName: "git.example.com", Path: "root"},
+		{Source: "gitlab/acme", HostName: "git.example.com/gitlab", Path: "base"},
+	}
+	ref = mustRef(t, "https://git.example.com/gitlab/acme/api.git", "", srcs)
+	if ref.Host != "git.example.com/gitlab" || ref.Path != "acme/api" || ref.Source == nil || ref.Source.Source != "gitlab/acme" {
+		t.Fatalf("base path: ref = %+v", ref)
+	}
+
+	// A source of the host goes before one of no host
+	srcs = []sources.Source{
+		{Source: "gitlab/acme", Path: "default"},
+		{Source: "gitlab/acme", HostName: "git.example.com", Path: "self"},
+	}
+	ref = mustRef(t, "https://git.example.com/acme/api.git", "", srcs)
+	if ref.Source == nil || ref.Source.Path != "self" {
+		t.Fatalf("explicit host: ref = %+v", ref)
+	}
+}
+
+func TestParseRepoRef_SourceOfNoHostIsOfTheDefaultHost(t *testing.T) {
+	srcs := []sources.Source{{Source: "gitlab/acme", Path: "work"}}
+
+	// gitlab.com is the host of a source of no host
+	ref := mustRef(t, "https://gitlab.com/acme/api.git", "", srcs)
+	if ref.Source == nil || ref.ProjectPath("api") != "work/api" {
+		t.Errorf("gitlab.com: ref = %+v", ref)
+	}
+
+	// A self-hosted instance with a group of the same name is not of it
+	ref = mustRef(t, "https://git.example.com/acme/api.git", "gitlab", srcs)
+	if ref.Source != nil || ref.ProjectPath("api") != "api" {
+		t.Errorf("self-hosted: ref = %+v", ref)
+	}
+}
+
+func TestParseRepoRef_SSHEndpointsOfPublicHosts(t *testing.T) {
+	srcs := []sources.Source{{Source: "gitlab/acme", Path: "gl"}, {Source: "github/acme", Path: "gh"}}
+
+	for arg, want := range map[string]struct{ host, name, path string }{
+		"ssh://git@altssh.gitlab.com:443/acme/backend/api.git": {"gitlab.com", "backend/api", "gl/backend/api"},
+		"ssh://git@ssh.github.com:443/acme/api.git":            {"github.com", "api", "gh/api"},
+	} {
+		ref := mustRef(t, arg, "", srcs)
+		if ref.Host != want.host || ref.Source == nil || ref.ProjectName() != want.name || ref.ProjectPath(ref.ProjectName()) != want.path {
+			t.Errorf("%s: ref = %+v, name = %q", arg, ref, ref.ProjectName())
+		}
+	}
+}
+
+func TestParseRepoRef_OlderAzureDevOpsURLs(t *testing.T) {
+	srcs := []sources.Source{{Source: "ado/acme/main", Path: "az"}}
+
+	for _, arg := range []string{
+		"https://acme.visualstudio.com/main/_git/alpha",
+		"https://acme.visualstudio.com/DefaultCollection/main/_git/alpha",
+		"https://acme@dev.azure.com/acme/main/_git/alpha",
+		"org@vs-ssh.visualstudio.com:v3/acme/main/alpha",
+	} {
+		for _, provider := range []string{"", "ado"} {
+			ref := mustRef(t, arg, provider, srcs)
+			if ref.Provider != "ado" || ref.Path != "acme/main/alpha" || ref.Source == nil || ref.ProjectPath("alpha") != "az/alpha" {
+				t.Errorf("%s (%q): ref = %+v", arg, provider, ref)
+			}
+		}
+	}
+
+	// The project of the name of the repository is not in the URL
+	if ref := mustRef(t, "https://acme.visualstudio.com/_git/alpha", "", nil); ref.Path != "acme/alpha/alpha" {
+		t.Errorf("no project: path = %q", ref.Path)
+	}
+}
+
+func TestParseRepoRef_GitHubEnterpriseWithAPort(t *testing.T) {
+	ref := mustRef(t, "https://ghe.corp.com:8443/acme/api.git", "github", nil)
+	if ref.Host != "ghe.corp.com:8443" {
+		t.Errorf("host = %q", ref.Host)
+	}
+}
+
+func TestAddSettings_Wants_AzureDevOps(t *testing.T) {
+	none, topics, visibility := []string{}, []string{"topics"}, []string{"visibility"}
+	ado := RepoRef{Provider: "ado"}
+
+	// A repository of Azure DevOps has no description and no topics
+	for name, tt := range map[string]struct {
+		s                    AddSettings
+		descGiven, tagsGiven bool
+		want                 bool
+	}{
+		"defaults":            {AddSettings{}, false, false, true},
+		"tags given":          {AddSettings{}, false, true, false},
+		"no tags written":     {AddSettings{Defaults: SourceDefaults{TagsFrom: &none}}, false, false, false},
+		"only topics written": {AddSettings{Defaults: SourceDefaults{TagsFrom: &topics}}, false, false, false},
+		"visibility written":  {AddSettings{Defaults: SourceDefaults{TagsFrom: &visibility}}, true, false, true},
+	} {
+		if got := tt.s.Wants(ado, tt.descGiven, tt.tagsGiven); got != tt.want {
+			t.Errorf("%s: Wants = %v; want %v", name, got, tt.want)
+		}
+	}
+
+	// The others have a description and topics
+	if !(AddSettings{Defaults: SourceDefaults{TagsFrom: &none}}).Wants(RepoRef{Provider: "github"}, false, false) {
+		t.Error("github: the description is wanted")
+	}
+	if !(AddSettings{Defaults: SourceDefaults{TagsFrom: &topics}}).Wants(RepoRef{Provider: "github"}, true, false) {
+		t.Error("github: topics are wanted")
+	}
+}
+
+func TestCheckProjectPath_Name(t *testing.T) {
+	path := writeConfig(t, "projects:\n")
+	if err := CheckProjectPath(path, Project{Name: "it's", Path: "x"}, nil); err == nil {
+		t.Error("a name with a quote: expected an error")
+	}
+}
+
+func TestValidProvider(t *testing.T) {
+	for _, name := range Providers {
+		if !ValidProvider(name) {
+			t.Errorf("%s is a provider", name)
+		}
+	}
+	if ValidProvider("gitlabb") || ValidProvider("") {
+		t.Error("not a provider")
+	}
+}

@@ -3,7 +3,7 @@ Name: Add a project to an empty flow mapping of projects
 WantErr: false
 Cmd:
 printf 'projects: {} # none yet\ntasks: {}\n' > mani.yaml;
-mani project add git@github.com:org/new-repo.git --no-fetch --color=false
+mani project add git@github.com:org/new-repo.git --no-fetch --sync=false --color=false
 
 
 ---

@@ -2,7 +2,7 @@ Index: 15
 Name: The credentials of a URL are not printed in a warning
 WantErr: false
 Cmd:
-mani add https://user:secret@github.com/acme/missing.git --color=false
+mani add https://user:secret@github.com/acme/missing.git --sync=false --color=false
 
 ---
 warning: the description and tags of https://***@github.com/acme/missing.git are not fetched: acme/missing was not found, or the account that its CLI is logged in as can't see it: gh api --hostname github.com /repos/acme/missing: gh mock: unhandled invocation: gh api --hostname github.com /repos/acme/missing

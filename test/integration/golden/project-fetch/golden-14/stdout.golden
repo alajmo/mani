@@ -2,7 +2,7 @@ Index: 14
 Name: A URL of a self-hosted GitLab with a port is of its source, and named as a refresh names it
 WantErr: false
 Cmd:
-mani add https://git.example.com:8443/acme/backend/api.git --color=false
+mani add https://git.example.com:8443/acme/backend/api.git --sync=false --color=false
 
 ---
 Added project `backend/api` to /home/test/test/tmp/golden/project-fetch/golden-14/mani.yaml

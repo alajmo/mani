@@ -702,9 +702,11 @@ follows its group after a `/`. On ADO the organization may be followed by a
 start with `-`, `.` or `_`, doesn't end with `.`, and has at most 64
 characters.
 
-Multiple entries are allowed; `mani refresh` iterates all of them. The block
-is ignored by every command other than `refresh`. See
-[`mani refresh`](commands.md#refresh) for refresh semantics.
+Multiple entries are allowed; `mani refresh` iterates all of them.
+`mani project add` and `mani add` read the block as well, to give a repository
+the `path`, `protocol`, `tags_from` and `fetch_desc` of its source, and to tell
+the provider of a self-hosted URL by its `host`. Every other command ignores it.
+See [`mani refresh`](commands.md#refresh) for refresh semantics.
 
 Provider CLIs are required:
 

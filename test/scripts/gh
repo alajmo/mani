@@ -30,7 +30,7 @@ case "$args" in
 ]
 JSON
     ;;
-  *"/repos/acme/alpha")
+  *"/repos/acme/alpha"|*"/repos/acme/Alpha")
     cat <<'JSON'
 {"name":"alpha","ssh_url":"git@github.com:acme/alpha.git","clone_url":"https://github.com/acme/alpha.git","description":"Alpha service","default_branch":"main","visibility":"public","archived":false,"fork":false,"topics":["go","api"]}
 JSON

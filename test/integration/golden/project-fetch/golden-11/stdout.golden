@@ -2,8 +2,8 @@ Index: 11
 Name: A setting that is not valid does not stop a URL from being added
 WantErr: false
 Cmd:
-mani add https://github.com/acme/beta.git --desc "given" --tags given --color=false;
-mani add https://github.com/acme/alpha.git --color=false
+mani add https://github.com/acme/beta.git --desc "given" --tags given --sync=false --color=false;
+mani add https://github.com/acme/alpha.git --sync=false --color=false
 
 
 ---

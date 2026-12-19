@@ -2,7 +2,7 @@ Index: 7
 Name: A repository that exists is not fetched
 WantErr: true
 Cmd:
-mani add acme/alpha --name existing --color=false
+mani add acme/alpha --name existing --sync=false --color=false
 
 ---
 error: project `existing` already exists

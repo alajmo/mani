@@ -87,14 +87,28 @@ func readSourceDefaults(doc *yaml.Node) (SourceDefaults, error) {
 // Wants reports whether the settings give the project of the repository
 // anything from its provider: a description that isn't given, or tags that
 // aren't given and that its source writes. It is false for a project of which
-// everything is given, or that the settings leave empty.
+// everything is given, or that the settings leave empty. An Azure DevOps
+// repository has no description and no topics, so only its archived, fork and
+// visibility tags are something to ask for.
 func (s AddSettings) Wants(ref RepoRef, descGiven, tagsGiven bool) bool {
 	var src sources.Source
 	if ref.Source != nil {
 		src = *ref.Source
 	}
 	src = s.Defaults.Apply(src)
-	return !descGiven && src.FetchesDesc() || !tagsGiven && len(src.TagKinds()) > 0
+
+	if !descGiven && src.FetchesDesc() && ref.Provider != "ado" {
+		return true
+	}
+	if tagsGiven {
+		return false
+	}
+	for _, kind := range src.TagKinds() {
+		if kind != "topics" || ref.Provider != "ado" {
+			return true
+		}
+	}
+	return false
 }
 
 // ReadAddSettings reads the settings that fetch the metadata of a repository
@@ -207,6 +221,12 @@ func providerOf(name string) (provider, host string, ok bool) {
 	return "", "", false
 }
 
+// ValidProvider reports whether name is one of Providers.
+func ValidProvider(name string) bool {
+	_, _, ok := providerOf(name)
+	return ok
+}
+
 // ParseRepoRef reads the argument of `mani project add`: the URL of a
 // repository, or <owner>/<name> (with the subgroups of GitLab between, and
 // <org>/<project>/<name> on Azure DevOps) of a repository of a source of the
@@ -234,10 +254,14 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 		}
 		path := u.path
 
-		if src, rest, ok := sourceOfURL(u, srcs, ref.Provider); ok {
+		var chosen *sources.Source
+		if src, rest, owned, ok := sourceOfURL(u, srcs, ref.Provider); ok {
 			// A source of a host is of its port and base path as well: the
 			// path of the repository is what follows them
 			ref.Provider, ref.Host, path = src.Provider(), src.Host(), rest
+			if owned {
+				chosen = &src
+			}
 		} else {
 			// A host that is known tells its provider, unless it is given
 			known, ok := "", true
@@ -251,7 +275,12 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 			case "dev.azure.com", "ssh.dev.azure.com", "vs-ssh.visualstudio.com":
 				known = "ado"
 			default:
-				ok = false
+				// acme.visualstudio.com is an older URL of Azure DevOps
+				if strings.HasSuffix(u.host, ".visualstudio.com") {
+					known = "ado"
+				} else {
+					ok = false
+				}
 			}
 			if ref.Provider == "" && ok {
 				ref.Provider = known
@@ -268,12 +297,13 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 			case "github":
 				// The host is kept also when it is github.com: gh would
 				// otherwise use the one of GH_HOST
-				ref.Host = u.host
+				ref.Host = u.apiHost("github")
 			default:
 				ref.Host = u.apiHost(ref.Provider)
 			}
 		}
 		ref.Path = path
+		ref.Source = chosen
 	} else {
 		path := strings.TrimSuffix(strings.Trim(arg, "/"), ".git")
 		if ref.Provider == "" {
@@ -292,15 +322,24 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 	}
 
 	// The source of the repository gives its tags, description, protocol and
-	// path, and the host that it is on
-	for i := range srcs {
-		s := srcs[i]
-		if s.Provider() == ref.Provider && ownsRepo(s, ref.Path) && sourceOnHost(s, ref) {
-			ref.Source = &s
-			if ref.Host == "" {
-				ref.Host = s.Host()
+	// path, and the host that it is on: one of the host of the repository goes
+	// before one of no host
+	if ref.Source == nil {
+		for _, explicit := range []bool{true, false} {
+			for i := range srcs {
+				s := srcs[i]
+				if (s.Host() != "") != explicit || s.Provider() != ref.Provider || !ownsRepo(s, ref.Path) || !sourceOnHost(s, ref) {
+					continue
+				}
+				ref.Source = &s
+				if ref.Host == "" {
+					ref.Host = s.Host()
+				}
+				break
 			}
-			break
+			if ref.Source != nil {
+				break
+			}
 		}
 	}
 
@@ -308,19 +347,26 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 }
 
 // sourceOnHost reports whether the source is of the host that the repository is
-// on. A source of no host is of the default host of its provider's CLI, which
-// is github.com on GitHub: a repository of another GitHub host is not of it.
-// A GitLab or Gitea source of no host is of the instance that its CLI is set
-// to, which isn't known here, so it is taken for the one of the repository.
+// on. A source of no host is of the default host of its provider: github.com,
+// gitlab.com or codeberg.org. A repository of another host, a self-hosted
+// instance, is of a source that names it with a `host:`.
 func sourceOnHost(s sources.Source, ref RepoRef) bool {
 	switch {
 	case ref.Host == "":
 		return true
-	case s.Host() == "":
-		// A GitHub source is of github.com
-		return ref.Provider != "github" || strings.EqualFold(ref.Host, "github.com")
+	case s.Host() != "":
+		return strings.EqualFold(s.Host(), ref.Host)
 	}
-	return strings.EqualFold(s.Host(), ref.Host)
+	switch ref.Provider {
+	case "github":
+		return strings.EqualFold(ref.Host, "github.com")
+	case "gitlab":
+		return strings.EqualFold(ref.Host, "gitlab.com")
+	case "gitea":
+		// A source of no host is of the default instance of gt
+		return strings.EqualFold(ref.Host, "codeberg.org")
+	}
+	return true
 }
 
 // ownsRepo reports whether the repository at path is in the namespace of the
@@ -388,6 +434,11 @@ func splitRepoURL(raw string) (repoURL, error) {
 		u.host, u.hostport, path = hostPart, hostPart, p
 	}
 	u.host, u.hostport = strings.ToLower(u.host), strings.ToLower(u.hostport)
+	// A public host's ssh endpoint on port 443 (altssh.gitlab.com,
+	// ssh.github.com) is of that host, as `mani refresh` takes it
+	if h := instanceHost(u.host); h != u.host {
+		u.host, u.hostport = h, h
+	}
 	u.path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
 	if u.host == "" || u.path == "" {
 		return u, bad
@@ -415,22 +466,38 @@ func (u repoURL) apiHost(provider string) string {
 // has to start with them, and the repository is what follows. An ssh URL has
 // neither, and is matched by the name of the host alone. provider, when not
 // empty, leaves out the sources of other providers.
-func sourceOfURL(u repoURL, srcs []sources.Source, provider string) (sources.Source, string, bool) {
+//
+// Of the sources of the host, one that has the namespace of the repository
+// (its group) wins, and then the one with the longest host: the base path
+// (git.example.com/gitlab) over the root of the host. The source is returned
+// also when it doesn't have the namespace, as it says which provider the host
+// is of: owned says whether it does.
+func sourceOfURL(u repoURL, srcs []sources.Source, provider string) (src sources.Source, rest string, owned, ok bool) {
 	for _, s := range srcs {
 		spec := s.Host()
 		if spec == "" || provider != "" && s.Provider() != provider {
 			continue
 		}
+
+		var r string
 		if u.web {
 			full := u.hostport + "/" + u.path
-			if len(full) > len(spec)+1 && strings.EqualFold(full[:len(spec)+1], spec+"/") {
-				return s, full[len(spec)+1:], true
+			if len(full) <= len(spec)+1 || !strings.EqualFold(full[:len(spec)+1], spec+"/") {
+				continue
 			}
+			r = full[len(spec)+1:]
 		} else if strings.EqualFold(hostnameOf(spec), u.host) {
-			return s, u.path, true
+			r = u.path
+		} else {
+			continue
+		}
+
+		o := ownsRepo(s, r)
+		if !ok || o && !owned || o == owned && len(spec) > len(src.Host()) {
+			src, rest, owned, ok = s, r, o, true
 		}
 	}
-	return sources.Source{}, "", false
+	return src, rest, owned, ok
 }
 
 // hostnameOf returns the name of the host of a source's host, without its port
@@ -443,8 +510,10 @@ func hostnameOf(spec string) string {
 	return spec
 }
 
-// credentials matches the user and password of a URL (https://user:pass@host).
-var credentials = regexp.MustCompile(`(://)[^/\s@]*@`)
+// credentials matches the user and password of a URL (https://user:pass@host),
+// up to the last @ of its authority: a user may be an email address, whose @ is
+// not escaped.
+var credentials = regexp.MustCompile(`(://)[^/\s]*@`)
 
 // RedactURLs returns s without the user and password of the URLs in it, so that
 // a message doesn't print a secret that was put in a URL.
@@ -454,24 +523,37 @@ func RedactURLs(s string) string {
 
 // adoPath turns the path of an Azure DevOps URL into <org>/<project>/<name>:
 //
-//	https://dev.azure.com/org/project/_git/repo     -> org/project/repo
-//	https://dev.azure.com/org/_git/repo             -> org/repo/repo
-//	git@ssh.dev.azure.com:v3/org/project/repo       -> org/project/repo
+//	https://dev.azure.com/org/project/_git/repo        -> org/project/repo
+//	https://dev.azure.com/org/_git/repo                -> org/repo/repo
+//	https://org.visualstudio.com/project/_git/repo     -> org/project/repo
+//	https://org.visualstudio.com/DefaultCollection/project/_git/repo
+//	                                                   -> org/project/repo
+//	git@ssh.dev.azure.com:v3/org/project/repo          -> org/project/repo
 func adoPath(host, path string) (string, error) {
 	if unescaped, err := url.PathUnescape(path); err == nil {
 		path = unescaped
 	}
-	if host == "dev.azure.com" {
-		owner, name, found := strings.Cut(path, "/_git/")
-		if !found {
-			return "", fmt.Errorf("%q is not an Azure DevOps repository: it takes https://dev.azure.com/<org>/<project>/_git/<name>", path)
-		}
-		if !strings.Contains(owner, "/") {
-			owner += "/" + name
-		}
-		return owner + "/" + name, nil
+	if host == "ssh.dev.azure.com" || host == "vs-ssh.visualstudio.com" {
+		return strings.TrimPrefix(path, "v3/"), nil
 	}
-	return strings.TrimPrefix(path, "v3/"), nil
+
+	// The organization of an older URL is its host
+	if org, ok := strings.CutSuffix(host, ".visualstudio.com"); ok {
+		if len(path) > len("DefaultCollection/") && strings.EqualFold(path[:len("DefaultCollection/")], "DefaultCollection/") {
+			path = path[len("DefaultCollection/"):]
+		}
+		path = org + "/" + path
+	}
+
+	owner, name, found := strings.Cut(path, "/_git/")
+	if !found {
+		return "", fmt.Errorf("%q is not an Azure DevOps repository: it takes https://dev.azure.com/<org>/<project>/_git/<name>", path)
+	}
+	// The project of a repository of the name of its own is not in the URL
+	if !strings.Contains(owner, "/") {
+		owner += "/" + name
+	}
+	return owner + "/" + name, nil
 }
 
 // CheckRefCLI returns an error if the CLI of the provider is not installed.

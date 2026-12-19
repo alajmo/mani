@@ -75,11 +75,17 @@ func AddProject(configPath string, p Project, configured []Project) error {
 	return writeValidatedConfig(configPath, raw, ydoc.Bytes(), []Project{p}, nil)
 }
 
-// CheckProjectPath returns an error if the directory of p is the one of a
-// project of the config, or of one that it imports. It is what AddProject
-// checks, so that a project that it would refuse is known before anything is
-// fetched for it. configured is as for AddProject.
+// CheckProjectPath returns an error if the name of p is not one that a project
+// can have, or its directory is the one of a project of the config, or of one
+// that it imports. It is what AddProject checks, so that a project that it
+// would refuse is known before anything is fetched for it. configured is as for AddProject.
 func CheckProjectPath(configPath string, p Project, configured []Project) error {
+	if strings.TrimSpace(p.Name) == "" {
+		return errors.New("a project name is required")
+	}
+	if invalid := checkProjectName(p.Name); invalid != nil {
+		return invalid
+	}
 	configPath, raw, err := readConfigFile(configPath)
 	if err != nil {
 		return err

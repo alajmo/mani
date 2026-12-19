@@ -5,7 +5,7 @@ Cmd:
 (mkdir -p "joe's-tools" && cd "joe's-tools" && git init -b main && git remote add origin https://github.com/joe/tools && touch empty);
 (mkdir -p web && cd web && git init -b main && git remote add origin https://github.com/me/web && touch empty);
 mani refresh --color=false;
-mani project add https://github.com/joe/tools --name joes-tools --path "joe's-tools" --no-fetch;
+mani project add https://github.com/joe/tools --name joes-tools --path "joe's-tools" --no-fetch --sync=false;
 mani project rm web --force;
 mani refresh --color=false;
 rm -rf "joe's-tools"

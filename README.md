@@ -179,6 +179,9 @@ mani project add org/my-repo
 # `mani add` is a shortcut for `mani project add`
 mani add org/my-repo
 
+# The project is cloned after it is added: --sync=false only edits mani.yaml
+mani add org/my-repo --sync=false
+
 mani project add my-repo --url git@github.com:org/my-repo.git --tags backend
 mani project rm my-repo
 
