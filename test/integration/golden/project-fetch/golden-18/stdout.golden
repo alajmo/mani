@@ -1,0 +1,8 @@
+Index: 18
+Name: An ssh host alias with a path is a name, which needs a url
+WantErr: true
+Cmd:
+mani add work:acme/api --color=false
+
+---
+error: a project url is required — pass a repository URL as the argument, or a name with --url

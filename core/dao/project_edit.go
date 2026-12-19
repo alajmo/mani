@@ -60,12 +60,8 @@ func AddProject(configPath string, p Project, configured []Project) error {
 	if projects != nil && projects.Entry(p.Name) != nil {
 		return &core.ProjectAlreadyExists{Name: p.Name}
 	}
-	if owner, ok := projectAtPath(configPath, raw, p, configured); ok {
-		inUse := &core.ProjectPathInUse{Path: displayPath(p), Project: owner.Name}
-		if owner.context != "" && filepath.Clean(owner.context) != filepath.Clean(configPath) {
-			inUse.Config = owner.context
-		}
-		return inUse
+	if err := projectPathInUse(configPath, raw, p, configured); err != nil {
+		return err
 	}
 
 	block, fields := indentSteps(ydoc, projects)
@@ -77,6 +73,31 @@ func AddProject(configPath string, p Project, configured []Project) error {
 	}
 
 	return writeValidatedConfig(configPath, raw, ydoc.Bytes(), []Project{p}, nil)
+}
+
+// CheckProjectPath returns an error if the directory of p is the one of a
+// project of the config, or of one that it imports. It is what AddProject
+// checks, so that a project that it would refuse is known before anything is
+// fetched for it. configured is as for AddProject.
+func CheckProjectPath(configPath string, p Project, configured []Project) error {
+	configPath, raw, err := readConfigFile(configPath)
+	if err != nil {
+		return err
+	}
+	return projectPathInUse(configPath, raw, p, configured)
+}
+
+// projectPathInUse returns the error of a directory that another project has.
+func projectPathInUse(configPath string, raw []byte, p Project, configured []Project) error {
+	owner, ok := projectAtPath(configPath, raw, p, configured)
+	if !ok {
+		return nil
+	}
+	inUse := &core.ProjectPathInUse{Path: displayPath(p), Project: owner.Name}
+	if owner.context != "" && filepath.Clean(owner.context) != filepath.Clean(configPath) {
+		inUse.Config = owner.context
+	}
+	return inUse
 }
 
 // projectAtPath returns the project whose directory is the one that p would

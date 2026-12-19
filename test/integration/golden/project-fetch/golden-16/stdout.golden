@@ -1,0 +1,8 @@
+Index: 16
+Name: A directory that another project has is known before the provider is asked
+WantErr: true
+Cmd:
+mani add acme/alpha --path existing --color=false
+
+---
+error: the path `existing` is the directory of project `existing`: pass another --path

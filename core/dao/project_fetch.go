@@ -270,7 +270,7 @@ func ParseRepoRef(arg, provider string, srcs []sources.Source) (RepoRef, error) 
 				// otherwise use the one of GH_HOST
 				ref.Host = u.host
 			default:
-				ref.Host = u.hostport
+				ref.Host = u.apiHost(ref.Provider)
 			}
 		}
 		ref.Path = path
@@ -356,6 +356,7 @@ type repoURL struct {
 	hostport string // the host with its port, in lower case (git.example.com:8443)
 	path     string // the path of the repository, with the base path of the instance, without .git
 	web      bool   // an http(s) URL, which has the port and base path of the instance
+	scheme   string // http or https, of a web URL
 }
 
 // splitRepoURL takes a git URL apart. The case of the path is kept.
@@ -372,6 +373,9 @@ func splitRepoURL(raw string) (repoURL, error) {
 		}
 		u.host, u.hostport, path = parsed.Hostname(), parsed.Host, parsed.Path
 		u.web = parsed.Scheme == "http" || parsed.Scheme == "https"
+		if u.web {
+			u.scheme = parsed.Scheme
+		}
 	} else {
 		// scp-like: [user@]host:path
 		hostPart, p, found := strings.Cut(raw, ":")
@@ -389,6 +393,20 @@ func splitRepoURL(raw string) (repoURL, error) {
 		return u, bad
 	}
 	return u, nil
+}
+
+// apiHost returns the host that the API of an instance is asked on: of an http(s)
+// URL its host with its port, and else its host alone, as the port of an ssh
+// URL is the one of ssh. An instance of Gitea that is not served over TLS has
+// the scheme with it, as gt takes it (http://gitea.lan:3000).
+func (u repoURL) apiHost(provider string) string {
+	if !u.web {
+		return u.host
+	}
+	if provider == "gitea" && u.scheme == "http" {
+		return "http://" + u.hostport
+	}
+	return u.hostport
 }
 
 // sourceOfURL returns the source that the URL is of, by its host, and the path

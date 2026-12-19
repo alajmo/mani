@@ -632,7 +632,8 @@ added without them, and a warning says why. A URL of a host that isn't one of
 a provider's (Bitbucket, a plain git server) is added without a warning: say its
 provider with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or
 list it in 'sources:' with a 'host:' (with its port and base path, as in
-git.example.com:8443 or git.example.com/gitlab, when it has them). A tag that can't be written to the
+git.example.com:8443 or git.example.com/gitlab, when it has them).
+A Gitea or Forgejo instance served over http is fetched over http. A tag that can't be written to the
 config is left out, with a warning.
 
 The name and directory of the project don't depend on the fetch: they are the
@@ -686,7 +687,7 @@ project add <name|url|owner/repo> [flags]
       --name string       project name (defaults to the repo name derived from a URL argument)
       --no-fetch          don't fetch the description and tags from the provider
       --path string       local directory path, relative to project_dir (defaults to the project name, under the path of its source)
-      --provider string   provider of the repository, for a self-hosted host or an <owner>/<repo> of none of the sources: github, gitlab, gitea, forgejo, codeberg or ado
+      --provider string   provider of a URL or an <owner>/<repo>, for a self-hosted host or a repository of none of the sources: github, gitlab, gitea, forgejo, codeberg or ado
       --tags string       comma-separated tags (instead of the ones fetched)
       --url string        git repository URL (cloned on next sync)
 ```
@@ -876,7 +877,8 @@ added without them, and a warning says why. A URL of a host that isn't one of
 a provider's (Bitbucket, a plain git server) is added without a warning: say its
 provider with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or
 list it in 'sources:' with a 'host:' (with its port and base path, as in
-git.example.com:8443 or git.example.com/gitlab, when it has them). A tag that can't be written to the
+git.example.com:8443 or git.example.com/gitlab, when it has them).
+A Gitea or Forgejo instance served over http is fetched over http. A tag that can't be written to the
 config is left out, with a warning.
 
 The name and directory of the project don't depend on the fetch: they are the
@@ -930,7 +932,7 @@ add <name|url|owner/repo> [flags]
       --name string       project name (defaults to the repo name derived from a URL argument)
       --no-fetch          don't fetch the description and tags from the provider
       --path string       local directory path, relative to project_dir (defaults to the project name, under the path of its source)
-      --provider string   provider of the repository, for a self-hosted host or an <owner>/<repo> of none of the sources: github, gitlab, gitea, forgejo, codeberg or ado
+      --provider string   provider of a URL or an <owner>/<repo>, for a self-hosted host or a repository of none of the sources: github, gitlab, gitea, forgejo, codeberg or ado
       --tags string       comma-separated tags (instead of the ones fetched)
       --url string        git repository URL (cloned on next sync)
 ```

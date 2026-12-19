@@ -127,6 +127,27 @@ func TestProjectFetch(t *testing.T) {
 			TestCmd:    "mani add https://user:secret@github.com/acme/missing.git --color=false",
 			WantErr:    false,
 		},
+
+		{
+			TestName:   "A directory that another project has is known before the provider is asked",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani add acme/alpha --path existing --color=false",
+			WantErr:    true,
+		},
+
+		{
+			TestName:   "A name with --url is not fetched, so --provider is an error",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani project add api --url https://git.example.com/team/api.git --provider gitlab --color=false",
+			WantErr:    true,
+		},
+
+		{
+			TestName:   "An ssh host alias with a path is a name, which needs a url",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani add work:acme/api --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

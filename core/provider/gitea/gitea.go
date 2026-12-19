@@ -66,7 +66,7 @@ func GitProtocol(ctx context.Context, host string, run Runner) (string, error) {
 	}
 	args := []string{"config", "get", "git_protocol"}
 	if host != "" {
-		args = append(args, "--host", "https://"+host)
+		args = append(args, "--host", hostURL(host))
 	}
 	out, err := run(ctx, args...)
 	if err != nil {
@@ -217,12 +217,22 @@ func truncate(repos []Repo, limit int, excludes func(name string, topics []strin
 	return repos
 }
 
+// hostURL returns the URL of the instance of a host: https, unless the host
+// has a scheme of its own (http://gitea.lan:3000), as an instance that isn't
+// served over TLS has.
+func hostURL(host string) string {
+	if strings.Contains(host, "://") {
+		return host
+	}
+	return "https://" + host
+}
+
 // withHost returns run, with the `gt api` requests made to the instance of a
 // host. gt uses the account that it has for that instance.
 func withHost(run Runner, host string) Runner {
 	return func(ctx context.Context, args ...string) ([]byte, error) {
 		if len(args) > 0 && args[0] == "api" {
-			args = append([]string{"api", "--host", "https://" + host}, args[1:]...)
+			args = append([]string{"api", "--host", hostURL(host)}, args[1:]...)
 		}
 		return run(ctx, args...)
 	}

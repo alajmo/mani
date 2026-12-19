@@ -48,7 +48,8 @@ added without them, and a warning says why. A URL of a host that isn't one of
 a provider's (Bitbucket, a plain git server) is added without a warning: say its
 provider with --provider (gitlab, gitea, forgejo, codeberg, github or ado), or
 list it in 'sources:' with a 'host:' (with its port and base path, as in
-git.example.com:8443 or git.example.com/gitlab, when it has them). A tag that can't be written to the
+git.example.com:8443 or git.example.com/gitlab, when it has them).
+A Gitea or Forgejo instance served over http is fetched over http. A tag that can't be written to the
 config is left out, with a warning.
 
 The name and directory of the project don't depend on the fetch: they are the
@@ -99,6 +100,9 @@ The project is appended to the 'projects:' mapping and cloned on the next
 
 			if isURL && url != "" {
 				core.CheckIfError(fmt.Errorf("url given both as the argument and --url; pass just one"))
+			}
+			if provider != "" && !isURL && !shorthand {
+				core.CheckIfError(fmt.Errorf("--provider is for a URL, or an <owner>/<repo>: a name with --url is not fetched"))
 			}
 			if shorthand && noFetch {
 				core.CheckIfError(fmt.Errorf("%q is a repository of a provider, which --no-fetch doesn't ask: pass its URL", arg))
@@ -178,6 +182,7 @@ The project is appended to the 'projects:' mapping and cloned on the next
 			if _, err := config.GetProject(p.Name); err == nil {
 				core.CheckIfError(&core.ProjectAlreadyExists{Name: p.Name})
 			}
+			core.CheckIfError(dao.CheckProjectPath(config.Path, p, config.ProjectList))
 
 			if ref != nil && wantFetch {
 				keepURL := ""
@@ -218,7 +223,7 @@ The project is appended to the 'projects:' mapping and cloned on the next
 	cmd.Flags().StringVar(&url, "url", "", "git repository URL (cloned on next sync)")
 	cmd.Flags().StringVar(&desc, "desc", "", "project description (instead of the one fetched)")
 	cmd.Flags().StringVar(&tags, "tags", "", "comma-separated tags (instead of the ones fetched)")
-	cmd.Flags().StringVar(&provider, "provider", "", "provider of the repository, for a self-hosted host or an <owner>/<repo> of none of the sources: github, gitlab, gitea, forgejo, codeberg or ado")
+	cmd.Flags().StringVar(&provider, "provider", "", "provider of a URL or an <owner>/<repo>, for a self-hosted host or a repository of none of the sources: github, gitlab, gitea, forgejo, codeberg or ado")
 	cmd.Flags().BoolVar(&noFetch, "no-fetch", false, "don't fetch the description and tags from the provider")
 
 	return &cmd
@@ -246,7 +251,9 @@ func splitTags(s string) []string {
 // isRepoShorthand reports whether arg is <owner>/<repo> of a provider, and not
 // a path of the file system (./libs/x, ../x, /srv/x, ~/x).
 func isRepoShorthand(arg string) bool {
-	if !strings.Contains(arg, "/") || strings.ContainsAny(arg, `\`) {
+	// A : or @ is of a URL, or of an ssh host alias (work:owner/repo), which is
+	// a name
+	if !strings.Contains(arg, "/") || strings.ContainsAny(arg, `\:@`) {
 		return false
 	}
 	return !strings.HasPrefix(arg, ".") && !strings.HasPrefix(arg, "/") && !strings.HasPrefix(arg, "~")

@@ -2,10 +2,12 @@ package dao
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/alajmo/mani/core"
 	"github.com/alajmo/mani/core/provider/github"
 	"github.com/alajmo/mani/core/sources"
 )
@@ -296,5 +298,52 @@ func TestAddSettings_Wants(t *testing.T) {
 		if got := tt.s.Wants(tt.ref, tt.descGiven, tt.tagsGiven); got != tt.want {
 			t.Errorf("%s: Wants = %v; want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestParseRepoRef_APIHost(t *testing.T) {
+	for _, tt := range []struct {
+		arg, provider, host string
+	}{
+		// The port of an https URL is the one of the instance
+		{"https://git.example.com:8443/group/repo.git", "gitlab", "git.example.com:8443"},
+		{"https://gitea.example.com:8443/team/repo.git", "gitea", "gitea.example.com:8443"},
+
+		// The port of an ssh URL is the one of ssh, and not of the API
+		{"ssh://git@git.example.com:2222/group/repo.git", "gitlab", "git.example.com"},
+		{"ssh://git@gitlab.com:22/group/repo.git", "", "gitlab.com"},
+		{"ssh://git@gitea.example.com:2222/team/repo.git", "gitea", "gitea.example.com"},
+		{"git@git.example.com:group/repo.git", "gitlab", "git.example.com"},
+
+		// An instance of Gitea that is served over http says so
+		{"http://gitea.lan:3000/team/repo.git", "gitea", "http://gitea.lan:3000"},
+		{"https://gitea.lan:3000/team/repo.git", "gitea", "gitea.lan:3000"},
+	} {
+		ref, err := ParseRepoRef(tt.arg, tt.provider, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", tt.arg, err)
+		}
+		if ref.Host != tt.host {
+			t.Errorf("%s: host = %q; want %q", tt.arg, ref.Host, tt.host)
+		}
+	}
+}
+
+func TestCheckProjectPath(t *testing.T) {
+	path := writeConfig(t, "projects:\n  alpha:\n    url: git@github.com:acme/alpha.git\n    path: libs/alpha\n")
+
+	err := CheckProjectPath(path, Project{Name: "other", Path: "libs/alpha"}, nil)
+	var inUse *core.ProjectPathInUse
+	if !errors.As(err, &inUse) || inUse.Project != "alpha" {
+		t.Fatalf("err = %v; expected the path of alpha to be in use", err)
+	}
+
+	if err := CheckProjectPath(path, Project{Name: "other", Path: "libs/other"}, nil); err != nil {
+		t.Errorf("a free path: %v", err)
+	}
+
+	// AddProject refuses what it says is in use
+	if err := AddProject(path, Project{Name: "other", Path: "libs/alpha", URL: "git@github.com:acme/o.git"}, nil); !errors.As(err, &inUse) {
+		t.Errorf("AddProject: err = %v", err)
 	}
 }
