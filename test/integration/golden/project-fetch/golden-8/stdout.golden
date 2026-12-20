@@ -1,0 +1,9 @@
+Index: 8
+Name: A tag that can not be written to the config is left out, with a warning
+WantErr: false
+Cmd:
+mani add acme/odd --sync=false --color=false
+
+---
+warning: left out the tags ?wip of acme/odd: they can't be written to the config. Add them by hand, in quotes
+Added project `odd` to /home/test/test/tmp/golden/project-fetch/golden-8/mani.yaml

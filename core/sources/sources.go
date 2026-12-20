@@ -50,6 +50,10 @@ type Source struct {
 	// none: use WritesTags.
 	TagsFrom *[]string `yaml:"tags_from,omitempty"`
 
+	// FetchDesc says whether the projects of the source get the description of
+	// their repository. It is on unless it is set to false: use FetchesDesc.
+	FetchDesc *bool `yaml:"fetch_desc,omitempty"`
+
 	// Exclude says which repositories of the source are never added as
 	// projects, also not when a clone of one is on disk. A repository that is
 	// a project already stays one.
@@ -81,7 +85,7 @@ type Exclude struct {
 var AllTagKinds = []string{"archived", "fork", "visibility", "topics"}
 
 // sourceKeys are the keys of a source, as they are listed in an error.
-const sourceKeys = "it takes `source`, `host`, `path`, `limit`, `protocol`, `tags_from` and `exclude`"
+const sourceKeys = "it takes `source`, `host`, `path`, `limit`, `protocol`, `tags_from`, `fetch_desc` and `exclude`"
 
 // Protocols are the values of the `protocol` of a source.
 var Protocols = []string{"ssh", "https"}
@@ -97,6 +101,12 @@ func (s *Source) UnmarshalYAML(n *yaml.Node) error {
 			key, value := n.Content[i], n.Content[i+1]
 			switch key.Value {
 			case "source", "path", "limit", "exclude":
+			case "fetch_desc":
+				// An empty value would be false, and reads as the default
+				var on bool
+				if value.ShortTag() == "!!null" || value.Decode(&on) != nil {
+					return fmt.Errorf("line %d: fetch_desc takes true or false", value.Line)
+				}
 			case "protocol":
 				// An empty value would be the protocol of the CLI
 				if value.ShortTag() == "!!null" || value.Kind == yaml.ScalarNode && value.Value == "" {
@@ -145,6 +155,12 @@ func (s Source) IncludesForks() bool {
 // kind, of AllTagKinds. They get all of them, unless `tags_from` lists others.
 func (s Source) WritesTags(kind string) bool {
 	return s.TagsFrom == nil || slices.Contains(*s.TagsFrom, kind)
+}
+
+// FetchesDesc reports whether the projects of the source get the description of
+// their repository. They do, unless the source has `fetch_desc: false`.
+func (s Source) FetchesDesc() bool {
+	return s.FetchDesc == nil || *s.FetchDesc
 }
 
 // TagKinds returns the kinds of tags that the projects of the source get, in
@@ -412,6 +428,7 @@ func (s Source) ToGitHubMapOptions() github.MapOptions {
 		NoForkTag:       !s.WritesTags("fork"),
 		NoVisibilityTag: !s.WritesTags("visibility"),
 		NoTopicTags:     !s.WritesTags("topics"),
+		NoDesc:          !s.FetchesDesc(),
 	}
 }
 
@@ -435,6 +452,7 @@ func (s Source) ToGitLabMapOptions() gitlab.MapOptions {
 		NoForkTag:       !s.WritesTags("fork"),
 		NoVisibilityTag: !s.WritesTags("visibility"),
 		NoTopicTags:     !s.WritesTags("topics"),
+		NoDesc:          !s.FetchesDesc(),
 	}
 }
 
@@ -457,6 +475,7 @@ func (s Source) ToGiteaMapOptions() gitea.MapOptions {
 		NoForkTag:       !s.WritesTags("fork"),
 		NoVisibilityTag: !s.WritesTags("visibility"),
 		NoTopicTags:     !s.WritesTags("topics"),
+		NoDesc:          !s.FetchesDesc(),
 	}
 }
 

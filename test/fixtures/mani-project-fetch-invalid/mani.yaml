@@ -1,0 +1,4 @@
+# A top-level tags_from that is not a list
+tags_from: topics
+
+projects:

@@ -3,7 +3,7 @@ Name: Add a project to a config of only comments
 WantErr: false
 Cmd:
 printf '# my workspace\n\n# more to come' > mani.yaml;
-mani project add git@github.com:org/new-repo.git --color=false
+mani project add git@github.com:org/new-repo.git --no-fetch --sync=false --color=false
 
 
 ---

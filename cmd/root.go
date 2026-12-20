@@ -53,6 +53,7 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&color, "color", true, "enable color")
 
 	rootCmd.AddCommand(
+		addShortcutCmd(&config, &configErr),
 		completionCmd(),
 		genCmd(),
 		initCmd(),

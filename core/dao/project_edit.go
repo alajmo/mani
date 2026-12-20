@@ -60,12 +60,8 @@ func AddProject(configPath string, p Project, configured []Project) error {
 	if projects != nil && projects.Entry(p.Name) != nil {
 		return &core.ProjectAlreadyExists{Name: p.Name}
 	}
-	if owner, ok := projectAtPath(configPath, raw, p, configured); ok {
-		inUse := &core.ProjectPathInUse{Path: displayPath(p), Project: owner.Name}
-		if owner.context != "" && filepath.Clean(owner.context) != filepath.Clean(configPath) {
-			inUse.Config = owner.context
-		}
-		return inUse
+	if err := projectPathInUse(configPath, raw, p, configured); err != nil {
+		return err
 	}
 
 	block, fields := indentSteps(ydoc, projects)
@@ -77,6 +73,37 @@ func AddProject(configPath string, p Project, configured []Project) error {
 	}
 
 	return writeValidatedConfig(configPath, raw, ydoc.Bytes(), []Project{p}, nil)
+}
+
+// CheckProjectPath returns an error if the name of p is not one that a project
+// can have, or its directory is the one of a project of the config, or of one
+// that it imports. It is what AddProject checks, so that a project that it
+// would refuse is known before anything is fetched for it. configured is as for AddProject.
+func CheckProjectPath(configPath string, p Project, configured []Project) error {
+	if strings.TrimSpace(p.Name) == "" {
+		return errors.New("a project name is required")
+	}
+	if invalid := checkProjectName(p.Name); invalid != nil {
+		return invalid
+	}
+	configPath, raw, err := readConfigFile(configPath)
+	if err != nil {
+		return err
+	}
+	return projectPathInUse(configPath, raw, p, configured)
+}
+
+// projectPathInUse returns the error of a directory that another project has.
+func projectPathInUse(configPath string, raw []byte, p Project, configured []Project) error {
+	owner, ok := projectAtPath(configPath, raw, p, configured)
+	if !ok {
+		return nil
+	}
+	inUse := &core.ProjectPathInUse{Path: displayPath(p), Project: owner.Name}
+	if owner.context != "" && filepath.Clean(owner.context) != filepath.Clean(configPath) {
+		inUse.Config = owner.context
+	}
+	return inUse
 }
 
 // projectAtPath returns the project whose directory is the one that p would
@@ -455,6 +482,10 @@ func IsRemoteURL(s string) bool {
 // (e.g. "https://github.com/alajmo/mani.git" -> "mani"). Returns "" if no
 // usable segment can be extracted.
 func ProjectNameFromURL(url string) string {
+	if _, rest, ok := strings.Cut(url, "://"); ok {
+		// Never use the host or credentials as a name when the path is empty.
+		_, url, _ = strings.Cut(rest, "/")
+	}
 	s := strings.TrimRight(url, "/")
 	if i := strings.LastIndexAny(s, "/:"); i >= 0 {
 		s = s[i+1:]

@@ -54,6 +54,15 @@ sync_gitignore: true
 # are not discovered.
 auto_discovery: true
 
+# The tags that a project gets from its repository, and whether it gets its
+# description. They are what 'mani project add' fetches, and the ones of a source
+# in 'sources:' that doesn't set them itself: a source's own 'tags_from' and
+# 'fetch_desc' win. 'tags_from' lists kinds of tags (archived, fork, visibility,
+# topics), [] is none; without it a project gets all of them. 'fetch_desc' is
+# true unless it is set to false.
+# tags_from: [archived, fork, visibility, topics]
+# fetch_desc: true
+
 # When running the TUI, specifies whether it should reload when the mani config is changed
 reload_tui_on_change: false
 
@@ -493,6 +502,7 @@ sources:
     path: my-org                # where their projects go
     protocol: ssh               # which URL they get: ssh or https
     tags_from: [archived, fork, visibility, topics]   # which tags their projects get
+    fetch_desc: true            # whether their projects get the description of the repo
     exclude:                    # which repos are not added
       archived: true            # archived repos (default true: left out)
       forks: false              # forks (default false: added)
@@ -533,6 +543,39 @@ repository that is public, with the topics `go` and `api`, `tags_from:
 [visibility]` gives the tag `public`, and `tags_from: [topics]` the tags `go`
 and `api`. Set it on init with `--tags-from visibility,topics`, or
 `--tags-from=` for none.
+
+The optional `fetch_desc` says whether the projects of the source get the
+description of their repository as their `desc`. They do, unless it is
+`fetch_desc: false`. An Azure DevOps repository has no
+description of its own, so an `ado/` source writes none: the description of its
+project is the same for every repository in it.
+
+A GitLab source's `host` is the one that `mani project add` matches the URL of
+a repository with, port and base path included (`git.example.com:8443`,
+`git.example.com/gitlab`): the repository is the path after them. An ssh URL
+(`git@git.example.com:acme/api.git`) has neither, and is matched by the name of
+the host.
+
+A GitLab source with no `host` is of the host that `glab` is set to
+(`GITLAB_HOST`, else its config, else `gitlab.com`), as `mani refresh` lists it,
+and `mani project add` matches that host in the same way. A GitHub or Gitea
+source with no `host` is of the host that `gh` or `gt` is set to, which mani
+can't read: `mani project add` takes it for a repository of its owner on any
+host.
+
+The metadata of a repository is asked over https. Only a Gitea or Forgejo
+instance that is served over http (`http://gitea.lan:3000/acme/api.git`) is
+asked over http: `glab` and `gh` talk https to a host, unless their own config
+says otherwise.
+
+Both `tags_from` and `fetch_desc` can be set at the top level of the config as
+well. That is what a source gets that doesn't set them itself, and what `mani
+project add` fetches for a repository of no source. A setting of a source wins
+over the top-level one, so `tags_from: [topics]` at the top level and
+`tags_from: [visibility]` on one source gives that source's projects the
+visibility, and the others their topics. A top-level `tags_from` that lists
+something else than kinds of tags, or a `fetch_desc` that is not true or false,
+is an error.
 
 The optional `exclude:` block says which repositories of the source are left
 out:
@@ -671,9 +714,13 @@ follows its group after a `/`. On ADO the organization may be followed by a
 start with `-`, `.` or `_`, doesn't end with `.`, and has at most 64
 characters.
 
-Multiple entries are allowed; `mani refresh` iterates all of them. The block
-is ignored by every command other than `refresh`. See
-[`mani refresh`](commands.md#refresh) for refresh semantics.
+Multiple entries are allowed; `mani refresh` iterates all of them.
+`mani project add` and `mani add` read the block as well, to give a repository
+the `path`, `protocol`, `tags_from` and `fetch_desc` of its source, and to tell
+the provider of a self-hosted URL by its `host`, from the config that they edit:
+the `sources:` of an imported config are not read by them. Every other command
+ignores it.
+See [`mani refresh`](commands.md#refresh) for refresh semantics.
 
 Provider CLIs are required:
 

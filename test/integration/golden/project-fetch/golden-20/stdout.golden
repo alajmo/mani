@@ -1,0 +1,8 @@
+Index: 20
+Name: A provider that is not one is an error, also without a fetch
+WantErr: true
+Cmd:
+mani add https://git.example.com/team/api.git --provider gitlabb --no-fetch --sync=false --color=false
+
+---
+error: unknown provider "gitlabb": it takes github, gitlab, gitea, forgejo, codeberg, ado

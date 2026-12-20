@@ -1,0 +1,10 @@
+Index: 31
+Name: A name with a slash is taken for a repository, and says that --url adds a name
+WantErr: true
+Cmd:
+mani project add services/api --sync=false --color=false
+
+---
+error: services/api was not found, or the account that its CLI is logged in as can't see it: gh api /repos/services/api: gh mock: unhandled invocation: gh api /repos/services/api
+HTTP 404: Not Found
+(a name that is not a repository of a provider is added with --url: mani add <name> --url <url>)

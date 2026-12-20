@@ -18,6 +18,17 @@ func (c *ConfigEnvFailed) Error() string {
 	return fmt.Sprintf("failed to evaluate env `%s` \n  %s", c.Name, c.Err)
 }
 
+// UnknownProviderError is the error of a URL whose host is not one of a
+// provider that mani knows, and that no source and no --provider tells.
+type UnknownProviderError struct {
+	Host      string
+	Providers []string
+}
+
+func (e *UnknownProviderError) Error() string {
+	return fmt.Sprintf("can't tell which provider %s is of: pass --provider (%s), or list it in `sources:` with a `host:`", e.Host, strings.Join(e.Providers, ", "))
+}
+
 type AlreadyManiDirectory struct {
 	Dir  string
 	File string // the config that is there

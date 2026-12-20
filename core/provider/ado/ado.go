@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // DefaultProtocol is the protocol of the URLs of a source without one. `az`
@@ -281,3 +283,69 @@ type cliError struct {
 func (e *cliError) Error() string {
 	return fmt.Sprintf("az %s: %s", strings.Join(e.args, " "), e.output)
 }
+
+// GetRepo fetches a single repo of a project of an organization.
+func GetRepo(ctx context.Context, org, project, repo string, run Runner) (Repo, error) {
+	if run == nil {
+		run = DefaultRunner
+	}
+	if !validOrgName(org) || !validSegmentName(project) || !validSegmentName(repo) {
+		return Repo{}, fmt.Errorf("ado: %s/%s/%s is not a repository: it takes <org>/<project>/<repo>", org, project, repo)
+	}
+
+	out, err := run(ctx,
+		"devops", "invoke",
+		"--area", "git",
+		"--resource", "repositories",
+		"--org", "https://dev.azure.com/"+org,
+		"--route-parameters", "project="+project, "repositoryId="+repo,
+		"--api-version", "7.1", "--only-show-errors", "-o", "json", "--detect", "false",
+	)
+	if err != nil {
+		return Repo{}, err
+	}
+	var r Repo
+	if err := json.Unmarshal(out, &r); err != nil {
+		return Repo{}, fmt.Errorf("ado: decode response: %w", err)
+	}
+	return r, nil
+}
+
+// validOrgName reports whether name is an organization, which has letters,
+// digits, - and _ alone: it is put in the host path of a request.
+func validOrgName(name string) bool {
+	if name == "" || len(name) > 50 || strings.HasPrefix(name, "-") {
+		return false
+	}
+	for _, r := range name {
+		alnum := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !alnum && r != '-' && r != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// validSegmentName reports whether name is a project or a repository, as
+// Azure DevOps names them: up to 64 characters, also of other alphabets and
+// with spaces, and none of /\?#%:*"<>|;${},+=[] nor a control character. It
+// doesn't start with - . or _, or with a space, and doesn't end with . or a
+// space. It is put in a route parameter of a request.
+func validSegmentName(name string) bool {
+	if name == "" || utf8.RuneCountInString(name) > 64 || strings.Contains(name, "..") {
+		return false
+	}
+	if strings.ContainsAny(name[:1], "-._ ") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) || strings.ContainsRune(`/\?#%:*"<>|;${},+=[]`, r) {
+			return false
+		}
+	}
+	return true
+}
+
+// IsNotFound reports whether a call failed with a 404: the repo doesn't exist,
+// or the account can't see it.
+func IsNotFound(err error) bool { return isNotFound(err) }

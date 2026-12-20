@@ -172,7 +172,7 @@ func TestInitSource(t *testing.T) {
 			TestCmd: `
 			mkdir -p other/beta && git -C other/beta init -q && git -C other/beta remote add origin git@github.com:acme/beta.git;
 			mani init --source github-org/acme --auto-discovery --sync-gitignore=false --color=false;
-			mani project add git@github.com:acme/beta.git --name beta --path other/beta --color=false;
+			mani project add git@github.com:acme/beta.git --name beta --path other/beta --no-fetch --sync=false --color=false;
 			mani refresh --color=false;
 			rm -rf other
 			`,

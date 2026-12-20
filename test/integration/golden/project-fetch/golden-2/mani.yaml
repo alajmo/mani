@@ -1,0 +1,8 @@
+projects:
+  existing:
+    url: git@github.com:acme/existing.git
+
+  alpha:
+    url: git@github.com:acme/alpha.git
+    desc: mine
+    tags: [custom]

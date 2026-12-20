@@ -1,0 +1,8 @@
+Index: 21
+Name: A name that is typed in another case is the name of the repository
+WantErr: false
+Cmd:
+mani add acme/Alpha --sync=false --color=false
+
+---
+Added project `alpha` to /home/test/test/tmp/golden/project-fetch/golden-21/mani.yaml
