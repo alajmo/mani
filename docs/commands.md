@@ -662,8 +662,9 @@ with the protocol of the source, else the one that the CLI is set to.
 
 The project is appended to the 'projects:' mapping, and cloned as 'mani sync'
 clones it. With --sync=false only mani.yaml is edited, and the project is cloned
-on the next 'mani sync'. Comments and formatting elsewhere in mani.yaml are
-preserved.
+on the next 'mani sync'. A clone that fails is an error, but the project stays in
+mani.yaml: 'mani sync &lt;name&gt;' clones it again. Comments and formatting elsewhere
+in mani.yaml are preserved.
 
 ```
 project add <name|url|owner/repo> [flags]
@@ -924,8 +925,9 @@ with the protocol of the source, else the one that the CLI is set to.
 
 The project is appended to the 'projects:' mapping, and cloned as 'mani sync'
 clones it. With --sync=false only mani.yaml is edited, and the project is cloned
-on the next 'mani sync'. Comments and formatting elsewhere in mani.yaml are
-preserved.
+on the next 'mani sync'. A clone that fails is an error, but the project stays in
+mani.yaml: 'mani sync &lt;name&gt;' clones it again. Comments and formatting elsewhere
+in mani.yaml are preserved.
 
 ```
 add <name|url|owner/repo> [flags]

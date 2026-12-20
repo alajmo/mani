@@ -79,8 +79,9 @@ with the protocol of the source, else the one that the CLI is set to.
 
 The project is appended to the 'projects:' mapping, and cloned as 'mani sync'
 clones it. With --sync=false only mani.yaml is edited, and the project is cloned
-on the next 'mani sync'. Comments and formatting elsewhere in mani.yaml are
-preserved.`,
+on the next 'mani sync'. A clone that fails is an error, but the project stays in
+mani.yaml: 'mani sync <name>' clones it again. Comments and formatting elsewhere
+in mani.yaml are preserved.`,
 
 		Example: `  # Add from a URL — name is derived (-> "mani"), description and tags are fetched
   mani project add https://github.com/alajmo/mani.git
@@ -254,7 +255,10 @@ preserved.`,
 				// The config that was edited, as `mani sync` reads it
 				edited, err := dao.ReadConfig(configFilepath, userConfigPath, color)
 				core.CheckIfError(err)
-				runSync(&edited, []string{p.Name}, core.ProjectFlags{}, core.SyncFlags{Forks: 4}, core.SetSyncFlags{})
+				if err := syncProjects(&edited, []string{p.Name}, core.ProjectFlags{}, core.SyncFlags{Forks: 4}, core.SetSyncFlags{}); err != nil {
+					// The project is in the config: adding it again is an error
+					core.CheckIfError(fmt.Errorf("%w\nthe project is added to %s, and is cloned by `mani sync %s`", err, config.Path, p.Name))
+				}
 			}
 		},
 		DisableAutoGenTag: true,

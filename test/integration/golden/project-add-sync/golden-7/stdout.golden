@@ -17,3 +17,4 @@ fatal: repository not found
  fail-clone | ✕      
 
 error: failed to clone project `fail-clone`
+the project is added to /home/test/test/tmp/golden/project-add-sync/golden-7/mani.yaml, and is cloned by `mani sync fail-clone`
