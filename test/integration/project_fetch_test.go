@@ -235,6 +235,13 @@ func TestProjectFetch(t *testing.T) {
 			TestCmd:    "mani add https://github.com:443/acme/beta.git --sync=false --color=false",
 			WantErr:    false,
 		},
+
+		{
+			TestName:   "A name with a slash is taken for a repository, and says that --url adds a name",
+			InputFiles: []string{"mani-project-fetch/mani.yaml"},
+			TestCmd:    "mani project add services/api --sync=false --color=false",
+			WantErr:    true,
+		},
 	}
 
 	for i, tt := range cases {

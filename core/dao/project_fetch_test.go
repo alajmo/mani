@@ -366,6 +366,7 @@ func TestRedactURLs_UnescapedAtInUser(t *testing.T) {
 		// A message after a URL is not a part of it
 		"https://api.example.com: token of user@example.com expired": "https://api.example.com: token of user@example.com expired",
 		"post https://x:y@api.example.com: user@example.com expired": "post https://***@api.example.com: user@example.com expired",
+		"https://github.com is unreachable, mail admin@corp.com":     "https://github.com is unreachable, mail admin@corp.com",
 	} {
 		if got := RedactURLs(in); got != want {
 			t.Errorf("%q: got %q; want %q", in, got, want)
@@ -424,7 +425,7 @@ func TestParseRepoRef_SelectsTheSourceOfTheNamespace(t *testing.T) {
 }
 
 // addSettings reads the settings of a config of these sources
-func addSettings(t *testing.T, config string) AddSettings {
+func addSettings(t *testing.T, config, arg, provider string) AddSettings {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "mani.yaml")
 	if err := os.WriteFile(path, []byte(config), 0o644); err != nil {
@@ -434,6 +435,7 @@ func addSettings(t *testing.T, config string) AddSettings {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.ResolveHosts(arg, provider)
 	return s
 }
 
@@ -453,7 +455,7 @@ func TestReadAddSettings_GitLabSourceOfNoHostIsOfTheHostOfGlab(t *testing.T) {
 		{"", "https://gitlab.com/acme/backend/api.git", "gitlab.com"},
 	} {
 		t.Setenv("GITLAB_HOST", tt.env)
-		settings := addSettings(t, config)
+		settings := addSettings(t, config, tt.arg, "gitlab")
 		ref := mustRef(t, tt.arg, "gitlab", settings.Sources)
 		if ref.Source == nil || ref.Host != tt.host || ref.ProjectName() != "backend/api" || ref.ProjectPath("backend/api") != "work/backend/api" {
 			t.Errorf("%s with GITLAB_HOST=%q: ref = %+v", tt.arg, tt.env, ref)
@@ -463,7 +465,7 @@ func TestReadAddSettings_GitLabSourceOfNoHostIsOfTheHostOfGlab(t *testing.T) {
 	// A server that glab is not set to is not of the source, for a group of the
 	// same name
 	t.Setenv("GITLAB_HOST", "git.example.com:8443")
-	settings := addSettings(t, config)
+	settings := addSettings(t, config, "acme/backend/api", "")
 	for _, arg := range []string{
 		"https://gitlab.com/acme/backend/api.git",
 		"https://other.example.com/acme/backend/api.git",
@@ -678,5 +680,40 @@ func TestIsPlainGitHost(t *testing.T) {
 	}
 	if IsPlainGitHost(nil) || IsPlainGitHost(errors.New("x")) {
 		t.Error("other errors are not it")
+	}
+}
+
+func TestAddSettings_ResolveHostsStartsGlabOnlyForGitLab(t *testing.T) {
+	const config = "sources:\n  - source: gitlab/acme\n    path: work\nprojects:\n"
+	calls := 0
+	providerRunners.gitlab = func(context.Context, ...string) ([]byte, error) {
+		calls++
+		return []byte("git.example.com\n"), nil
+	}
+	t.Cleanup(func() { providerRunners.gitlab = nil })
+	t.Setenv("GITLAB_HOST", "")
+
+	for _, tt := range []struct {
+		arg, provider string
+		glab          bool
+	}{
+		{"https://github.com/acme/api.git", "", false},
+		{"git@github.com:acme/api.git", "", false},
+		{"https://codeberg.org/acme/api.git", "", false},
+		{"https://acme.visualstudio.com/main/_git/api", "", false},
+		{"https://git.example.com/acme/api.git", "github", false},
+		{"acme/api", "gitea", false},
+		{"https://git.example.com/acme/api.git", "gitlab", true},
+		{"https://git.example.com/acme/api.git", "", true},
+		{"acme/api", "", true},
+	} {
+		calls = 0
+		settings := addSettings(t, config, tt.arg, tt.provider)
+		if got := calls > 0; got != tt.glab {
+			t.Errorf("%s (%q): glab asked = %v; want %v", tt.arg, tt.provider, got, tt.glab)
+		}
+		if resolved := settings.Sources[0].HostName != ""; resolved != tt.glab {
+			t.Errorf("%s (%q): host resolved = %v; want %v", tt.arg, tt.provider, resolved, tt.glab)
+		}
 	}
 }

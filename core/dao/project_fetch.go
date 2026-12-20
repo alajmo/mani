@@ -136,28 +136,53 @@ func ReadAddSettings(configPath string) (AddSettings, error) {
 		if err := n.Decode(&s.Sources); err != nil {
 			return AddSettings{}, fmt.Errorf("%s: decoding sources: %w", configPath, err)
 		}
-		for i := range s.Sources {
-			if err := s.Sources[i].Validate(); err != nil {
+		for _, src := range s.Sources {
+			if err := src.Validate(); err != nil {
 				return AddSettings{}, fmt.Errorf("%s: %w", configPath, err)
 			}
-			resolveGitLabHost(&s.Sources[i])
 		}
 	}
 	return s, nil
 }
 
-// resolveGitLabHost sets the host of a GitLab source without one to the host
-// that glab is set to (GITLAB_HOST, else its config, else gitlab.com), as
-// `mani refresh` lists it from: with its port and base path, which a URL of the
-// instance has. A host that isn't valid is left out, as refresh refuses it.
-func resolveGitLabHost(s *sources.Source) {
-	if s.Provider() != "gitlab" || s.HostName != "" {
-		return
+// ResolveHosts sets the host of the GitLab sources without one to the host that
+// glab is set to (GITLAB_HOST, else its config, else gitlab.com), as `mani
+// refresh` lists it from: with its port and base path, which a URL of the
+// instance has. It is done for the argument that is added only when the
+// argument may be of GitLab, as it starts glab: a URL of GitHub, Codeberg or
+// Azure DevOps, or another provider that is given, is not. A host that isn't
+// valid is left out, as refresh refuses it.
+func (s *AddSettings) ResolveHosts(arg, provider string) {
+	if provider != "" {
+		if p, _, ok := providerOf(provider); !ok || p != "gitlab" {
+			return
+		}
+	} else if IsRemoteURL(arg) {
+		if u, err := splitRepoURL(arg); err == nil {
+			switch u.host {
+			case "github.com", "codeberg.org", "dev.azure.com", "ssh.dev.azure.com", "vs-ssh.visualstudio.com":
+				return
+			}
+			if strings.HasSuffix(u.host, ".visualstudio.com") {
+				return
+			}
+		}
 	}
-	resolved := *s
-	resolved.HostName = gitlab.Host(context.Background(), providerRunners.gitlab)
-	if resolved.Validate() == nil {
-		*s = resolved
+
+	var host string
+	for i := range s.Sources {
+		src := &s.Sources[i]
+		if src.Provider() != "gitlab" || src.HostName != "" {
+			continue
+		}
+		if host == "" {
+			host = gitlab.Host(context.Background(), providerRunners.gitlab)
+		}
+		resolved := *src
+		resolved.HostName = host
+		if resolved.Validate() == nil {
+			*src = resolved
+		}
 	}
 }
 
@@ -566,10 +591,12 @@ func hostnameOf(spec string) string {
 
 // credentials matches the user and password of a URL (https://user:pass@host),
 // up to the last @ of its authority: a user may be an email address, whose @ is
-// not escaped. A malformed password may contain spaces or tabs, but a colon
+// not escaped. A user has no whitespace ("https://github.com is down, mail
+// admin@corp.com" has no user). A malformed password may contain spaces or
+// tabs, but not start with one, and a colon
 // that is followed by one is punctuation of a message ("https://host: token of
 // user@corp.com expired"), where the URL has ended.
-var credentials = regexp.MustCompile(`(://)(?:[^/\r\n:]|:[^\s/])*:?@`)
+var credentials = regexp.MustCompile(`(://)[^/\s:]*(?::(?:[^\s/:](?:[^/\r\n:]|:[^\s/])*)?:?)?@`)
 
 // RedactURLs returns s without the user and password of the URLs in it, so that
 // a message doesn't print a secret that was put in a URL.
@@ -634,7 +661,7 @@ func CheckRefCLI(ref RepoRef) error {
 			return err
 		}
 		// Of the CLI that is not found, not of a source: there may be none
-		return fmt.Errorf("`%s` is not on PATH, and the repository is fetched with it: install and log in to it, or pass --no-fetch", cli)
+		return fmt.Errorf("`%s` is not on PATH, and the repository is fetched with it: install it and log in", cli)
 	}
 	return nil
 }

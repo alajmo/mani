@@ -148,7 +148,7 @@ preserved.`,
 				case err == nil:
 					ref, settings = &r, s
 				case shorthand:
-					core.CheckIfError(redacted(err))
+					core.CheckIfError(shorthandError(err))
 				case wantFetch && (!dao.IsUnknownProvider(err) || !dao.IsPlainGitHost(err)):
 					// A host of no provider that mani knows is said, with
 					// what to do: it may be a self-hosted GitHub or GitLab. A
@@ -240,7 +240,7 @@ preserved.`,
 						fmt.Fprintln(os.Stderr, dao.RedactURLs(fmt.Sprintf("warning: left out the tags %s of %s: they can't be written to the config. Add them by hand, in quotes", strings.Join(dropped, ", "), arg)))
 					}
 				case shorthand:
-					core.CheckIfError(redacted(err))
+					core.CheckIfError(shorthandError(err))
 				default:
 					warnNotFetched(arg, err)
 				}
@@ -310,8 +310,15 @@ func resolveRepo(configPath, target, provider string) (dao.RepoRef, dao.AddSetti
 	if err != nil {
 		return dao.RepoRef{}, dao.AddSettings{}, err
 	}
+	settings.ResolveHosts(target, provider)
 	ref, err := dao.ParseRepoRef(target, provider, settings.Sources)
 	return ref, settings, err
+}
+
+// shorthandError says what an <owner>/<repo> that can't be added is: it may be a
+// name, which takes --url, as it was before it was a repository of a provider.
+func shorthandError(err error) error {
+	return fmt.Errorf("%w\n(a name that is not a repository of a provider is added with --url: mani add <name> --url <url>)", redacted(err))
 }
 
 // redacted returns err without the credentials of the URLs in its message.
