@@ -1,0 +1,8 @@
+# The top-level settings are what a repository of no source gets
+tags_from: [topics]
+fetch_desc: false
+
+projects:
+  missing:
+    url: https://github.com/acme/missing.git
+    tags: [given]

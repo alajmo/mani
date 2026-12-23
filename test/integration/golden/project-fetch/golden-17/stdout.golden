@@ -1,0 +1,8 @@
+Index: 17
+Name: A name with --url is not fetched, so --provider is an error
+WantErr: true
+Cmd:
+mani project add api --url https://git.example.com/team/api.git --provider gitlab --sync=false --color=false
+
+---
+error: --provider is for a URL, or an <owner>/<repo>: a name with --url is not fetched

@@ -1,0 +1,6 @@
+projects:
+  existing:
+    url: git@github.com:acme/existing.git
+
+  origin:
+    url: https://git.example.com/team/origin.git

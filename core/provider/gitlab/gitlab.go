@@ -190,6 +190,9 @@ type MapOptions struct {
 	NoForkTag       bool
 	NoVisibilityTag bool
 	NoTopicTags     bool
+
+	// NoDesc leaves out the description of the repo.
+	NoDesc bool
 }
 
 // Runner shells out to `glab`. Tests inject a fake.
@@ -595,3 +598,52 @@ type cliError struct {
 func (e *cliError) Error() string {
 	return fmt.Sprintf("glab %s: %s", strings.Join(e.args, " "), e.output)
 }
+
+// GetRepo fetches a single repo, by its path with its namespace
+// (group/subgroup/name), from host, or from the host that glab is set to when
+// it is empty.
+func GetRepo(ctx context.Context, host, fullPath string, run Runner) (Repo, error) {
+	segments := strings.Split(fullPath, "/")
+	if len(segments) < 2 {
+		return Repo{}, fmt.Errorf("gitlab: %q is not a repository: it takes <group>/<name>, with the subgroups between", fullPath)
+	}
+	for _, s := range segments {
+		if !validPathSegment(s) {
+			return Repo{}, fmt.Errorf("gitlab: %q is not a repository: %q is not a name of a group or a repository", fullPath, s)
+		}
+	}
+	if run == nil {
+		run = DefaultRunner
+	}
+	if host == "" {
+		host = Host(ctx, run)
+	}
+	run = withHost(run, host)
+
+	out, err := run(ctx, "api", "projects/"+url.PathEscape(fullPath))
+	if err != nil {
+		return Repo{}, err
+	}
+	var repo Repo
+	if err := json.Unmarshal(out, &repo); err != nil {
+		return Repo{}, fmt.Errorf("gitlab: decode response: %w", err)
+	}
+	return repo, nil
+}
+
+func validPathSegment(s string) bool {
+	if s == "" || s == "." || s == ".." || strings.HasPrefix(s, "-") {
+		return false
+	}
+	for _, r := range s {
+		alnum := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !alnum && !strings.ContainsRune("-_.", r) {
+			return false
+		}
+	}
+	return true
+}
+
+// IsNotFound reports whether a call failed with a 404: the repo doesn't exist,
+// or the account can't see it.
+func IsNotFound(err error) bool { return isNotFound(err) }

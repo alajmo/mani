@@ -1,0 +1,6 @@
+projects:
+  existing:
+    url: git@github.com:acme/existing.git
+
+  repo:
+    url: git@bitbucket.org:team/repo.git

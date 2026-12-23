@@ -1,0 +1,6 @@
+projects:
+  existing:
+    url: git@github.com:acme/existing.git
+
+  api:
+    url: git@ghe.corp.example:platform/api.git

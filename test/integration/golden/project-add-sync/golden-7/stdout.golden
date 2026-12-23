@@ -1,0 +1,20 @@
+Index: 7
+Name: A project that can't be cloned is added, and the command fails
+WantErr: true
+Cmd:
+mani add https://git.example.com/team/fail-clone.git --no-fetch --color=false
+
+---
+Added project `fail-clone` to /home/test/test/tmp/golden/project-add-sync/golden-7/mani.yaml
+
+Project [fail-clone]
+
+fatal: repository not found
+
+
+ Project    | Synced 
+------------+--------
+ fail-clone | ✕      
+
+error: failed to clone project `fail-clone`
+the project is added to /home/test/test/tmp/golden/project-add-sync/golden-7/mani.yaml, and is cloned by `mani sync fail-clone`

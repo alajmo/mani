@@ -508,3 +508,67 @@ func TestTruncate_ExcludedReposDontCount(t *testing.T) {
 		}
 	}
 }
+
+func TestGetRepo(t *testing.T) {
+	var calls [][]string
+	run := func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, args)
+		return []byte(`{"name":"x","full_name":"joe/x","description":"d","private":true,"topics":["go"]}`), nil
+	}
+
+	r, err := GetRepo(context.Background(), "codeberg.org", "joe/x", run)
+	if err != nil || r.FullName != "joe/x" || r.Visibility() != "private" {
+		t.Fatalf("repo = %+v, err = %v", r, err)
+	}
+	if want := []string{"api", "--host", "https://codeberg.org", "/repos/joe/x"}; !reflect.DeepEqual(calls[0], want) {
+		t.Errorf("call = %v; want %v", calls[0], want)
+	}
+
+	// Without a host it is the default instance of gt
+	_, _ = GetRepo(context.Background(), "", "joe/x", run)
+	if want := []string{"api", "/repos/joe/x"}; !reflect.DeepEqual(calls[1], want) {
+		t.Errorf("call = %v; want %v", calls[1], want)
+	}
+
+	for _, name := range []string{"", "x", "a/b/c", "a/../b", "a/b?c"} {
+		if _, err := GetRepo(context.Background(), "", name, run); err == nil {
+			t.Errorf("%q: expected an error", name)
+		}
+	}
+}
+
+func TestHostURL(t *testing.T) {
+	for host, want := range map[string]string{
+		"codeberg.org":          "https://codeberg.org",
+		"gitea.lan:3000":        "https://gitea.lan:3000",
+		"http://gitea.lan:3000": "http://gitea.lan:3000",
+	} {
+		if got := hostURL(host); got != want {
+			t.Errorf("%s: got %s; want %s", host, got, want)
+		}
+	}
+
+	// An instance served over http is asked over http
+	var calls [][]string
+	run := func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, args)
+		return []byte(`{"name":"x","full_name":"a/x"}`), nil
+	}
+	if _, err := GetRepo(context.Background(), "http://gitea.lan:3000", "a/x", run); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"api", "--host", "http://gitea.lan:3000", "/repos/a/x"}; !reflect.DeepEqual(calls[0], want) {
+		t.Errorf("call = %v; want %v", calls[0], want)
+	}
+	calls = nil
+	run = func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, args)
+		return []byte("https"), nil
+	}
+	if _, err := GitProtocol(context.Background(), "http://gitea.lan:3000", run); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"config", "get", "git_protocol", "--host", "http://gitea.lan:3000"}; !reflect.DeepEqual(calls[0], want) {
+		t.Errorf("protocol call = %v; want %v", calls[0], want)
+	}
+}

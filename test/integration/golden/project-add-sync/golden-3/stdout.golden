@@ -1,0 +1,21 @@
+Index: 3
+Name: A repository of a provider is cloned to the directory that its name gives
+WantErr: false
+Cmd:
+mani add acme/Alpha --color=false;
+ls -d alpha/.git;
+rm -rf alpha
+
+
+---
+Added project `alpha` to /home/test/test/tmp/golden/project-add-sync/golden-3/mani.yaml
+
+Project [alpha]
+
+
+
+ Project | Synced 
+---------+--------
+ alpha   | ✓      
+
+alpha/.git

@@ -1,0 +1,12 @@
+Index: 11
+Name: A setting that is not valid does not stop a URL from being added
+WantErr: false
+Cmd:
+mani add https://github.com/acme/beta.git --desc "given" --tags given --sync=false --color=false;
+mani add https://github.com/acme/alpha.git --sync=false --color=false
+
+
+---
+Added project `beta` to /home/test/test/tmp/golden/project-fetch/golden-11/mani.yaml
+warning: the description and tags of https://github.com/acme/alpha.git are not fetched: /home/test/test/tmp/golden/project-fetch/golden-11/mani.yaml: line 2: tags_from is not a list: it takes archived, fork, visibility, topics, or [] for no tags
+Added project `alpha` to /home/test/test/tmp/golden/project-fetch/golden-11/mani.yaml

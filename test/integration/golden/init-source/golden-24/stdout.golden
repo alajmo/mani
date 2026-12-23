@@ -1,0 +1,10 @@
+Index: 24
+Name: Initialize from an ADO organization
+WantErr: false
+Cmd:
+mani init --source ado-org/acme --sync-gitignore=false --color=false
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-24
+- Created mani.yaml

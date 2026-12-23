@@ -1,0 +1,8 @@
+Index: 19
+Name: A tag that is not used is not warned about
+WantErr: false
+Cmd:
+mani add acme/odd --tags custom --sync=false --color=false
+
+---
+Added project `odd` to /home/test/test/tmp/golden/project-fetch/golden-19/mani.yaml

@@ -60,26 +60,38 @@ func GetRemoteURL(path string) (string, error) {
 // which is often committed, or prints, has none. git asks for them, or its
 // credential helper gives them, when they're needed. Any other URL, as an ssh
 // one, whose user is the one to log in as, is returned as it is.
-//
-// The URL is not parsed as a whole: a password with a character that should
-// be escaped (pa%ss) makes it fail to parse, and it would be kept. The user
-// info is what comes before the last @ of the host part, which ends at the
-// first /.
 func WithoutCredentials(rawURL string) string {
+	scheme, _, rest, ok := splitHTTPUserInfo(rawURL)
+	if !ok {
+		return rawURL
+	}
+	return scheme + "://" + rest
+}
+
+// GitCloneURL escapes extra @ signs in HTTP credentials. Git removes only
+// the text through the first @ from some errors, which can expose a password
+// when the username is an email address.
+func GitCloneURL(rawURL string) string {
+	scheme, userInfo, rest, ok := splitHTTPUserInfo(rawURL)
+	if !ok {
+		return rawURL
+	}
+	return scheme + "://" + strings.ReplaceAll(userInfo, "@", "%40") + "@" + rest
+}
+
+// Split at the last @ in the authority even if a space or invalid escape in
+// the password prevents net/url from parsing the URL.
+func splitHTTPUserInfo(rawURL string) (scheme, userInfo, hostPath string, ok bool) {
 	scheme, rest, found := strings.Cut(rawURL, "://")
 	if !found || (!strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https")) {
-		return rawURL
+		return "", "", "", false
 	}
-	authority, path, hasPath := strings.Cut(rest, "/")
+	authority, _, _ := strings.Cut(rest, "/")
 	at := strings.LastIndex(authority, "@")
 	if at < 0 {
-		return rawURL
+		return "", "", "", false
 	}
-	stripped := scheme + "://" + authority[at+1:]
-	if hasPath {
-		stripped += "/" + path
-	}
-	return stripped
+	return scheme, rest[:at], rest[at+1:], true
 }
 
 // GetWorktreeList returns a map of worktrees (absolute path -> branch) for a git repo
@@ -211,24 +223,88 @@ func ResolveTildePath(path string) (string, error) {
 	return p, nil
 }
 
+// shellFlags maps a program name to what makes it run the command that follows
+// as code: a flag for most, a subcommand for deno.
+var shellFlags = map[string]string{
+	"bash":   "-c",
+	"zsh":    "-c",
+	"sh":     "-c",
+	"dash":   "-c",
+	"ksh":    "-c",
+	"csh":    "-c",
+	"tcsh":   "-c",
+	"fish":   "-c",
+	"pwsh":   "-c",
+	"nu":     "-c",
+	"python": "-c",
+	"node":   "-e",
+	"bun":    "-e",
+	"ruby":   "-e",
+	"perl":   "-e",
+	"php":    "-r",
+	"deno":   "eval",
+}
+
+var versionSuffix = regexp.MustCompile(`[-.0-9]+$`)
+
+// shellProgramName returns the name of the program of a shell, without its
+// directories, its .exe and its version: /usr/bin/python3.12 is python.
+func shellProgramName(shell string) string {
+	name := strings.ToLower(filepath.Base(shell))
+	name = strings.TrimSuffix(name, ".exe")
+	return versionSuffix.ReplaceAllString(name, "")
+}
+
+// shellProgramEnd returns where the program of a shell ends: at the end of the
+// string when it has no flag, or at the space before its flag.
+//
+// A space is where the flag starts, unless the program is a path with a space
+// in a directory: /opt/with space/bin/node. So the program is the longest path
+// that is a program, and else what's before the first space.
+func shellProgramEnd(shell string) int {
+	for end := len(shell); end > 0; end = strings.LastIndex(shell[:end], " ") {
+		// Only paths have directories with spaces: bash -c is not looked up
+		if path := shell[:end]; strings.ContainsAny(path, `/\`) {
+			if _, err := exec.LookPath(path); err == nil {
+				return end
+			}
+		}
+	}
+
+	if i := strings.Index(shell, " "); i >= 0 {
+		return i
+	}
+
+	return len(shell)
+}
+
 // FormatShell returns the shell program and associated command flag
 func FormatShell(shell string) string {
-	s := strings.Split(shell, " ")
-
-	if len(s) > 1 { // User provides correct flag, bash -c, /bin/bash -c, /bin/sh -c
+	if shellProgramEnd(shell) < len(shell) { // User provides correct flag, bash -c, /bin/bash -c, /bin/sh -c
 		return shell
-	} else if strings.Contains(shell, "bash") { // bash, /bin/bash
+	}
+
+	// Look at the program name only, not at the directories it's in:
+	// /home/ashish/.nvm/.../bin/node is node, not sh.
+	if flag, ok := shellFlags[shellProgramName(shell)]; ok {
+		return shell + " " + flag
+	}
+
+	// Programs that aren't in the table but have a name of a known kind:
+	// ash, rbash, mksh, nodejs
+	program := filepath.Base(shell)
+
+	if strings.Contains(program, "bash") {
 		return shell + " -c"
-	} else if strings.Contains(shell, "zsh") { // zsh, /bin/zsh
+	} else if strings.Contains(program, "zsh") {
 		return shell + " -c"
-	} else if strings.Contains(shell, "sh") { // sh, /bin/sh
+	} else if strings.Contains(program, "sh") {
 		return shell + " -c"
-	} else if strings.Contains(shell, "node") { // node, /bin/node
+	} else if strings.Contains(program, "node") {
 		return shell + " -e"
-	} else if strings.Contains(shell, "python") { // python, /bin/python
+	} else if strings.Contains(program, "python") {
 		return shell + " -c"
 	}
-	// TODO: Add fish and other shells
 
 	return shell
 }
@@ -239,8 +315,12 @@ func FormatShell(shell string) string {
 // "bash", "-c echo hello world"
 func FormatShellString(shell string, command string) (string, []string) {
 	shellProgram := FormatShell(shell)
-	args := strings.SplitN(shellProgram, " ", 2)
-	return args[0], append(args[1:], command)
+	end := shellProgramEnd(shellProgram)
+	if end == len(shellProgram) {
+		return shellProgram, []string{command}
+	}
+
+	return shellProgram[:end], []string{shellProgram[end+1:], command}
 }
 
 // Used when creating pointers to literal. Useful when you want set/unset attributes.

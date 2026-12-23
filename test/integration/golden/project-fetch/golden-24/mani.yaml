@@ -1,0 +1,8 @@
+projects:
+  existing:
+    url: git@github.com:acme/existing.git
+
+  Alpha:
+    url: https://github.com/acme/Alpha.git
+    desc: Alpha service
+    tags: [public, go, api]

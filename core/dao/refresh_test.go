@@ -1978,6 +1978,20 @@ func TestSameRepository(t *testing.T) {
 		{"git@github-443:acme/api.git", "https://github.com/acme/api", true, nil},
 		{"ssh://git@ssh.github.com:443/acme/api.git", "git@gitlab.com:acme/api.git", false, nil},
 
+		// The ssh and https URLs of an Azure DevOps repository, also on the
+		// legacy visualstudio.com hosts
+		{"git@ssh.dev.azure.com:v3/acme/main/repo.git", "https://dev.azure.com/acme/main/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/main/repo.git", "https://acme@dev.azure.com/acme/main/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/main/a", "https://dev.azure.com/acme/main/_git/b", false, nil},
+		{"git@ssh.dev.azure.com:v3/acme/main/repo", "https://dev.azure.com/acme/other/_git/repo", false, nil},
+		{"git@ssh.dev.azure.com:v3/acme/my%20project/repo", "https://dev.azure.com/acme/my%20project/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/repo/repo", "https://dev.azure.com/acme/_git/repo", true, nil},
+		{"acme@vs-ssh.visualstudio.com:v3/acme/main/repo", "https://dev.azure.com/acme/main/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/main/repo", "https://acme.visualstudio.com/main/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/main/repo", "https://acme.visualstudio.com/DefaultCollection/main/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/repo/repo", "https://acme.visualstudio.com/_git/repo", true, nil},
+		{"git@ssh.dev.azure.com:v3/acme/main/repo", "https://other.visualstudio.com/main/_git/repo", false, nil},
+
 		// A host that is no alias: another instance
 		{"git@gitlab.example.com:acme/api.git", "git@github.com:acme/api.git", false, ptrTrue},
 		// The host of an https URL is never an alias, also not without ssh
@@ -1986,7 +2000,7 @@ func TestSameRepository(t *testing.T) {
 		{"https://git.internal.example/acme/api.git", "https://github.com/acme/api", false, nil},
 		{"ssh://git@work/acme/api.git", "https://git.internal.example/acme/api", false, ptrTrue},
 	}
-	hosts := map[string]bool{"github.com": true, "codeberg.org": true, "gitea.example.com": true}
+	hosts := map[string]bool{"github.com": true, "codeberg.org": true, "gitea.example.com": true, "dev.azure.com": true}
 	known := func(host string) bool { return hosts[host] }
 	for _, c := range cases {
 		if got := sameRepository(c.a, c.b, known); got != c.want {
@@ -2014,6 +2028,34 @@ func TestParseSSHConfigHostName(t *testing.T) {
 	}
 	if name, ok := parseSSHConfigHostName("user git\nhostnamex y\nport 22\n"); ok {
 		t.Errorf("parseSSHConfigHostName without a hostname line = %q, %v", name, ok)
+	}
+}
+
+func TestNormalizeADO(t *testing.T) {
+	tests := []struct {
+		host, repo string
+		wantHost   string
+		wantRepo   string
+	}{
+		{"ssh.dev.azure.com", "v3/acme/main/repo", "dev.azure.com", "acme/main/repo"},
+		{"ssh.dev.azure.com", "v3/acme/my%20project/repo", "dev.azure.com", "acme/my project/repo"},
+		{"vs-ssh.visualstudio.com", "v3/acme/main/repo", "dev.azure.com", "acme/main/repo"},
+		{"dev.azure.com", "acme/main/_git/repo", "dev.azure.com", "acme/main/repo"},
+		{"dev.azure.com", "acme/_git/repo", "dev.azure.com", "acme/repo/repo"},
+		{"dev.azure.com", "acme/main/repo", "dev.azure.com", "acme/main/repo"},
+		{"acme.visualstudio.com", "main/_git/repo", "dev.azure.com", "acme/main/repo"},
+		{"acme.visualstudio.com", "defaultcollection/main/_git/repo", "dev.azure.com", "acme/main/repo"},
+		{"acme.visualstudio.com", "_git/repo", "dev.azure.com", "acme/repo/repo"},
+		// Other hosts are left as they are
+		{"github.com", "acme/repo", "github.com", "acme/repo"},
+		{"gitlab.com", "acme/backend/api", "gitlab.com", "acme/backend/api"},
+	}
+	for _, tt := range tests {
+		gotHost, gotRepo := normalizeADO(tt.host, tt.repo)
+		if gotHost != tt.wantHost || gotRepo != tt.wantRepo {
+			t.Errorf("normalizeADO(%q, %q) = %q, %q; want %q, %q",
+				tt.host, tt.repo, gotHost, gotRepo, tt.wantHost, tt.wantRepo)
+		}
 	}
 }
 
@@ -2149,13 +2191,17 @@ func TestRefresh_ExcludeThatCantBeUsed(t *testing.T) {
 		// What a source doesn't have, also what goes under exclude
 		"archived: true": "line 3: a source has no `archived`: archived repos are left out with `exclude: archived:`, which is true unless it is set to false",
 		"fork: false":    "line 3: a source has no `fork`: forks are left out with `exclude: forks: true`",
-		"no_tag: true":   "line 3: a source has no `no_tag`: it takes `source`, `host`, `path`, `limit`, `protocol`, `tags_from` and `exclude`",
+		"no_tag: true":   "line 3: a source has no `no_tag`: it takes `source`, `host`, `path`, `limit`, `protocol`, `tags_from`, `fetch_desc` and `exclude`",
 		"no_tags: true":  "line 3: a source has no `no_tags`: the tags that its projects get are listed in `tags_from`",
 
 		// Which tags the projects get
 		"tags_from: [visibility, topic]": `source github/acme: tags_from has "topic", which is not a kind of tag: it takes archived, fork, visibility and topics`,
 		"tags_from: topics":              "line 3: tags_from is not a list: it takes archived, fork, visibility and topics, or [] for no tags",
 		"tags_from:":                     "line 3: tags_from is not a list",
+
+		// Whether the projects get the description
+		"fetch_desc: maybe": "line 3: fetch_desc takes true or false",
+		"fetch_desc:":       "line 3: fetch_desc takes true or false",
 
 		// Which URL the projects get
 		"protocol: git": `source github/acme: protocol is "git": it takes ssh or https`,

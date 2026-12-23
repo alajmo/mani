@@ -117,7 +117,9 @@ and refresh still picks up local clones. Sources do require the provider CLI
 to be installed and authenticated:
   - github sources need 'gh'
   - gitlab sources need 'glab' (https://gitlab.com/gitlab-org/cli)
-  - gitea/forgejo/codeberg sources need 'gt' (https://gitea.com/gitea/cli)`,
+  - gitea/forgejo/codeberg sources need 'gt' (https://gitea.com/gitea/cli)
+  - ado sources need 'az' with the 'azure-devops' extension
+    (az devops login --org https://dev.azure.com/<org>, or AZURE_DEVOPS_EXT_PAT)`,
 
 		Example: `  # Append new upstream repos and locally-cloned repos to projects:
   mani refresh

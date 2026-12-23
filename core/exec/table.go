@@ -174,17 +174,24 @@ func RunTableCmd(t TableCmd, data dao.TableOutput, dataMutex *sync.RWMutex, wg *
 
 	err := t.client.Run(t.shell, combinedEnvs, t.cmdArr)
 	if err != nil {
+		// The command didn't start: say why, in place of its output
+		dataMutex.Lock()
+		data.Rows[t.rIndex].Columns[t.cIndex] = err.Error()
+		dataMutex.Unlock()
 		return err
 	}
+
+	// Read both pipes without the lock of the table: a reader that holds it
+	// while reading waits for the command to close its pipe, and a command that
+	// fills the pipe of the other reader (64 KB) waits for that reader, which
+	// waits for the lock, so none of them ends.
+	var stdout, stderr []byte
 
 	// Copy over commands STDOUT.
 	var stdoutHandler = func(client Client) {
 		defer wg.Done()
-		dataMutex.Lock()
-		out, err := io.ReadAll(client.Stdout())
-		data.Rows[t.rIndex].Columns[t.cIndex] = fmt.Sprintf("%s%s", data.Rows[t.rIndex].Columns[t.cIndex], strings.TrimSuffix(string(out), "\n"))
-		dataMutex.Unlock()
-
+		var err error
+		stdout, err = io.ReadAll(client.Stdout())
 		if err != nil && err != io.EOF {
 			fmt.Fprintf(os.Stderr, "%v", err)
 		}
@@ -195,10 +202,8 @@ func RunTableCmd(t TableCmd, data dao.TableOutput, dataMutex *sync.RWMutex, wg *
 	// Copy over tasks's STDERR.
 	var stderrHandler = func(client Client) {
 		defer wg.Done()
-		dataMutex.Lock()
-		out, err := io.ReadAll(client.Stderr())
-		data.Rows[t.rIndex].Columns[t.cIndex] = fmt.Sprintf("%s%s", data.Rows[t.rIndex].Columns[t.cIndex], strings.TrimSuffix(string(out), "\n"))
-		dataMutex.Unlock()
+		var err error
+		stderr, err = io.ReadAll(client.Stderr())
 		if err != nil && err != io.EOF {
 			fmt.Fprintf(os.Stderr, "%v", err)
 		}
@@ -207,6 +212,18 @@ func RunTableCmd(t TableCmd, data dao.TableOutput, dataMutex *sync.RWMutex, wg *
 	go stderrHandler(t.client)
 
 	wg.Wait()
+
+	// The output is the STDOUT followed by the STDERR of the command, on lines of their own
+	var output []string
+	for _, out := range [][]byte{stdout, stderr} {
+		if o := strings.TrimSuffix(string(out), "\n"); o != "" {
+			output = append(output, o)
+		}
+	}
+
+	dataMutex.Lock()
+	data.Rows[t.rIndex].Columns[t.cIndex] = fmt.Sprintf("%s%s", data.Rows[t.rIndex].Columns[t.cIndex], strings.Join(output, "\n"))
+	dataMutex.Unlock()
 
 	if err := t.client.Wait(); err != nil {
 		// Suppress Go's *exec.ExitError ("exit status N") — it's a stdlib

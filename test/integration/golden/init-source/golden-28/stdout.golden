@@ -1,0 +1,10 @@
+Index: 28
+Name: Initialize from a single ADO project, with ssh URLs
+WantErr: false
+Cmd:
+mani init --source ado/acme/other --protocol ssh --sync-gitignore=false --color=false
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-28
+- Created mani.yaml

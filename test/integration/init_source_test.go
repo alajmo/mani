@@ -172,7 +172,7 @@ func TestInitSource(t *testing.T) {
 			TestCmd: `
 			mkdir -p other/beta && git -C other/beta init -q && git -C other/beta remote add origin git@github.com:acme/beta.git;
 			mani init --source github-org/acme --auto-discovery --sync-gitignore=false --color=false;
-			mani project add git@github.com:acme/beta.git --name beta --path other/beta --color=false;
+			mani project add git@github.com:acme/beta.git --name beta --path other/beta --no-fetch --sync=false --color=false;
 			mani refresh --color=false;
 			rm -rf other
 			`,
@@ -235,6 +235,62 @@ func TestInitSource(t *testing.T) {
 			TestName:   "Error on a GitLab group that is not found",
 			InputFiles: []string{},
 			TestCmd:    "mani init --source gitlab/nope --sync-gitignore=false --color=false",
+			WantErr:    true,
+		},
+
+		{
+			TestName:   "Initialize from an ADO organization",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source ado-org/acme --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "Initialize from an ADO organization, leaving out archived repos and forks",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source ado/acme --exclude-archived --exclude-forks --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "Initialize from a single ADO project",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source ado-project/acme/main --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "Error on an ADO org that is not found",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source ado/nope --sync-gitignore=false --color=false",
+			WantErr:    true,
+		},
+
+		{
+			TestName:   "Initialize from a single ADO project, with ssh URLs",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source ado/acme/other --protocol ssh --sync-gitignore=false --color=false",
+			WantErr:    false,
+		},
+
+		{
+			TestName:   "Error on an ADO project that is not found",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source ado/acme/main2 --sync-gitignore=false --color=false",
+			WantErr:    true,
+		},
+
+		{
+			TestName:   "Error on an ado-project source without a project",
+			InputFiles: []string{},
+			TestCmd:    "mani init --source ado-project/acme --sync-gitignore=false --color=false",
+			WantErr:    true,
+		},
+
+		{
+			TestName:   "Error when az has no azure-devops extension",
+			InputFiles: []string{},
+			TestCmd:    "AZ_MOCK_NO_EXTENSION=1 mani init --source ado/acme --sync-gitignore=false --color=false",
 			WantErr:    true,
 		},
 	}

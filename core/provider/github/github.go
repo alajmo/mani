@@ -88,6 +88,9 @@ type MapOptions struct {
 	NoForkTag       bool
 	NoVisibilityTag bool
 	NoTopicTags     bool
+
+	// NoDesc leaves out the description of the repo.
+	NoDesc bool
 }
 
 // Runner shells out to `gh`. Tests inject a fake.
@@ -299,3 +302,53 @@ type cliError struct {
 func (e *cliError) Error() string {
 	return fmt.Sprintf("gh %s: %s", strings.Join(e.args, " "), e.output)
 }
+
+// GetRepo fetches a single repo, by its full name (owner/name), from host when
+// it is not empty, and from the host that gh is set to otherwise.
+func GetRepo(ctx context.Context, host, fullName string, run Runner) (Repo, error) {
+	if !validRepoPath(fullName) {
+		return Repo{}, fmt.Errorf("github: %q is not a repository: it takes <owner>/<name>", fullName)
+	}
+	if run == nil {
+		run = DefaultRunner
+	}
+
+	args := []string{"api"}
+	// Also github.com: without it gh takes the host of GH_HOST
+	if host != "" {
+		args = append(args, "--hostname", host)
+	}
+	out, err := run(ctx, append(args, "/repos/"+fullName)...)
+	if err != nil {
+		return Repo{}, err
+	}
+	var repo Repo
+	if err := json.Unmarshal(out, &repo); err != nil {
+		return Repo{}, fmt.Errorf("github: decode response: %w", err)
+	}
+	return repo, nil
+}
+
+// validRepoPath reports whether s is <owner>/<name>, made of the characters
+// that GitHub allows, as it is put in the path of an API request.
+func validRepoPath(s string) bool {
+	owner, name, ok := strings.Cut(s, "/")
+	return ok && validSegment(owner) && validSegment(name)
+}
+
+func validSegment(s string) bool {
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	for _, r := range s {
+		alnum := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !alnum && !strings.ContainsRune("-_.", r) {
+			return false
+		}
+	}
+	return true
+}
+
+// IsNotFound reports whether a call failed with a 404: the repo doesn't exist,
+// or the account can't see it.
+func IsNotFound(err error) bool { return isNotFound(err) }

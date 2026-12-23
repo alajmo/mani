@@ -121,6 +121,18 @@ func runSync(
 	syncFlags core.SyncFlags,
 	setSyncFlags core.SetSyncFlags,
 ) {
+	core.CheckIfError(syncProjects(config, args, projectFlags, syncFlags, setSyncFlags))
+}
+
+// syncProjects syncs the projects, and prints their status. It returns the error
+// of a project that was not cloned, after the status is printed.
+func syncProjects(
+	config *dao.Config,
+	args []string,
+	projectFlags core.ProjectFlags,
+	syncFlags core.SyncFlags,
+	setSyncFlags core.SetSyncFlags,
+) error {
 
 	// If no flag is set for targetting projects, then assume all projects
 	var allProjects bool
@@ -158,10 +170,11 @@ func runSync(
 		}
 
 		cloneErr = exec.CloneRepos(config, projects, syncFlags)
-		// A directory that is not a clone is shown in the table, and is an
-		// error after it
+		// A directory that is not a clone, and a clone that failed, are shown
+		// in the table, and are an error after it
 		var notCloned *core.ProjectsNotCloned
-		if !errors.As(cloneErr, &notCloned) {
+		var cloneFailed *core.ProjectsCloneFailed
+		if !errors.As(cloneErr, &notCloned) && !errors.As(cloneErr, &cloneFailed) {
 			core.CheckIfError(cloneErr)
 		}
 
@@ -174,5 +187,5 @@ func runSync(
 
 	err = exec.PrintProjectStatus(config, projects)
 	core.CheckIfError(err)
-	core.CheckIfError(cloneErr)
+	return cloneErr
 }

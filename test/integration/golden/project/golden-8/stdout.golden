@@ -3,7 +3,7 @@ Name: Add and remove a project in a config with lists at the indentation of thei
 WantErr: false
 Cmd:
 mani project add delta --url git@github.com:acme/delta.git --desc "first line
-second line" --color=false
+second line" --sync=false --color=false
 mani project rm beta --force --color=false
 
 

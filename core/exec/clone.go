@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/alajmo/mani/core"
@@ -288,10 +289,11 @@ func CloneRepos(config *dao.Config, projects []dao.Project, syncFlags core.SyncF
 
 			shell = "git"
 			shellProgram = "git"
+			cloneURL := core.GitCloneURL(syncProjects[i].URL)
 			if syncFlags.Parallel {
-				cmdArr = []string{"clone", syncProjects[i].URL, projectPath}
+				cmdArr = []string{"clone", cloneURL, projectPath}
 			} else {
-				cmdArr = []string{"clone", "--progress", syncProjects[i].URL, projectPath}
+				cmdArr = []string{"clone", "--progress", cloneURL, projectPath}
 			}
 
 			if syncProjects[i].Branch != "" {
@@ -335,6 +337,9 @@ func CloneRepos(config *dao.Config, projects []dao.Project, syncFlags core.SyncF
 		}
 	}
 
+	// The projects whose clone failed: git has said why, and they are not
+	// synced further, nor stop the sync of the others
+	var failed []string
 	if len(syncProjects) > 0 {
 		target := Exec{Projects: syncProjects, Tasks: tasks, Config: *config}
 		clientCh := make(chan Client, len(syncProjects))
@@ -342,7 +347,11 @@ func CloneRepos(config *dao.Config, projects []dao.Project, syncFlags core.SyncF
 		if err != nil {
 			return err
 		}
-		target.Text(false, os.Stdout, os.Stderr)
+		for i, err := range target.TextErrors(false, os.Stdout, os.Stderr) {
+			if err != nil {
+				failed = append(failed, syncProjects[i].Name)
+			}
+		}
 	}
 
 	// User has opt-in to Sync remotes
@@ -351,7 +360,7 @@ func CloneRepos(config *dao.Config, projects []dao.Project, syncFlags core.SyncF
 			// Project must have a Remote List defined, and be a clone: in a
 			// directory that is not one, git would change the remotes of the
 			// repo that it is in, as the workspace
-			if len(projects[i].RemoteList) > 0 && isClone(projects[i].Path) {
+			if len(projects[i].RemoteList) > 0 && !slices.Contains(failed, projects[i].Name) && isClone(projects[i].Path) {
 				err := syncRemotes(projects[i])
 				if err != nil {
 					return err
@@ -365,6 +374,9 @@ func CloneRepos(config *dao.Config, projects []dao.Project, syncFlags core.SyncF
 		if _, ok := notCloned[projects[i].Name]; ok {
 			continue
 		}
+		if slices.Contains(failed, projects[i].Name) {
+			continue
+		}
 		if len(projects[i].WorktreeList) > 0 || *config.RemoveOrphanedWorktrees {
 			err := SyncWorktrees(config, projects[i], *config.RemoveOrphanedWorktrees)
 			if err != nil {
@@ -373,10 +385,15 @@ func CloneRepos(config *dao.Config, projects []dao.Project, syncFlags core.SyncF
 		}
 	}
 
-	if len(notCloned) > 0 {
-		return &core.ProjectsNotCloned{Paths: notCloned}
+	// Both are shown after the status of the projects, with what is said of each
+	var errs []error
+	if len(failed) > 0 {
+		errs = append(errs, &core.ProjectsCloneFailed{Names: failed})
 	}
-	return nil
+	if len(notCloned) > 0 {
+		errs = append(errs, &core.ProjectsNotCloned{Paths: notCloned})
+	}
+	return errors.Join(errs...)
 }
 
 // isClone reports whether the directory at path is a git repository of its

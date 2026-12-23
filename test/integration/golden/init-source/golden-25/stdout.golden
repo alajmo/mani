@@ -1,0 +1,10 @@
+Index: 25
+Name: Initialize from an ADO organization, leaving out archived repos and forks
+WantErr: false
+Cmd:
+mani init --source ado/acme --exclude-archived --exclude-forks --sync-gitignore=false --color=false
+
+---
+
+Initialized mani repository in /home/test/test/tmp/golden/init-source/golden-25
+- Created mani.yaml

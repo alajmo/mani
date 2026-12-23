@@ -1,9 +1,9 @@
 outside
 
 # mani #
-template-generator
-frontend/dashgrid
 frontend/pinto
+frontend/dashgrid
+template-generator
 # mani #
 
 outside

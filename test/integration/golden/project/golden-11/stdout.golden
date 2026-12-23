@@ -2,7 +2,7 @@ Index: 11
 Name: Error when adding a project with an empty name
 WantErr: true
 Cmd:
-mani project add '' --url git@github.com:org/new-repo.git --color=false
+mani project add '' --url git@github.com:org/new-repo.git --sync=false --color=false
 
 ---
 error: a project name is required

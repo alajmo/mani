@@ -1,0 +1,8 @@
+Index: 29
+Name: Error on an ADO project that is not found
+WantErr: true
+Cmd:
+mani init --source ado/acme/main2 --sync-gitignore=false --color=false
+
+---
+error: fetching repos for ado/acme/main2: acme has no project main2 that az can see, or is not an organization that az can see

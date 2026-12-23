@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+### Features
+
+- `mani add` is a shortcut for `mani project add`
+- `mani project add` and `mani add` clone the project after they add it, as `mani sync` clones it. `--sync=false` only edits `mani.yaml`, as they did before
+- `mani project add <url>` puts the project under the `path` of the source that lists its repository, and names a repository of a GitLab subgroup of a source as `mani refresh` does (`backend/api`), as it didn't before. It does so also with `--no-fetch`: the name and directory don't depend on the provider answering. A URL of no source gets the name and directory that it did
+- `mani project add` fetches the description and the tags of the repository from its provider (GitHub, GitLab, Gitea/Forgejo/Codeberg and Azure DevOps, through `gh`, `glab`, `gt` and `az`), as `mani init --source` does for a whole organization (#156). It takes the URL of a repository, or `<owner>/<repo>` (`mani project add alajmo/mani`) of a source in `sources:`, else of GitHub. The URL of the latter is the provider's, with the `protocol` of the source. `--provider` names the provider of a self-hosted host, `--no-fetch` skips the fetch, and `--desc` and `--tags` are used instead of what is fetched. A repository that can't be fetched (no CLI, no access, a host that isn't known) is added as before, with a warning that says why
+- `tags_from` and the new `fetch_desc` can be set at the top level of `mani.yaml`: they are what `mani project add` fetches for a repository of no source, and what a source gets that doesn't set them. A setting of a source wins. `fetch_desc: false`, on a source or at the top level, leaves the description out of the projects that `mani refresh` and `mani project add` add (`mani init` has no flag for it: write it in the config)
+
+### Fixes
+
+- A repository of an `ado/` source gets no `desc`: Azure DevOps repositories have none, and the description that was written was the one of the project, which every repository in it has
+- `mani project add` and `mani add` of a URL of a self-hosted GitLab match the `host` of a source with its port and base path (`git.example.com:8443`, `git.example.com/gitlab`), and take the repository from what follows them
+- `mani project add` fetches a repository of `github.com` from `github.com` when `GH_HOST` names another server: the host of the URL is passed to `gh`
+
+## 0.36.0
+
+### Features
+
+- Added Azure DevOps sources: `mani init --source ado/<org>` lists all repositories across all projects in the organization through the `az` CLI with the `azure-devops` extension. A single project is listed with `ado/<org>/<project>`. Auth is delegated to `az devops login` or the `AZURE_DEVOPS_EXT_PAT` environment variable.
+- `shell` without a command flag gets one for `bun`, `ruby`, `perl` (`-e`), `php` (`-r`), `deno` (`eval`) and `nu` (`-c`) too, and `dash`, `ksh`, `csh`, `tcsh`, `fish` and `pwsh` are known by name. A version or an `.exe` after the name is ignored: `python3.12`, `php8.3`, `bun.exe`.
+
+### Fixes
+
+- `mani sync` writes the projects of the `# mani #` block of `.gitignore` in the order of `mani.yaml` (#158): it listed them in reverse
+- `mani sync` exits with an error when a clone fails: it exited 0, with git's `fatal:` line above the table of projects. The projects that failed are named after the table, the others are cloned as before, and a project whose clone failed is not synced further (remotes, worktrees)
+- A `shell` with a space in the path of its program (`/opt/with space/bin/node`) runs that program: the path was cut at the space, and the rest of it was taken for the flag, so nothing ran, and nothing said why. The program is the longest path, up to a space, that is an executable file, else what's before the first space as before. A command that can't be started shows why, in the table and in the stream output
+- `mani sync` keeps the lines of `.gitignore` that are after a `# mani #` marker that is never closed: it removed all of them, also the ones that aren't mani's (`.env`, `node_modules`). The block is now closed right after its projects, and the lines are below it. A project that an older block of that kind listed is listed twice until you remove the line
+- `mani exec` and `mani run` with `--output table` no longer hang when a command prints more than 64 KB (#161). The output was read with the lock of the table held, so a command that filled a pipe nobody was reading never ended
+- `mani exec` and `mani run` with `--output table` put the stdout of a command and its stderr on lines of their own, stdout first: `echo out; echo err >&2` was `outerr`, or `errout` if stderr was read first
+- A `shell` given as a path gets its command flag from the program name, not from its directories: `/usr/share/nodejs/bin/node` got `-c`, so node looked for a file named after the command instead of running it. A program that mani doesn't know, in a directory with `sh` in its name, no longer gets `-c`; add it yourself (`shell: /path/to/julia -e`).
+
 ## 0.35.1
 
 ### Fixes

@@ -1,0 +1,52 @@
+#!/bin/bash
+# Mock `az` CLI for mani integration tests.
+#
+# mani's ado provider runs `az extension show --name azure-devops`, and `az
+# devops invoke` with --org and, for a project, --route-parameters
+# project=<name>. This mock answers them with canned JSON for the org `acme`
+# and its projects `main` and `other`. Any other org or project is a 404.
+# AZ_MOCK_NO_EXTENSION=1 is an az without the azure-devops extension.
+
+if [ "$1 $2" = "extension show" ]; then
+  if [ -n "$AZ_MOCK_NO_EXTENSION" ]; then
+    echo "ERROR: The extension azure-devops is not installed." >&2
+    exit 1
+  fi
+  exit 0
+fi
+
+if [ "$1 $2" != "devops invoke" ]; then
+  echo "az mock: unhandled invocation: az $*" >&2
+  exit 1
+fi
+
+org="" project=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --org) org="$2"; shift ;;
+    --route-parameters) project="${2#project=}"; shift ;;
+  esac
+  shift
+done
+
+alpha='{"id":"a1","name":"alpha","defaultBranch":"refs/heads/main","isDisabled":false,"isFork":false,"remoteUrl":"https://acme@dev.azure.com/acme/main/_git/alpha","sshUrl":"git@ssh.dev.azure.com:v3/acme/main/alpha","webUrl":"https://dev.azure.com/acme/main/_git/alpha","project":{"id":"p1","name":"main","visibility":"public","description":"Main project"}}'
+beta='{"id":"b2","name":"beta","defaultBranch":"refs/heads/main","isDisabled":false,"isFork":false,"remoteUrl":"https://acme@dev.azure.com/acme/main/_git/beta","sshUrl":"git@ssh.dev.azure.com:v3/acme/main/beta","webUrl":"https://dev.azure.com/acme/main/_git/beta","project":{"id":"p1","name":"main","visibility":"public","description":"Main project"}}'
+gamma='{"id":"c3","name":"gamma","defaultBranch":"refs/heads/main","isDisabled":true,"isFork":false,"remoteUrl":"https://acme@dev.azure.com/acme/main/_git/gamma","sshUrl":"git@ssh.dev.azure.com:v3/acme/main/gamma","webUrl":"https://dev.azure.com/acme/main/_git/gamma","project":{"id":"p1","name":"main","visibility":"public","description":"Main project"}}'
+delta='{"id":"d4","name":"delta","defaultBranch":"refs/heads/main","isDisabled":false,"isFork":true,"remoteUrl":"https://acme@dev.azure.com/acme/other/_git/delta","sshUrl":"git@ssh.dev.azure.com:v3/acme/other/delta","webUrl":"https://dev.azure.com/acme/other/_git/delta","project":{"id":"p2","name":"other","visibility":"private","description":"Other project"}}'
+
+if [ "$org" != "https://dev.azure.com/acme" ]; then
+  echo "ERROR: The resource cannot be found. Operation returned a 404 status code." >&2
+  exit 1
+fi
+
+case "$project" in
+  "") repos="$alpha,$beta,$gamma,$delta" ;;
+  main) repos="$alpha,$beta,$gamma" ;;
+  other) repos="$delta" ;;
+  *)
+    echo "ERROR: TF200016: The following project does not exist: $project. Verify that the name of the project is correct and that the project exists on the specified Azure DevOps Server." >&2
+    exit 1
+    ;;
+esac
+
+echo "{\"continuation_token\": null, \"value\": [$repos]}"

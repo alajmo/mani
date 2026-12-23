@@ -40,6 +40,10 @@ Supported providers:
     codeberg/<name>               auto-detect (all Gitea-compatible) (requires 'gt')
   - gitea-org/<name>, forgejo-org/<name>, codeberg-org/<name>        (requires 'gt')
   - gitea-user/<name>, forgejo-user/<name>, codeberg-user/<name>    (requires 'gt')
+  - ado/<name>                     auto-detect: all projects in org  (requires 'az')
+  - ado-org/<name>                 explicit: all projects in org     (requires 'az')
+  - ado/<org>/<project>,
+    ado-project/<org>/<project>    single project                    (requires 'az')
 
 'glab' is the GitLab CLI (https://gitlab.com/gitlab-org/cli). gitlab/ lists the
 repositories of the host that glab is set to: GITLAB_HOST, else the host of its
@@ -52,6 +56,14 @@ in the group (backend/api), and is cloned in that directory.
 repositories of codeberg.org, with gt's account there ('gt auth login --host
 https://codeberg.org'). gitea/ and forgejo/ list those of gt's default
 instance.
+
+'az' is the Azure CLI with the 'azure-devops' extension
+(https://docs.microsoft.com/en-us/cli/azure/install-azure-cli).
+ado/ lists all repositories across all projects in the organization
+('az devops login --org https://dev.azure.com/<org>', or
+AZURE_DEVOPS_EXT_PAT). A single project is listed with ado/<org>/<project>.
+Cross-project repositories with the same name are not added (use
+ado/<org>/<project> or exclude.repos for those that collide).
 
 With --source, the repositories that are cloned locally already are not added,
 unless --auto-discovery is given. Without discovery (with --source, or with
@@ -84,9 +96,10 @@ the token of the provider's CLI can't see is missing from the listing as well.
 The projects get the URL that the provider's CLI clones with: its git_protocol
 ('gh config get git_protocol -h github.com', 'glab config get git_protocol
 --host gitlab.com', 'gt config get git_protocol'),
-ssh or https, unless --protocol is given. It is written to the 'protocol:' of
-the source, so that 'mani refresh' gives new projects the same URLs on every
-machine.
+ssh or https, unless --protocol is given. 'az' has no git_protocol: ado/
+sources get https URLs unless --protocol ssh is given. It is written to the
+'protocol:' of the source, so that 'mani refresh' gives new projects the same
+URLs on every machine.
 
 The projects get tags from their repository: archived, fork, its visibility
 (public, private, internal) and its topics. --tags-from says which of them, and
@@ -129,6 +142,12 @@ probe and go directly to the right endpoint.`,
 
   # Initialize from a Codeberg user, with https URLs
   mani init --source codeberg/some-user --protocol https
+
+  # Initialize from an Azure DevOps organization
+  mani init --source ado/my-org
+
+  # Initialize from a single Azure DevOps project
+  mani init --source ado/my-org/main
 
   # Initialize without auto-discovering projects
   mani init --auto-discovery=false
@@ -189,10 +208,10 @@ probe and go directly to the right endpoint.`,
 	cmd.Flags().BoolVar(&initFlags.AutoDiscovery, "auto-discovery", true, "discover local Git repositories and add them to mani.yaml (off with --source, unless given)")
 	cmd.Flags().BoolVarP(&initFlags.SyncGitignore, "sync-gitignore", "g", true, "synchronize .gitignore file")
 
-	cmd.Flags().StringVar(&initFlags.Source, "source", "", "remote source to scaffold projects from (e.g. github/my-org, gitlab/my-group, gitea/foo, codeberg/joe)")
+	cmd.Flags().StringVar(&initFlags.Source, "source", "", "remote source to scaffold projects from (e.g. github/my-org, gitlab/my-group, gitea/foo, codeberg/joe, ado/my-org)")
 	cmd.Flags().StringVar(&initFlags.SourcePath, "source-path", "", "common path prefix under which the source's projects are placed")
 	cmd.Flags().IntVar(&initFlags.Limit, "limit", 1000, "maximum number of repositories to add from the remote source (excluded ones don't count)")
-	cmd.Flags().StringVar(&initFlags.Protocol, "protocol", "", "the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI)")
+	cmd.Flags().StringVar(&initFlags.Protocol, "protocol", "", "the URLs that the projects get: ssh or https (default: the git_protocol of the provider's CLI, https for ado sources)")
 	cmd.Flags().StringSliceVar(&initFlags.TagsFrom, "tags-from", slices.Clone(sources.AllTagKinds), "the tags that the projects get: archived, fork, visibility and topics (comma-separated, empty for none)")
 	cmd.Flags().BoolVar(&initFlags.ExcludeArchived, "exclude-archived", true, "leave out the archived repositories of the source (--exclude-archived=false to add them)")
 	cmd.Flags().BoolVar(&initFlags.ExcludeForks, "exclude-forks", false, "leave out the forks of the source")
