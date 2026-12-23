@@ -54,6 +54,14 @@ sync_gitignore: true
 # are not discovered.
 auto_discovery: true
 
+# Determines whether orphaned project directories should be removed during sync
+# When true, sync lists the git clones below the config directory (in
+# sub-directories too, down to the depth of the deepest project) that are no
+# longer defined in the mani configuration, and removes them after asking for
+# confirmation. Without an interactive terminal it only lists them. Hidden
+# directories, worktrees, and repositories that hold a project are left alone
+remove_orphaned: false
+
 # The tags that a project gets from its repository, and whether it gets its
 # description. They are what 'mani project add' fetches, and the ones of a source
 # in 'sources:' that doesn't set them itself: a source's own 'tags_from' and
