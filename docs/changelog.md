@@ -12,6 +12,7 @@
 
 ### Fixes
 
+- `mani sync` with `sync_remotes` keeps a remote whose URL changed in `mani.yaml`, or that has another push URL: it updated the remote and then removed it, and the next sync added it back
 - A repository of an `ado/` source gets no `desc`: Azure DevOps repositories have none, and the description that was written was the one of the project, which every repository in it has
 - `mani project add` and `mani add` of a URL of a self-hosted GitLab match the `host` of a source with its port and base path (`git.example.com:8443`, `git.example.com/gitlab`), and take the repository from what follows them
 - `mani project add` fetches a repository of `github.com` from `github.com` when `GH_HOST` names another server: the host of the URL is passed to `gh`
