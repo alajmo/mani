@@ -17,7 +17,10 @@ import (
 	"github.com/alajmo/mani/core/dao"
 )
 
-func (exec *Exec) Table(runFlags *core.RunFlags) dao.TableOutput {
+// Table runs the task in every project and prints nothing. It also returns
+// the error of each project that failed, by the index of the client, and nil
+// for one that didn't.
+func (exec *Exec) Table(runFlags *core.RunFlags) (dao.TableOutput, []error) {
 	task := exec.Tasks[0]
 	clients := exec.Clients
 	projects := exec.Projects
@@ -82,6 +85,7 @@ func (exec *Exec) Table(runFlags *core.RunFlags) dao.TableOutput {
 		}
 	}
 
+	errs := make([]error, len(clients))
 	wg := core.NewSizedWaitGroup(task.SpecData.Forks)
 	/**
 	** Values
@@ -91,12 +95,12 @@ func (exec *Exec) Table(runFlags *core.RunFlags) dao.TableOutput {
 		if task.SpecData.Parallel {
 			go func(i int, c Client, wg *core.SizedWaitGroup) {
 				defer wg.Done()
-				_ = exec.TableWork(i, runFlags.DryRun, data, &dataMutex)
+				errs[i] = exec.TableWork(i, runFlags.DryRun, data, &dataMutex)
 			}(i, c, &wg)
 		} else {
 			func(i int, c Client, wg *core.SizedWaitGroup) {
 				defer wg.Done()
-				_ = exec.TableWork(i, runFlags.DryRun, data, &dataMutex)
+				errs[i] = exec.TableWork(i, runFlags.DryRun, data, &dataMutex)
 			}(i, c, &wg)
 		}
 	}
@@ -106,13 +110,16 @@ func (exec *Exec) Table(runFlags *core.RunFlags) dao.TableOutput {
 		_ = spinner.Stop()
 	}
 
-	return data
+	return data, errs
 }
 
 func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataMutex *sync.RWMutex) error {
 	client := exec.Clients[rIndex]
 	task := exec.Tasks[rIndex]
 	var wg sync.WaitGroup
+
+	// The first command that failed, also when ignore_errors let the rest run
+	var failed error
 
 	for j, cmd := range task.Commands {
 		args := TableCmd{
@@ -132,8 +139,13 @@ func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataM
 		}
 
 		err := RunTableCmd(args, data, dataMutex, &wg)
-		if err != nil && !task.SpecData.IgnoreErrors {
-			return err
+		if err != nil {
+			if failed == nil {
+				failed = err
+			}
+			if !task.SpecData.IgnoreErrors {
+				return err
+			}
 		}
 	}
 
@@ -154,14 +166,19 @@ func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataM
 		}
 
 		err := RunTableCmd(args, data, dataMutex, &wg)
-		if err != nil && !task.SpecData.IgnoreErrors {
-			return err
+		if err != nil {
+			if failed == nil {
+				failed = err
+			}
+			if !task.SpecData.IgnoreErrors {
+				return err
+			}
 		}
 	}
 
 	wg.Wait()
 
-	return nil
+	return failed
 }
 
 func RunTableCmd(t TableCmd, data dao.TableOutput, dataMutex *sync.RWMutex, wg *sync.WaitGroup) error {

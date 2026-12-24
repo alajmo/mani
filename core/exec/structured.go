@@ -36,14 +36,16 @@ type TaskResult struct {
 //
 // Nothing but the records is written to the writer (no spinner or headers), so
 // that the output can be parsed.
-func (exec *Exec) Structured(dryRun bool, output string, writer io.Writer) error {
+// Structured runs the tasks and writes the records. It also returns the names
+// of the projects whose task failed, in project order.
+func (exec *Exec) Structured(dryRun bool, output string, writer io.Writer) ([]string, error) {
 	spec := exec.Tasks[0].SpecData
 
 	// A tty command replaces the mani process, so there would be no records
 	if !dryRun {
 		for _, cmd := range taskCommands(exec.Tasks[0]) {
 			if cmd.TTY {
-				return &core.OutputTTYError{Output: output}
+				return nil, &core.OutputTTYError{Output: output}
 			}
 		}
 	}
@@ -73,9 +75,11 @@ func (exec *Exec) Structured(dryRun bool, output string, writer io.Writer) error
 
 	var writeErr error
 	var writeFailed atomic.Bool
+	failedFlags := make([]bool, len(clients))
 	work := func(n int, wg *core.SizedWaitGroup) {
 		defer wg.Done()
 		result := exec.StructuredWork(clients[n], dryRun)
+		failedFlags[n] = result.ExitCode != 0
 
 		// Same as an empty row in table output
 		if spec.OmitEmptyRows && len(result.Output) == 0 {
@@ -116,15 +120,27 @@ func (exec *Exec) Structured(dryRun bool, output string, writer io.Writer) error
 			}
 		}
 
-		return print.PrintStructured(records, output, writer)
+		return exec.structuredFailed(clients, failedFlags), print.PrintStructured(records, output, writer)
 	}
 
 	closeErr := stream.Close()
 	if writeErr != nil {
-		return writeErr
+		return exec.structuredFailed(clients, failedFlags), writeErr
 	}
 
-	return closeErr
+	return exec.structuredFailed(clients, failedFlags), closeErr
+}
+
+// structuredFailed returns the names of the clients whose flag is set.
+func (exec *Exec) structuredFailed(clients []int, failedFlags []bool) []string {
+	var failed []string
+	for n, f := range failedFlags {
+		if f {
+			failed = append(failed, exec.Clients[clients[n]].Name)
+		}
+	}
+
+	return failed
 }
 
 // StructuredWork runs all commands of a task for a single project.

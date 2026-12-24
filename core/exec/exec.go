@@ -20,6 +20,19 @@ type Exec struct {
 	Config   dao.Config
 }
 
+// failedProjects returns the names of the clients whose error is not nil, in
+// the order of the clients.
+func (exec *Exec) failedProjects(errs []error) []string {
+	var failed []string
+	for i, err := range errs {
+		if err != nil {
+			failed = append(failed, exec.Clients[i].Name)
+		}
+	}
+
+	return failed
+}
+
 type TableCmd struct {
 	rIndex int
 	cIndex int
@@ -57,6 +70,9 @@ func (exec *Exec) Run(
 
 	output := tasks[0].SpecData.Output
 
+	// The projects whose task failed
+	var failed []string
+
 	// Describe task, omitted for json/yaml to keep the output parsable
 	if runFlags.Describe && !print.IsStructured(output) {
 		out := print.PrintTaskBlock([]dao.Task{tasks[0]}, false, tasks[0].ThemeData.Block, print.GookitFormatter{})
@@ -68,7 +84,8 @@ func (exec *Exec) Run(
 	switch output {
 	case "table", "html", "markdown":
 		fmt.Println("")
-		data := exec.Table(runFlags)
+		data, errs := exec.Table(runFlags)
+		failed = exec.failedProjects(errs)
 		options := print.PrintTableOptions{
 			Theme:            tasks[0].ThemeData,
 			Output:           output,
@@ -80,9 +97,17 @@ func (exec *Exec) Run(
 		print.PrintTable(data.Rows, options, data.Headers[0:1], data.Headers[1:], os.Stdout)
 		fmt.Println("")
 	case "json", "jsonl", "yaml":
-		return exec.Structured(runFlags.DryRun, output, os.Stdout)
+		var err error
+		failed, err = exec.Structured(runFlags.DryRun, output, os.Stdout)
+		if err != nil {
+			return err
+		}
 	default:
-		exec.Text(runFlags.DryRun, os.Stdout, os.Stderr)
+		failed = exec.failedProjects(exec.TextErrors(runFlags.DryRun, os.Stdout, os.Stderr))
+	}
+
+	if len(failed) > 0 {
+		return &core.ProjectsFailed{Names: failed}
 	}
 
 	return nil
@@ -114,7 +139,7 @@ func (exec *Exec) RunTUI(
 	data := dao.TableOutput{}
 	switch output {
 	case "table":
-		data = exec.Table(runFlags)
+		data, _ = exec.Table(runFlags)
 		options := print.PrintTableOptions{
 			Theme:            tasks[0].ThemeData,
 			Output:           tasks[0].SpecData.Output,

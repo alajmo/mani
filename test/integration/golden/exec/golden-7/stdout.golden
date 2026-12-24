@@ -1,6 +1,6 @@
 Index: 7
 Name: Should exec with json output and report exit codes
-WantErr: false
+WantErr: true
 Cmd:
 mani sync
 mani exec -o json --tags frontend 'echo out; echo err >&2; exit 3'
@@ -49,3 +49,4 @@ Project [template-generator]
     "exit_code": 3
   }
 ]
+error: task failed in projects `pinto`, `dashgrid`

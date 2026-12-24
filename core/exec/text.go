@@ -74,6 +74,9 @@ func (exec *Exec) TextWork(
 	task := exec.Tasks[rIndex]
 	prefix := getPrefixer(client, rIndex, prefixMaxLen, task.ThemeData.Stream, task.SpecData.Parallel)
 
+	// The first command that failed, also when ignore_errors let the rest run
+	var failed error
+
 	var numTasks int
 	if task.Cmd != "" {
 		numTasks = len(task.Commands) + 1
@@ -103,8 +106,13 @@ func (exec *Exec) TextWork(
 		}
 
 		err := RunTextCmd(args, task.ThemeData.Stream, prefix, task.SpecData.Parallel, &wg, stdout, stderr)
-		if err != nil && !task.SpecData.IgnoreErrors {
-			return err
+		if err != nil {
+			if failed == nil {
+				failed = err
+			}
+			if !task.SpecData.IgnoreErrors {
+				return err
+			}
 		}
 	}
 
@@ -128,14 +136,19 @@ func (exec *Exec) TextWork(
 		}
 
 		err := RunTextCmd(args, task.ThemeData.Stream, prefix, task.SpecData.Parallel, &wg, stdout, stderr)
-		if err != nil && !task.SpecData.IgnoreErrors {
-			return err
+		if err != nil {
+			if failed == nil {
+				failed = err
+			}
+			if !task.SpecData.IgnoreErrors {
+				return err
+			}
 		}
 	}
 
 	wg.Wait()
 
-	return nil
+	return failed
 }
 
 func RunTextCmd(

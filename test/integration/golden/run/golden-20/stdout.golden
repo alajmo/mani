@@ -1,6 +1,6 @@
 Index: 20
 Name: Should omit projects without output with json output
-WantErr: false
+WantErr: true
 Cmd:
 mani sync
 mani exec -o json --all --omit-empty-rows 'ls | grep empty'
@@ -57,3 +57,4 @@ Project [template-generator]
     "exit_code": 0
   }
 ]
+error: task failed in project `example`
