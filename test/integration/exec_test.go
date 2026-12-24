@@ -84,7 +84,7 @@ func TestExec(t *testing.T) {
 				mani sync
 				mani exec -o json --tags frontend 'echo out; echo err >&2; exit 3'
 			`,
-			WantErr: false,
+			WantErr: true,
 		},
 
 		{
@@ -134,7 +134,7 @@ func TestExec(t *testing.T) {
 			TestCmd: `
 				mani exec --tty --ignore-non-existing -p pinto pwd
 			`,
-			WantErr: false,
+			WantErr: true,
 		},
 	}
 
