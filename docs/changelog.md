@@ -15,6 +15,7 @@
 - A repository of an `ado/` source gets no `desc`: Azure DevOps repositories have none, and the description that was written was the one of the project, which every repository in it has
 - `mani project add` and `mani add` of a URL of a self-hosted GitLab match the `host` of a source with its port and base path (`git.example.com:8443`, `git.example.com/gitlab`), and take the repository from what follows them
 - `mani project add` fetches a repository of `github.com` from `github.com` when `GH_HOST` names another server: the host of the URL is passed to `gh`
+- The value of an `env` command, `$(...)`, is the stdout of the command, as in a shell: a warning on stderr was made part of the value. Add `2>&1` to the command to keep its stderr
 
 ## 0.36.0
 
