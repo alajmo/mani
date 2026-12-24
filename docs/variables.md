@@ -21,6 +21,8 @@ tasks:
       date: $(date)
 ```
 
+The value of a command is what it writes to stdout. Its stderr is shown only if the command fails; add `2>&1` to the command to make it part of the value.
+
 ## Pass Variables from CLI
 
 To pass variables from the command line, provide them as arguments. For example:
