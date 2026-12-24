@@ -113,17 +113,19 @@ func syncRemotes(project dao.Project) error {
 			continue
 		}
 
-		// Check if this URL exists in project.RemoteList
-		urlExists := false
+		// Check if this remote exists in project.RemoteList, by its name or its
+		// URL. A remote that was updated above has a foundURL that is outdated,
+		// so its name is what tells that it is listed.
+		listed := false
 		for _, remote := range project.RemoteList {
-			if core.WithoutCredentials(foundURL) == core.WithoutCredentials(remote.URL) {
-				urlExists = true
+			if name == remote.Name || core.WithoutCredentials(foundURL) == core.WithoutCredentials(remote.URL) {
+				listed = true
 				break
 			}
 		}
 
-		// If URL is not in RemoteList, remove the remote
-		if !urlExists {
+		// If it is not in RemoteList, remove the remote
+		if !listed {
 			err := removeRemote(project, name)
 			if err != nil {
 				return err
