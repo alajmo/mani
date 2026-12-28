@@ -21,11 +21,12 @@ type Exec struct {
 }
 
 // failedProjects returns the names of the clients whose error is not nil, in
-// the order of the clients.
+// the order of the clients. A project that doesn't exist, which is only run with
+// ignore_non_existing, is not one that failed.
 func (exec *Exec) failedProjects(errs []error) []string {
 	var failed []string
 	for i, err := range errs {
-		if err != nil {
+		if err != nil && !exec.Clients[i].missing {
 			failed = append(failed, exec.Clients[i].Name)
 		}
 	}
@@ -173,12 +174,14 @@ func (exec *Exec) SetClients(
 				errCh <- &core.FailedToParsePath{Name: projectPath}
 				return
 			}
-			if _, err := os.Stat(projectPath); os.IsNotExist(err) && !ignoreNonExisting {
+			_, statErr := os.Stat(projectPath)
+			missing := os.IsNotExist(statErr)
+			if missing && !ignoreNonExisting {
 				errCh <- &core.PathDoesNotExist{Path: projectPath}
 				return
 			}
 
-			client := Client{Path: projectPath, Name: project.Name, Env: project.EnvList}
+			client := Client{Path: projectPath, Name: project.Name, Env: project.EnvList, missing: missing}
 			clientCh <- client
 
 			clients = append(clients, client)

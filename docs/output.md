@@ -121,7 +121,7 @@ Each project results in one record:
 | `output`    | Output lines of all commands in the order they ran, for each command stdout is followed by stderr. The lines are not grouped by task |
 | `exit_code` | `0` if all commands succeeded, otherwise the exit code of the first failing command (`-1` if it could not be started or was killed)  |
 
-`mani` itself exits with `0` even if a command fails, as it does for the other output formats, so check `exit_code` to find failures:
+`mani` itself exits with `1` if a command fails in any project, as it does for the other output formats, and names those projects on stderr. Use `exit_code` to find the failures in the output:
 
 ```bash
 $ mani run test --all -o json | jq -r '.[] | select(.exit_code != 0) | .project'

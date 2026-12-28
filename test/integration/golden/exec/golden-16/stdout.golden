@@ -1,0 +1,14 @@
+Index: 16
+Name: Should exit with 130 when interrupted with table output
+WantErr: false
+Cmd:
+mkdir a
+printf 'projects:\n  a:\n    path: a\n' > mani.yaml
+mani exec --color=false -o table --all 'kill -INT $PPID; sleep 2'
+echo "status $?"
+rm -r a
+
+
+---
+
+status 130

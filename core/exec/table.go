@@ -43,7 +43,9 @@ func (exec *Exec) Table(runFlags *core.RunFlags) (dao.TableOutput, []error) {
 		if !runFlags.Silent && spinner != nil && spinnerErr == nil {
 			_ = spinner.Stop()
 		}
-		os.Exit(0)
+		// 128 + SIGINT, as a shell reports a command that Ctrl-C ended, and as
+		// the other outputs exit: the run didn't succeed
+		os.Exit(130)
 	}()
 
 	var data dao.TableOutput

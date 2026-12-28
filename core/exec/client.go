@@ -13,6 +13,9 @@ type Client struct {
 	Path string
 	Env  []string
 
+	// The directory doesn't exist, which ignore_non_existing allows
+	missing bool
+
 	cmd     *exec.Cmd
 	stdout  io.Reader
 	stderr  io.Reader

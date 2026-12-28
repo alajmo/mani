@@ -1,0 +1,23 @@
+Index: 13
+Name: Should fail when a command fails with stream output
+WantErr: true
+Cmd:
+mkdir a b
+printf 'projects:\n  a:\n    path: a\n  b:\n    path: b\n' > mani.yaml
+mani exec --color=false -o stream --all 'basename "$PWD"; [ "$(basename "$PWD")" != a ]'
+status=$?
+rm -r a b
+exit $status
+
+
+---
+
+TASK [output]
+
+a | a
+
+TASK [output]
+
+b | b
+
+error: task failed in project `a`
