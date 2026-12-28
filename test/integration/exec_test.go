@@ -193,6 +193,22 @@ func TestExec(t *testing.T) {
 			`,
 			WantErr: false,
 		},
+
+		{
+			// The command is ended before mani gets the signal, as it may be
+			// with a Ctrl-C, which both get
+			TestName:   "Should not run the next command when interrupted with table output",
+			InputFiles: []string{},
+			TestCmd: `
+				mkdir a b
+				printf 'projects:\n  a:\n    path: a\n  b:\n    path: b\n' > mani.yaml
+				mani exec --color=false -o table --all 'basename "$PWD" >> ../ran; (sleep 0.02; kill -INT $PPID) > /dev/null 2>&1 & kill -INT $$'
+				echo "status $?"
+				cat ran
+				rm -r a b ran
+			`,
+			WantErr: false,
+		},
 	}
 
 	for i, tt := range cases {

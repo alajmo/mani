@@ -1,0 +1,5 @@
+projects:
+  a:
+    path: a
+  b:
+    path: b

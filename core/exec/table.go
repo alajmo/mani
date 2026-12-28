@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,12 +36,12 @@ func (exec *Exec) Table(runFlags *core.RunFlags) (dao.TableOutput, []error) {
 	}()
 
 	// In-case user interrupts, make sure spinner is stopped
-	var interrupted atomic.Bool
+	var intr interrupt
 	go func() {
 		sigchan := make(chan os.Signal, 1)
 		signal.Notify(sigchan, os.Interrupt)
 		<-sigchan
-		interrupted.Store(true)
+		intr.got.Store(true)
 
 		if !runFlags.Silent && spinner != nil && spinnerErr == nil {
 			_ = spinner.Stop()
@@ -101,27 +100,16 @@ func (exec *Exec) Table(runFlags *core.RunFlags) (dao.TableOutput, []error) {
 		if task.SpecData.Parallel {
 			go func(i int, c Client, wg *core.SizedWaitGroup) {
 				defer wg.Done()
-				errs[i] = exec.TableWork(i, runFlags.DryRun, data, &dataMutex)
+				errs[i] = exec.TableWork(i, runFlags.DryRun, data, &dataMutex, &intr)
 			}(i, c, &wg)
 		} else {
 			func(i int, c Client, wg *core.SizedWaitGroup) {
 				defer wg.Done()
-				errs[i] = exec.TableWork(i, runFlags.DryRun, data, &dataMutex)
+				errs[i] = exec.TableWork(i, runFlags.DryRun, data, &dataMutex, &intr)
 			}(i, c, &wg)
 		}
 	}
 	wg.Wait()
-
-	// Ctrl-C ends the commands too, and the run may be done before mani has
-	// got the signal itself, or has exited above: wait for that, or it would be
-	// a run whose commands failed. A command that a signal ended on its own is
-	// one that failed, so the wait for the signal is short.
-	if !interrupted.Load() && slices.ContainsFunc(errs, endedBySignal) {
-		time.Sleep(100 * time.Millisecond)
-	}
-	if interrupted.Load() {
-		select {}
-	}
 
 	if !runFlags.Silent && spinner != nil && spinnerErr == nil {
 		_ = spinner.Stop()
@@ -130,13 +118,35 @@ func (exec *Exec) Table(runFlags *core.RunFlags) (dao.TableOutput, []error) {
 	return data, errs
 }
 
-// endedBySignal is true for the error of a command that a signal ended.
-func endedBySignal(err error) bool {
-	var exitErr *exec.ExitError
-	return errors.As(err, &exitErr) && exitErr.ExitCode() == -1
+// interrupt tells if mani got a Ctrl-C, after which it exits.
+type interrupt struct {
+	got atomic.Bool
 }
 
-func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataMutex *sync.RWMutex) error {
+// check doesn't return if mani was interrupted, so that no other command is
+// started, and none is counted as failed, until mani has exited. It's called
+// with the error of each command that has ended.
+//
+// Ctrl-C ends the command too, which may be before mani gets the signal: wait
+// for it if a signal ended the command. A command that a signal ended on its
+// own is one that failed, so the wait is short.
+func (intr *interrupt) check(err error) {
+	if !intr.got.Load() && endedBySignal(err) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if intr.got.Load() {
+		select {}
+	}
+}
+
+// endedBySignal is true for the error of a command that a signal ended, or
+// whose shell exited with 130, as it does when Ctrl-C ended what it ran.
+func endedBySignal(err error) bool {
+	var exitErr *exec.ExitError
+	return errors.As(err, &exitErr) && (exitErr.ExitCode() == -1 || exitErr.ExitCode() == 130)
+}
+
+func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataMutex *sync.RWMutex, intr *interrupt) error {
 	client := exec.Clients[rIndex]
 	task := exec.Tasks[rIndex]
 	var wg sync.WaitGroup
@@ -162,6 +172,7 @@ func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataM
 		}
 
 		err := RunTableCmd(args, data, dataMutex, &wg)
+		intr.check(err)
 		if err != nil {
 			if failed == nil {
 				failed = err
@@ -189,6 +200,7 @@ func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataM
 		}
 
 		err := RunTableCmd(args, data, dataMutex, &wg)
+		intr.check(err)
 		if err != nil {
 			if failed == nil {
 				failed = err
