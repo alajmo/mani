@@ -12,6 +12,7 @@
 
 ### Fixes
 
+- `mani sync` with `sync_remotes` keeps a remote whose URL changed in `mani.yaml`, or that has another push URL: it updated the remote and then removed it, and the next sync added it back
 - `mani sync` and `mani init` write a project at the root of the mani directory to `.gitignore` as `/name`, not as `name`: `name` is a pattern without a slash, which git matches at any depth, so a file or directory of that name elsewhere in the repository was ignored too (#166)
 - A repository of an `ado/` source gets no `desc`: Azure DevOps repositories have none, and the description that was written was the one of the project, which every repository in it has
 - `mani project add` and `mani add` of a URL of a self-hosted GitLab match the `host` of a source with its port and base path (`git.example.com:8443`, `git.example.com/gitlab`), and take the repository from what follows them
