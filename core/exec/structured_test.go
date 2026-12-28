@@ -151,7 +151,7 @@ func TestStructuredTTY(t *testing.T) {
 			for _, output := range []string{"json", "yaml"} {
 				var buf bytes.Buffer
 				exec := newTestExec(t, task, "a", "b")
-				err := exec.Structured(false, output, &buf)
+				_, err := exec.Structured(false, output, &buf)
 
 				var ttyErr *core.OutputTTYError
 				if !errors.As(err, &ttyErr) || ttyErr.Output != output {
@@ -165,7 +165,7 @@ func TestStructuredTTY(t *testing.T) {
 			// Nothing is run in a dry run
 			var buf bytes.Buffer
 			exec := newTestExec(t, task, "a")
-			if err := exec.Structured(true, "json", &buf); err != nil {
+			if _, err := exec.Structured(true, "json", &buf); err != nil {
 				t.Errorf("dry run: unexpected error: %v", err)
 			}
 		})
@@ -215,7 +215,7 @@ exit_code: 0
 		exec.Clients[2].Path = filepath.Join(t.TempDir(), "missing")
 
 		var buf bytes.Buffer
-		if err := exec.Structured(false, tt.output, &buf); err != nil {
+		if _, err := exec.Structured(false, tt.output, &buf); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if got := buf.String(); got != tt.want {
@@ -227,7 +227,7 @@ exit_code: 0
 	exec := newTestExec(t, task, "missing")
 	exec.Clients[0].Path = filepath.Join(t.TempDir(), "missing")
 	var buf bytes.Buffer
-	if err := exec.Structured(false, "json", &buf); err != nil {
+	if _, err := exec.Structured(false, "json", &buf); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if got := buf.String(); got != "[]\n" {
@@ -292,7 +292,7 @@ exit_code: 0
 		}
 
 		var buf bytes.Buffer
-		if err := exec.Structured(false, output, &buf); err != nil {
+		if _, err := exec.Structured(false, output, &buf); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if got := buf.String(); got != want {
@@ -313,7 +313,7 @@ func TestStructuredWriteError(t *testing.T) {
 
 	for _, output := range []string{"jsonl", "yaml"} {
 		exec := newTestExec(t, task, "a", "b", "c")
-		err := exec.Structured(false, output, failingWriter{})
+		_, err := exec.Structured(false, output, failingWriter{})
 		if err == nil || !strings.Contains(err.Error(), "no space left on device") {
 			t.Errorf("%s: got error %v, want the write error", output, err)
 		}
@@ -336,7 +336,7 @@ func TestStructured(t *testing.T) {
 	t.Run("json is an array in project order", func(t *testing.T) {
 		var buf bytes.Buffer
 		exec := newTestExec(t, task, "a", "b")
-		if err := exec.Structured(false, "json", &buf); err != nil {
+		if _, err := exec.Structured(false, "json", &buf); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
@@ -371,7 +371,7 @@ func TestStructured(t *testing.T) {
 	t.Run("yaml is one document per project", func(t *testing.T) {
 		var buf bytes.Buffer
 		exec := newTestExec(t, task, "a", "b")
-		if err := exec.Structured(false, "yaml", &buf); err != nil {
+		if _, err := exec.Structured(false, "yaml", &buf); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
@@ -404,7 +404,7 @@ exit_code: 0
 		for i := range exec.Clients {
 			exec.Clients[i].Env = []string{fmt.Sprintf("N=%d", i)}
 		}
-		if err := exec.Structured(false, "json", &buf); err != nil {
+		if _, err := exec.Structured(false, "json", &buf); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
@@ -424,7 +424,7 @@ exit_code: 0
 	t.Run("jsonl is one object per line", func(t *testing.T) {
 		var buf bytes.Buffer
 		exec := newTestExec(t, task, "a", "b")
-		if err := exec.Structured(false, "jsonl", &buf); err != nil {
+		if _, err := exec.Structured(false, "jsonl", &buf); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
@@ -442,7 +442,7 @@ exit_code: 0
 
 		var buf bytes.Buffer
 		exec := newTestExec(t, parallel, "a", "b", "c")
-		if err := exec.Structured(false, "jsonl", &buf); err != nil {
+		if _, err := exec.Structured(false, "jsonl", &buf); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
@@ -471,7 +471,7 @@ exit_code: 0
 
 		var buf bytes.Buffer
 		exec := newTestExec(t, parallel, "a", "b", "c")
-		if err := exec.Structured(false, "yaml", &buf); err != nil {
+		if _, err := exec.Structured(false, "yaml", &buf); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
