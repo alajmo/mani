@@ -120,6 +120,19 @@ func (c *ProjectsNotCloned) Error() string {
 	return msg
 }
 
+// ProjectsFailed are projects whose task failed in `mani run` or `mani exec`:
+// a command ended with an error, that is in the output above it.
+type ProjectsFailed struct {
+	Names []string
+}
+
+func (c *ProjectsFailed) Error() string {
+	if len(c.Names) == 1 {
+		return fmt.Sprintf("task failed in project `%s`", c.Names[0])
+	}
+	return fmt.Sprintf("task failed in projects `%s`", strings.Join(c.Names, "`, `"))
+}
+
 // ProjectsCloneFailed are projects whose clone failed: git, or the clone
 // command of the project, ended with an error, that is in the output above it.
 type ProjectsCloneFailed struct {

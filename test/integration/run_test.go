@@ -213,7 +213,7 @@ func TestRun(t *testing.T) {
 			mani sync
 			mani exec -o json --all --omit-empty-rows 'ls | grep empty'
 			`,
-			WantErr: false,
+			WantErr: true,
 		},
 	}
 
