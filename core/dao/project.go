@@ -738,6 +738,17 @@ func FindVCSystems(rootPath string) ([]Project, error) {
 	return projects, nil
 }
 
+// GitignoreEntry returns the .gitignore pattern for a path relative to the
+// directory of the config. A pattern without a slash matches at any depth, so
+// one that is a single name is anchored to that directory with a leading slash
+func GitignoreEntry(relPath string) string {
+	entry := filepath.ToSlash(relPath)
+	if !strings.Contains(entry, "/") {
+		entry = "/" + entry
+	}
+	return entry
+}
+
 func UpdateProjectsToGitignore(projectNames []string, gitignoreFilename string) (err error) {
 	l := list.New()
 	gitignoreFile, err := os.OpenFile(gitignoreFilename, os.O_RDWR, 0644)

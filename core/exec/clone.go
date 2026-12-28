@@ -440,26 +440,15 @@ func UpdateGitignoreIfExists(config *dao.Config) error {
 				return err
 			}
 
-			// Skip the root project (it is the mani directory itself)
-			if projectPath == config.Dir {
+			// Only a directory in the repo, below the config: not the mani
+			// directory itself, and not one outside of it
+			var relPath string
+			relPath, err = filepath.Rel(config.Dir, projectPath)
+			if err != nil || relPath == "." || relPath == ".." || strings.HasPrefix(relPath, ".."+string(filepath.Separator)) {
 				continue
 			}
-
-			if !strings.HasPrefix(projectPath, config.Dir) {
-				continue
-			}
-
-			if project.Path != "" {
-				var relPath string
-				relPath, err = filepath.Rel(config.Dir, projectPath)
-				if err != nil {
-					return err
-				}
-				// .gitignore always uses forward slashes, also on Windows
-				gitignoreEntries = append(gitignoreEntries, filepath.ToSlash(relPath))
-			} else {
-				gitignoreEntries = append(gitignoreEntries, project.Name)
-			}
+			// .gitignore always uses forward slashes, also on Windows
+			gitignoreEntries = append(gitignoreEntries, dao.GitignoreEntry(relPath))
 
 			// Add worktrees to gitignore as well
 			for _, wt := range project.WorktreeList {
@@ -471,15 +460,11 @@ func UpdateGitignoreIfExists(config *dao.Config) error {
 				}
 
 				// Worktree must be below mani config file to be added to gitignore
-				if !strings.HasPrefix(wtAbsPath, config.Dir) {
-					continue
-				}
-
 				wtRelPath, err := filepath.Rel(config.Dir, wtAbsPath)
-				if err != nil {
+				if err != nil || wtRelPath == "." || wtRelPath == ".." || strings.HasPrefix(wtRelPath, ".."+string(filepath.Separator)) {
 					continue
 				}
-				gitignoreEntries = append(gitignoreEntries, filepath.ToSlash(wtRelPath))
+				gitignoreEntries = append(gitignoreEntries, dao.GitignoreEntry(wtRelPath))
 			}
 		}
 

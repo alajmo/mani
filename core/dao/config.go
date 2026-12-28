@@ -948,7 +948,7 @@ tasks:
 				continue
 			}
 
-			projectNames = append(projectNames, filepath.ToSlash(rel))
+			projectNames = append(projectNames, GitignoreEntry(rel))
 		}
 
 		// Add projects to gitignore file
