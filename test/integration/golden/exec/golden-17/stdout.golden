@@ -1,0 +1,16 @@
+Index: 17
+Name: Should not run the next command when interrupted with table output
+WantErr: false
+Cmd:
+mkdir a b
+printf 'projects:\n  a:\n    path: a\n  b:\n    path: b\n' > mani.yaml
+mani exec --color=false -o table --all 'basename "$PWD" >> ../ran; (sleep 0.02; kill -INT $PPID) > /dev/null 2>&1 & kill -INT $$'
+echo "status $?"
+cat ran
+rm -r a b ran
+
+
+---
+
+status 130
+a

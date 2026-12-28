@@ -1,0 +1,21 @@
+Index: 14
+Name: Should fail when a command fails with table output
+WantErr: true
+Cmd:
+mkdir a b
+printf 'projects:\n  a:\n    path: a\n  b:\n    path: b\n' > mani.yaml
+mani exec --color=false -o table --all 'basename "$PWD"; [ "$(basename "$PWD")" != a ]'
+status=$?
+rm -r a b
+exit $status
+
+
+---
+
+ project | output 
+---------+--------
+ a       | a      
+---------+--------
+ b       | b      
+
+error: task failed in project `a`

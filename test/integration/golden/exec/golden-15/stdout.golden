@@ -1,0 +1,41 @@
+Index: 15
+Name: Should not fail for a project that doesn't exist with ignore-non-existing
+WantErr: false
+Cmd:
+mkdir a
+printf 'projects:\n  a:\n    path: a\n  missing:\n    path: missing\n' > mani.yaml
+for output in stream table json; do
+mani exec --color=false -o $output --all --ignore-non-existing 'basename "$PWD"' || exit 1
+done
+rm -r a
+
+
+---
+
+TASK [output]
+
+a | a
+
+TASK [output]
+
+missing | chdir /home/test/test/tmp/golden/exec/golden-15/missing: no such file or directory
+
+
+ project | output                                                                             
+---------+------------------------------------------------------------------------------------
+ a       | a                                                                                  
+---------+------------------------------------------------------------------------------------
+ missing | chdir /home/test/test/tmp/golden/exec/golden-15/missing: no such file or directory 
+
+[
+  {
+    "project": "a",
+    "tasks": [
+      "output"
+    ],
+    "output": [
+      "a"
+    ],
+    "exit_code": 0
+  }
+]

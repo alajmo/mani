@@ -72,6 +72,74 @@ func TestFailedProjects(t *testing.T) {
 	}
 }
 
+// With ignore_non_existing, a project that doesn't exist is not one that failed,
+// but one that exists and whose command removes its directory is.
+func TestFailedProjectsNonExisting(t *testing.T) {
+	cmd := "cd .. && rm -r gone && exit 1"
+	task := dao.Task{Cmd: cmd, ShellProgram: "sh", CmdArg: []string{"-c", cmd}, SpecData: dao.Spec{IgnoreNonExisting: true, Forks: 1}}
+
+	for _, output := range []string{"stream", "table"} {
+		dir := t.TempDir()
+		gone := filepath.Join(dir, "gone")
+		if err := os.Mkdir(gone, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		projects := []dao.Project{{Name: "gone", Path: gone}, {Name: "missing", Path: filepath.Join(dir, "missing")}}
+		exec := Exec{
+			Projects: projects,
+			Tasks:    []dao.Task{task, task},
+			Config:   dao.Config{Path: filepath.Join(dir, "mani.yaml")},
+		}
+		if err := exec.SetClients(make(chan Client, len(projects)), make(chan error, len(projects))); err != nil {
+			t.Fatal(err)
+		}
+
+		var errs []error
+		if output == "table" {
+			_, errs = exec.Table(&core.RunFlags{Silent: true})
+		} else {
+			errs = exec.TextErrors(false, io.Discard, io.Discard)
+		}
+		if got, want := exec.failedProjects(errs), []string{"gone"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: failed projects %v, want %v", output, got, want)
+		}
+	}
+}
+
+// With ignore_non_existing, a project whose directory the command of another
+// project created is run, and failed if its command did.
+func TestFailedProjectsCreatedDuringRun(t *testing.T) {
+	cmd := "mkdir -p ../created && [ \"$(basename \"$PWD\")\" != created ]"
+	task := dao.Task{Cmd: cmd, ShellProgram: "sh", CmdArg: []string{"-c", cmd}, SpecData: dao.Spec{IgnoreNonExisting: true, Forks: 1}}
+
+	for _, output := range []string{"stream", "table"} {
+		dir := t.TempDir()
+		a := filepath.Join(dir, "a")
+		if err := os.Mkdir(a, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		projects := []dao.Project{{Name: "a", Path: a}, {Name: "created", Path: filepath.Join(dir, "created")}}
+		exec := Exec{
+			Projects: projects,
+			Tasks:    []dao.Task{task, task},
+			Config:   dao.Config{Path: filepath.Join(dir, "mani.yaml")},
+		}
+		if err := exec.SetClients(make(chan Client, len(projects)), make(chan error, len(projects))); err != nil {
+			t.Fatal(err)
+		}
+
+		var errs []error
+		if output == "table" {
+			_, errs = exec.Table(&core.RunFlags{Silent: true})
+		} else {
+			errs = exec.TextErrors(false, io.Discard, io.Discard)
+		}
+		if got, want := exec.failedProjects(errs), []string{"created"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: failed projects %v, want %v", output, got, want)
+		}
+	}
+}
+
 func TestProjectsFailedError(t *testing.T) {
 	var err error = &core.ProjectsFailed{Names: []string{"a"}}
 	if err.Error() != "task failed in project "+bt+"a"+bt {

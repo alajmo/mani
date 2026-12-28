@@ -134,7 +134,80 @@ func TestExec(t *testing.T) {
 			TestCmd: `
 				mani exec --tty --ignore-non-existing -p pinto pwd
 			`,
+			WantErr: false,
+		},
+
+		{
+			TestName:   "Should fail when a command fails with stream output",
+			InputFiles: []string{},
+			TestCmd: `
+				mkdir a b
+				printf 'projects:\n  a:\n    path: a\n  b:\n    path: b\n' > mani.yaml
+				mani exec --color=false -o stream --all 'basename "$PWD"; [ "$(basename "$PWD")" != a ]'
+				status=$?
+				rm -r a b
+				exit $status
+			`,
 			WantErr: true,
+		},
+
+		{
+			TestName:   "Should fail when a command fails with table output",
+			InputFiles: []string{},
+			TestCmd: `
+				mkdir a b
+				printf 'projects:\n  a:\n    path: a\n  b:\n    path: b\n' > mani.yaml
+				mani exec --color=false -o table --all 'basename "$PWD"; [ "$(basename "$PWD")" != a ]'
+				status=$?
+				rm -r a b
+				exit $status
+			`,
+			WantErr: true,
+		},
+
+		{
+			// missing is not a failure in any output, as it is skipped
+			TestName:   "Should not fail for a project that doesn't exist with ignore-non-existing",
+			InputFiles: []string{},
+			TestCmd: `
+				mkdir a
+				printf 'projects:\n  a:\n    path: a\n  missing:\n    path: missing\n' > mani.yaml
+				for output in stream table json; do
+					mani exec --color=false -o $output --all --ignore-non-existing 'basename "$PWD"' || exit 1
+				done
+				rm -r a
+			`,
+			WantErr: false,
+		},
+
+		{
+			// The parent of the command is mani
+			TestName:   "Should exit with 130 when interrupted with table output",
+			InputFiles: []string{},
+			TestCmd: `
+				mkdir a
+				printf 'projects:\n  a:\n    path: a\n' > mani.yaml
+				mani exec --color=false -o table --all 'kill -INT $PPID; sleep 2'
+				echo "status $?"
+				rm -r a
+			`,
+			WantErr: false,
+		},
+
+		{
+			// The command is ended before mani gets the signal, as it may be
+			// with a Ctrl-C, which both get
+			TestName:   "Should not run the next command when interrupted with table output",
+			InputFiles: []string{},
+			TestCmd: `
+				mkdir a b
+				printf 'projects:\n  a:\n    path: a\n  b:\n    path: b\n' > mani.yaml
+				mani exec --color=false -o table --all 'basename "$PWD" >> ../ran; (sleep 0.02; kill -INT $PPID) > /dev/null 2>&1 & kill -INT $$'
+				echo "status $?"
+				cat ran
+				rm -r a b ran
+			`,
+			WantErr: false,
 		},
 	}
 

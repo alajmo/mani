@@ -36,8 +36,8 @@ type TaskResult struct {
 //
 // Nothing but the records is written to the writer (no spinner or headers), so
 // that the output can be parsed.
-// Structured runs the tasks and writes the records. It also returns the names
-// of the projects whose task failed, in project order.
+//
+// It returns the names of the projects whose task failed, in project order.
 func (exec *Exec) Structured(dryRun bool, output string, writer io.Writer) ([]string, error) {
 	spec := exec.Tasks[0].SpecData
 
