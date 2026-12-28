@@ -12,6 +12,8 @@ error: task failed in projects `project-0`, `project-2`
 
 This includes commands that exit non-zero without it being an error, such as `grep` with no matches: add `|| true` to a command whose exit status doesn't matter. A dry run doesn't run any command, so it doesn't fail. A run that is interrupted with Ctrl-C exits with `130`.
 
+A command that runs with `tty` enabled replaces the `mani` process, so the exit status is the one of that command, and it isn't run in the projects after it.
+
 ## Ignoring Task Errors
 
 If you wish to continue task execution even if an error is encountered, use the flag `--ignore-errors` or specify it in the task `spec`. This controls whether the *remaining* commands in a multi-command task run after one of them fails on a given project. `mani` still exits with `1` when they have run.

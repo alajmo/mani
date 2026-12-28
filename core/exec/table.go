@@ -129,21 +129,26 @@ type interrupt struct {
 //
 // Ctrl-C ends the command too, which may be before mani gets the signal: wait
 // for it if a signal ended the command. A command that a signal ended on its
-// own is one that failed, so the wait is short.
+// own is one that failed, so the wait is short. It's shorter for a command that
+// failed otherwise, which may have handled the Ctrl-C, but most often has not.
 func (intr *interrupt) check(err error) {
-	if !intr.got.Load() && endedBySignal(err) {
-		time.Sleep(100 * time.Millisecond)
+	var exitErr *exec.ExitError
+	if !intr.got.Load() && errors.As(err, &exitErr) {
+		if endedBySignal(exitErr) {
+			time.Sleep(100 * time.Millisecond)
+		} else {
+			time.Sleep(3 * time.Millisecond)
+		}
 	}
 	if intr.got.Load() {
 		select {}
 	}
 }
 
-// endedBySignal is true for the error of a command that a signal ended, or
-// whose shell exited with 130, as it does when Ctrl-C ended what it ran.
-func endedBySignal(err error) bool {
-	var exitErr *exec.ExitError
-	return errors.As(err, &exitErr) && (exitErr.ExitCode() == -1 || exitErr.ExitCode() == 130)
+// endedBySignal is true for a command that a signal ended, or whose shell
+// exited with 130, as it does when Ctrl-C ended what it ran.
+func endedBySignal(err *exec.ExitError) bool {
+	return err.ExitCode() == -1 || err.ExitCode() == 130
 }
 
 func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataMutex *sync.RWMutex, intr *interrupt) error {
