@@ -1,10 +1,14 @@
 package dao
 
 import (
+	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/alajmo/mani/core"
 )
 
 func TestEnv_ParseNodeEnv(t *testing.T) {
@@ -59,6 +63,69 @@ func TestEnv_ParseNodeEnv(t *testing.T) {
 				t.Errorf("expected %v, got %v", tt.expected, result)
 			}
 		})
+	}
+}
+
+func TestEnv_EvaluateEnv(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    []string
+		expected []string
+	}{
+		{
+			name:     "plain value",
+			input:    []string{"KEY=value"},
+			expected: []string{"KEY=value"},
+		},
+		{
+			name:     "command",
+			input:    []string{"KEY=$(echo value)"},
+			expected: []string{"KEY=value\n"},
+		},
+		{
+			name:     "stderr of a command is not part of the value",
+			input:    []string{"KEY=$(echo warning >&2; echo value)"},
+			expected: []string{"KEY=value\n"},
+		},
+		{
+			name:     "command that only writes to stderr",
+			input:    []string{"KEY=$(echo warning >&2)"},
+			expected: []string{"KEY="},
+		},
+		{
+			name:     "stderr redirected to stdout",
+			input:    []string{"KEY=$({ echo value >&2; } 2>&1)"},
+			expected: []string{"KEY=value\n"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := EvaluateEnv(tt.input)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !equalStringSlices(result, tt.expected) {
+				t.Errorf("expected %q, got %q", tt.expected, result)
+			}
+		})
+	}
+}
+
+func TestEnv_EvaluateEnvFailure(t *testing.T) {
+	_, err := EvaluateEnv([]string{"KEY=$(echo out; echo reason >&2; exit 3)"})
+
+	var envErr *core.ConfigEnvFailed
+	if !errors.As(err, &envErr) {
+		t.Fatalf("expected a ConfigEnvFailed error, got %v", err)
+	}
+	if envErr.Name != "KEY" {
+		t.Errorf("expected the error to name KEY, got %q", envErr.Name)
+	}
+	for _, want := range []string{"out", "reason"} {
+		if !strings.Contains(envErr.Err, want) {
+			t.Errorf("expected the error to have %q, got %q", want, envErr.Err)
+		}
 	}
 }
 

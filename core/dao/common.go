@@ -1,6 +1,7 @@
 package dao
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -121,9 +122,13 @@ func EvaluateEnv(envList []string) ([]string, error) {
 			if cmdStr, hasSuffix := strings.CutSuffix(val, ")"); hasSuffix {
 				cmd := exec.Command("sh", "-c", cmdStr)
 				cmd.Env = os.Environ()
-				out, err := cmd.CombinedOutput()
+				// As in a shell, the value is stdout alone: a warning on stderr
+				// is not part of it.
+				var stderr bytes.Buffer
+				cmd.Stderr = &stderr
+				out, err := cmd.Output()
 				if err != nil {
-					return envs, &core.ConfigEnvFailed{Name: kv[0], Err: string(out)}
+					return envs, &core.ConfigEnvFailed{Name: kv[0], Err: string(out) + stderr.String()}
 				}
 
 				envs = append(envs, fmt.Sprintf("%v=%v", kv[0], string(out)))
