@@ -7,8 +7,10 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/theckman/yacspin"
@@ -35,10 +37,12 @@ func (exec *Exec) Table(runFlags *core.RunFlags) (dao.TableOutput, []error) {
 	}()
 
 	// In-case user interrupts, make sure spinner is stopped
+	var interrupted atomic.Bool
 	go func() {
 		sigchan := make(chan os.Signal, 1)
 		signal.Notify(sigchan, os.Interrupt)
 		<-sigchan
+		interrupted.Store(true)
 
 		if !runFlags.Silent && spinner != nil && spinnerErr == nil {
 			_ = spinner.Stop()
@@ -108,11 +112,28 @@ func (exec *Exec) Table(runFlags *core.RunFlags) (dao.TableOutput, []error) {
 	}
 	wg.Wait()
 
+	// Ctrl-C ends the commands too, and the run may be done before mani has
+	// got the signal itself, or has exited above: wait for that, or it would be
+	// a run whose commands failed. A command that a signal ended on its own is
+	// one that failed, so the wait for the signal is short.
+	if !interrupted.Load() && slices.ContainsFunc(errs, endedBySignal) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if interrupted.Load() {
+		select {}
+	}
+
 	if !runFlags.Silent && spinner != nil && spinnerErr == nil {
 		_ = spinner.Stop()
 	}
 
 	return data, errs
+}
+
+// endedBySignal is true for the error of a command that a signal ended.
+func endedBySignal(err error) bool {
+	var exitErr *exec.ExitError
+	return errors.As(err, &exitErr) && exitErr.ExitCode() == -1
 }
 
 func (exec *Exec) TableWork(rIndex int, dryRun bool, data dao.TableOutput, dataMutex *sync.RWMutex) error {
