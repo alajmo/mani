@@ -97,6 +97,19 @@ func mkRepo(t *testing.T, dir string, gitFile bool) {
 	}
 }
 
+// orphans calls findOrphanedProjects, which must search a directory
+func orphans(t *testing.T, configDir string, projects []dao.Project) []string {
+	t.Helper()
+	got, searched, err := findOrphanedProjects(configDir, projects)
+	if err != nil {
+		t.Fatalf("findOrphanedProjects: %v", err)
+	}
+	if !searched {
+		t.Fatal("findOrphanedProjects searched no directory")
+	}
+	return got
+}
+
 func TestFindOrphanedProjects(t *testing.T) {
 	configDir := t.TempDir()
 
@@ -109,10 +122,16 @@ func TestFindOrphanedProjects(t *testing.T) {
 	mkRepo(t, filepath.Join(configDir, "group", "nested-orphan"), false)
 	mkRepo(t, filepath.Join(configDir, "active-wt"), true)
 
-	// Kept: deeper than any project, a worktree or submodule (.git file), or in a hidden directory
+	// Kept: in a directory that holds no project, a worktree or submodule
+	// (.git file), hidden, or a symlink
 	mkRepo(t, filepath.Join(configDir, "group", "deeper", "deep-repo"), false)
+	mkRepo(t, filepath.Join(configDir, "io", "input", "repo-to-analyse"), false)
 	mkRepo(t, filepath.Join(configDir, "other-worktree"), true)
+	mkRepo(t, filepath.Join(configDir, ".hidden-repo"), false)
 	mkRepo(t, filepath.Join(configDir, ".cache", "repo"), false)
+	if err := os.Symlink(filepath.Join(configDir, "orphan"), filepath.Join(configDir, "link")); err != nil {
+		t.Fatal(err)
+	}
 
 	// A repository inside a project (submodule, vendored checkout) is the project's business
 	mkRepo(t, filepath.Join(configDir, "active", "vendor", "lib"), false)
@@ -128,16 +147,11 @@ func TestFindOrphanedProjects(t *testing.T) {
 		{Name: "not-cloned", Path: filepath.Join(configDir, "group", "not-cloned")},
 	}
 
-	got, err := findOrphanedProjects(configDir, projects)
-	if err != nil {
-		t.Fatalf("findOrphanedProjects: %v", err)
-	}
-
 	want := []string{
 		filepath.Join("group", "nested-orphan"),
 		"orphan",
 	}
-	if !reflect.DeepEqual(got, want) {
+	if got := orphans(t, configDir, projects); !reflect.DeepEqual(got, want) {
 		t.Errorf("orphans:\n got  %v\n want %v", got, want)
 	}
 }
@@ -154,29 +168,41 @@ func TestFindOrphanedProjectsRelativeAndDefaultPaths(t *testing.T) {
 		{Name: "x", Path: "sub/by-path", WorktreeList: []dao.Worktree{{Path: filepath.Join(configDir, "sub", "by-path-wt")}}},
 	}
 
-	got, err := findOrphanedProjects(configDir, projects)
-	if err != nil {
-		t.Fatalf("findOrphanedProjects: %v", err)
-	}
 	want := []string{filepath.Join("sub", "orphan")}
-	if !reflect.DeepEqual(got, want) {
+	if got := orphans(t, configDir, projects); !reflect.DeepEqual(got, want) {
+		t.Errorf("orphans:\n got  %v\n want %v", got, want)
+	}
+}
+
+// The path of a project of the config is already resolved: a $ in it is not
+// expanded again
+func TestFindOrphanedProjectsDollarInPath(t *testing.T) {
+	configDir := t.TempDir()
+	mkRepo(t, filepath.Join(configDir, "price$list"), false)
+	mkRepo(t, filepath.Join(configDir, "price"), false)
+
+	projects := []dao.Project{{Name: "price$list", Path: filepath.Join(configDir, "price$list")}}
+
+	if got, want := orphans(t, configDir, projects), []string{"price"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("orphans:\n got  %v\n want %v", got, want)
 	}
 }
 
 func TestFindOrphanedProjectsKeepsRepositoriesHoldingProjects(t *testing.T) {
 	configDir := t.TempDir()
+	mkRepo(t, filepath.Join(configDir, "top"), false)
 	mkRepo(t, filepath.Join(configDir, "platform"), false)
 	mkRepo(t, filepath.Join(configDir, "platform", "plugins", "active"), false)
+	mkRepo(t, filepath.Join(configDir, "platform", "plugins", "old"), false)
 	mkRepo(t, filepath.Join(configDir, "orphan"), false)
 
-	projects := []dao.Project{{Name: "active", Path: filepath.Join(configDir, "platform", "plugins", "active")}}
-
-	got, err := findOrphanedProjects(configDir, projects)
-	if err != nil {
-		t.Fatalf("findOrphanedProjects: %v", err)
+	projects := []dao.Project{
+		{Name: "top", Path: filepath.Join(configDir, "top")},
+		{Name: "active", Path: filepath.Join(configDir, "platform", "plugins", "active")},
 	}
-	if want := []string{"orphan"}; !reflect.DeepEqual(got, want) {
+
+	want := []string{"orphan", filepath.Join("platform", "plugins", "old")}
+	if got := orphans(t, configDir, projects); !reflect.DeepEqual(got, want) {
 		t.Errorf("orphans:\n got  %v\n want %v", got, want)
 	}
 }
@@ -198,13 +224,32 @@ func TestFindOrphanedProjectsThroughSymlinks(t *testing.T) {
 
 	// Config directory and project paths may each be reached through the symlink or not
 	for _, configDir := range []string{realDir, alias} {
-		got, err := findOrphanedProjects(configDir, projects)
-		if err != nil {
-			t.Fatalf("findOrphanedProjects(%s): %v", configDir, err)
-		}
-		if want := []string{"orphan"}; !reflect.DeepEqual(got, want) {
+		if got, want := orphans(t, configDir, projects), []string{"orphan"}; !reflect.DeepEqual(got, want) {
 			t.Errorf("config dir %s, orphans:\n got  %v\n want %v", configDir, got, want)
 		}
+	}
+}
+
+// A project whose path reaches the config directory through a symlink from
+// outside of it (path: ~/code/api, with ~/code -> <config dir>/repos)
+func TestFindOrphanedProjectsSymlinkFromOutside(t *testing.T) {
+	configDir := t.TempDir()
+	mkRepo(t, filepath.Join(configDir, "repos", "web"), false)
+	mkRepo(t, filepath.Join(configDir, "repos", "api"), false)
+	mkRepo(t, filepath.Join(configDir, "repos", "old"), false)
+	code := filepath.Join(t.TempDir(), "code")
+	if err := os.Symlink(filepath.Join(configDir, "repos"), code); err != nil {
+		t.Fatal(err)
+	}
+
+	projects := []dao.Project{
+		{Name: "web", Path: filepath.Join(configDir, "repos", "web")},
+		{Name: "api", Path: filepath.Join(code, "api")},
+	}
+
+	want := []string{filepath.Join("repos", "old")}
+	if got := orphans(t, configDir, projects); !reflect.DeepEqual(got, want) {
+		t.Errorf("orphans:\n got  %v\n want %v", got, want)
 	}
 }
 
@@ -217,11 +262,7 @@ func TestFindOrphanedProjectsLetterCase(t *testing.T) {
 
 	projects := []dao.Project{{Name: "repo", Path: filepath.Join(configDir, "Group", "Repo")}}
 
-	got, err := findOrphanedProjects(configDir, projects)
-	if err != nil {
-		t.Fatalf("findOrphanedProjects: %v", err)
-	}
-	if len(got) != 0 {
+	if got := orphans(t, configDir, projects); len(got) != 0 {
 		t.Errorf("a project configured with different letter case was reported as orphaned: %v", got)
 	}
 }
@@ -232,19 +273,79 @@ func TestFindOrphanedProjectsWithoutProjectsBelowConfigDir(t *testing.T) {
 
 	projects := []dao.Project{{Name: "elsewhere", Path: filepath.Join(t.TempDir(), "elsewhere")}}
 
-	got, err := findOrphanedProjects(configDir, projects)
+	got, searched, err := findOrphanedProjects(configDir, projects)
 	if err != nil {
 		t.Fatalf("findOrphanedProjects: %v", err)
 	}
-	if len(got) != 0 {
-		t.Errorf("expected no orphans when no project lives below the config directory, got %v", got)
+	if searched || len(got) != 0 {
+		t.Errorf("expected no directory searched when no project lives below the config directory, got searched %v, %v", searched, got)
 	}
 }
 
 func TestFindOrphanedProjectsMissingConfigDir(t *testing.T) {
-	_, err := findOrphanedProjects(filepath.Join(t.TempDir(), "missing"), nil)
+	_, _, err := findOrphanedProjects(filepath.Join(t.TempDir(), "missing"), nil)
 	if err == nil {
 		t.Fatal("expected an error for a missing config directory")
+	}
+}
+
+// A clone is only removed when nothing in it would be lost
+func TestLocalWork(t *testing.T) {
+	ws := t.TempDir()
+	repo := func(name string) string {
+		dir := filepath.Join(ws, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	remote := repo("remote.git")
+	git(t, remote, "init", "-q", "--bare")
+	seed := repo("seed")
+	git(t, seed, "init", "-q")
+	git(t, seed, "commit", "-q", "--allow-empty", "-m", "x")
+	git(t, seed, "push", "-q", remote, "main")
+
+	pushed := filepath.Join(ws, "pushed")
+	git(t, ws, "clone", "-q", remote, pushed)
+
+	empty := repo("empty")
+	git(t, empty, "init", "-q")
+
+	changed := filepath.Join(ws, "changed")
+	git(t, ws, "clone", "-q", remote, changed)
+	if err := os.WriteFile(filepath.Join(changed, "notes.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	stashed := filepath.Join(ws, "stashed")
+	git(t, ws, "clone", "-q", remote, stashed)
+	if err := os.WriteFile(filepath.Join(stashed, "notes.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, stashed, "stash", "-q", "-u")
+
+	unpushed := filepath.Join(ws, "unpushed")
+	git(t, ws, "clone", "-q", remote, unpushed)
+	git(t, unpushed, "commit", "-q", "--allow-empty", "-m", "local")
+
+	withWorktree := filepath.Join(ws, "with-worktree")
+	git(t, ws, "clone", "-q", remote, withWorktree)
+	git(t, withWorktree, "worktree", "add", "-q", "-b", "wt", filepath.Join(ws, "wt"), "origin/main")
+
+	for path, want := range map[string]string{
+		pushed:       "",
+		empty:        "",
+		changed:      "it has uncommitted changes",
+		stashed:      "it has stashes",
+		unpushed:     "it has commits on no remote",
+		withWorktree: "it has linked worktrees",
+		repo("none"): "it can't be checked for local work",
+	} {
+		if got := localWork(path); got != want {
+			t.Errorf("%s: localWork = %q, want %q", filepath.Base(path), got, want)
+		}
 	}
 }
 
@@ -258,10 +359,12 @@ func TestRemoveOrphanedProjectsKeepsEverythingWithoutTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stdin.Close()
 	oldStdin := os.Stdin
 	os.Stdin = stdin
-	defer func() { os.Stdin = oldStdin }()
+	t.Cleanup(func() {
+		os.Stdin = oldStdin
+		_ = stdin.Close()
+	})
 
 	config := &dao.Config{
 		Path:        filepath.Join(configDir, "mani.yaml"),

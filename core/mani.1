@@ -1,4 +1,4 @@
-.TH "MANI" "1" "2026 December 20" "v0.36.0" "Mani Manual" "mani"
+.TH "MANI" "1" "2026 December 28" "v0.36.0" "Mani Manual" "mani"
 .SH NAME
 mani - repositories manager and task runner
 
@@ -441,6 +441,9 @@ clone projects in parallel
 .TP
 \fB-d, --paths=[]\fR
 clone projects by path
+.TP
+\fB--remove-orphaned[=false]\fR
+remove project directories that are no longer in the mani configuration
 .TP
 \fB-w, --remove-orphaned-worktrees[=false]\fR
 remove git worktrees not in config
@@ -946,6 +949,15 @@ Below is a config file detailing all of the available options and their defaults
  # with --auto-discovery=false). Submodules, and worktrees of another repository,
  # are not discovered.
  auto_discovery: true
+
+ # Determines whether 'mani sync' removes orphaned project directories
+ # When true, sync lists the git clones that are no longer defined in the mani
+ # configuration, in the directories below the config directory that hold a
+ # project, and removes them after asking for confirmation. A clone with local
+ # work (changes, stashes, commits on no remote, linked worktrees) is listed but
+ # kept, and without an interactive terminal nothing is removed. Hidden
+ # directories, worktrees, and repositories that hold a project are left alone
+ remove_orphaned: false
 
  # The tags that a project gets from its repository, and whether it gets its
  # description. They are what 'mani project add' fetches, and the ones of a source

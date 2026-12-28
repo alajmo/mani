@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -121,7 +123,22 @@ func runSync(
 	syncFlags core.SyncFlags,
 	setSyncFlags core.SetSyncFlags,
 ) {
-	core.CheckIfError(syncProjects(config, args, projectFlags, syncFlags, setSyncFlags))
+	err := syncProjects(config, args, projectFlags, syncFlags, setSyncFlags)
+
+	// Orphaned projects are only removed by the sync command, not by the
+	// commands that sync a project they add
+	if setSyncFlags.RemoveOrphaned {
+		config.RemoveOrphaned = &syncFlags.RemoveOrphaned
+	}
+	if !syncFlags.Status && *config.RemoveOrphaned {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Skipping the removal of orphaned project directories: some projects aren't cloned")
+		} else {
+			core.CheckIfError(exec.RemoveOrphanedProjects(config))
+		}
+	}
+
+	core.CheckIfError(err)
 }
 
 // syncProjects syncs the projects, and prints their status. It returns the error
@@ -160,10 +177,6 @@ func syncProjects(
 			config.SyncGitignore = &syncFlags.SyncGitignore
 		}
 
-		if setSyncFlags.RemoveOrphaned {
-			config.RemoveOrphaned = &syncFlags.RemoveOrphaned
-		}
-
 		if *config.SyncGitignore {
 			err := exec.UpdateGitignoreIfExists(config)
 			core.CheckIfError(err)
@@ -176,12 +189,6 @@ func syncProjects(
 		var cloneFailed *core.ProjectsCloneFailed
 		if !errors.As(cloneErr, &notCloned) && !errors.As(cloneErr, &cloneFailed) {
 			core.CheckIfError(cloneErr)
-		}
-
-		// Handle orphaned project removal, only when every project is cloned
-		if cloneErr == nil && *config.RemoveOrphaned {
-			err = exec.RemoveOrphanedProjects(config)
-			core.CheckIfError(err)
 		}
 	}
 

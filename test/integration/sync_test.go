@@ -62,10 +62,20 @@ func TestSync(t *testing.T) {
 		},
 
 		{
-			TestName:   "Should sync with remove-orphaned flag (no orphaned projects)",
-			InputFiles: []string{"mani-advanced/mani.yaml", "mani-advanced/.gitignore"},
+			// remove_orphaned in the config lists the clone that is no longer
+			// a project, and keeps it without a terminal to confirm on.
+			// --remove-orphaned=false overrides the config.
+			TestName:   "Should list orphaned projects without removing them",
+			InputFiles: []string{},
 			TestCmd: `
-			mani sync --remove-orphaned
+			git init -q kept && git init -q orphan;
+			printf 'remove_orphaned: true\nprojects:\n  kept:\n    path: kept\n' > mani.yaml;
+			mani sync --color=false;
+			mani sync --remove-orphaned=false --color=false;
+			status=$?;
+			ls;
+			rm -rf kept orphan;
+			exit $status
 			`,
 			WantErr: false,
 		},
