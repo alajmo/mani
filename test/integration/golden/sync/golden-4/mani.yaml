@@ -1,0 +1,4 @@
+remove_orphaned: true
+projects:
+  kept:
+    path: kept

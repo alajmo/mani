@@ -1,0 +1,37 @@
+Index: 4
+Name: Should list orphaned projects without removing them
+WantErr: false
+Cmd:
+git init -q kept && git init -q orphan;
+printf 'remove_orphaned: true\nprojects:\n  kept:\n    path: kept\n' > mani.yaml;
+mani sync --color=false;
+mani sync --remove-orphaned=false --color=false;
+status=$?;
+ls;
+rm -rf kept orphan;
+exit $status
+
+
+---
+No projects to clone
+
+ Project | Synced 
+---------+--------
+ kept    | ✓      
+
+
+⚠ Found 1 orphaned project directory:
+
+  ✗ orphan
+
+⚠ These directories contain git repositories that are no longer defined in your mani.yaml configuration.
+Skipping removal: confirming it needs an interactive terminal.
+No projects to clone
+
+ Project | Synced 
+---------+--------
+ kept    | ✓      
+
+kept
+mani.yaml
+orphan

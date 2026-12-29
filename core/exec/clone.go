@@ -1,8 +1,10 @@
 package exec
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"github.com/alajmo/mani/core/dao"
 	"github.com/alajmo/mani/core/print"
 	"github.com/gookit/color"
+	"golang.org/x/term"
 )
 
 func getRemotes(project dao.Project) (map[string]string, error) {
@@ -585,4 +588,274 @@ func PrintProjectInit(projects []dao.Project) {
 	fmt.Println("\nFollowing projects were added to mani.yaml")
 	fmt.Println()
 	print.PrintTable(data.Rows, options, data.Headers, []string{}, os.Stdout)
+}
+
+// orphanedProject is a git clone that is no longer a project or worktree of the
+// configuration. A clone with local work is never removed: kept says why.
+type orphanedProject struct {
+	relPath string
+	path    string
+	kept    string
+}
+
+// RemoveOrphanedProjects lists the git clones that are left in the directories
+// that hold the projects of the configuration, but are no longer projects or
+// worktrees of it, and removes them after asking for confirmation. A clone with
+// local work (changes, stashes, commits on no remote, linked worktrees) is
+// listed but never removed, and nothing is removed without a terminal to ask on.
+func RemoveOrphanedProjects(config *dao.Config) error {
+	orphanedPaths, searched, err := findOrphanedProjects(config.Dir, config.ProjectList)
+	if err != nil {
+		return err
+	}
+
+	if !searched {
+		fmt.Println("No project lives below the config directory: there are no orphaned project directories to look for.")
+		return nil
+	}
+
+	if len(orphanedPaths) == 0 {
+		fmt.Println("No orphaned project directories found.")
+		return nil
+	}
+
+	orphans := make([]orphanedProject, len(orphanedPaths))
+	var removable []orphanedProject
+	for i, relPath := range orphanedPaths {
+		path := filepath.Join(config.Dir, relPath)
+		orphans[i] = orphanedProject{relPath: relPath, path: path, kept: localWork(path)}
+		if orphans[i].kept == "" {
+			removable = append(removable, orphans[i])
+		}
+	}
+
+	fmt.Printf("\n%s Found %d orphaned project %s:\n\n",
+		color.FgYellow.Sprint("⚠"), len(orphans), pluralizeDirectory(len(orphans)))
+	for _, orphan := range orphans {
+		if orphan.kept != "" {
+			fmt.Printf("  %s %s (kept: %s)\n", color.FgYellow.Sprint("-"), orphan.relPath, orphan.kept)
+		} else {
+			fmt.Printf("  %s %s\n", color.FgRed.Sprint("✗"), orphan.relPath)
+		}
+	}
+
+	fmt.Printf("\n%s These directories contain git repositories that are no longer defined in your mani.yaml configuration.\n",
+		color.FgYellow.Sprint("⚠"))
+
+	if len(removable) == 0 {
+		fmt.Println("None of them is removed: they hold local work. Remove them by hand once it is saved.")
+		return nil
+	}
+
+	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+		fmt.Println("Skipping removal: confirming it needs an interactive terminal.")
+		return nil
+	}
+
+	fmt.Printf("%s This action will permanently delete the %d %s marked with %s and all their contents.\n",
+		color.FgRed.Sprint("!"), len(removable), pluralizeDirectory(len(removable)), color.FgRed.Sprint("✗"))
+	fmt.Print("\nAre you sure you want to delete these directories? [y/N]: ")
+	response, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("failed to read user input: %w", err)
+	}
+
+	response = strings.TrimSpace(strings.ToLower(response))
+	if response != "y" && response != "yes" {
+		fmt.Println("Operation cancelled.")
+		return nil
+	}
+
+	fmt.Println("\nRemoving orphaned project directories...")
+	for _, orphan := range removable {
+		fmt.Printf("Removing %s... ", orphan.relPath)
+		err = os.RemoveAll(orphan.path)
+		if err != nil {
+			fmt.Printf("%s (error: %s)\n", color.FgRed.Sprint("failed"), err)
+			return fmt.Errorf("failed to remove directory %s: %w", orphan.path, err)
+		}
+		fmt.Printf("%s\n", color.FgGreen.Sprint("done"))
+	}
+
+	fmt.Printf("\n%s Successfully removed %d orphaned project %s.\n",
+		color.FgGreen.Sprint("✓"), len(removable), pluralizeDirectory(len(removable)))
+
+	return nil
+}
+
+// localWork says what in the clone at path would be lost by removing it, or ""
+// when nothing would: linked worktrees, uncommitted or untracked changes,
+// stashes, and commits that are on no remote. A clone that can't be checked is
+// kept as well.
+func localWork(path string) string {
+	if entries, err := os.ReadDir(filepath.Join(path, ".git", "worktrees")); err == nil && len(entries) > 0 {
+		return "it has linked worktrees"
+	}
+
+	checks := []struct {
+		args   []string
+		reason string
+	}{
+		{[]string{"status", "--porcelain"}, "it has uncommitted changes"},
+		{[]string{"stash", "list"}, "it has stashes"},
+		{[]string{"log", "--branches", "--not", "--remotes", "--oneline", "-1"}, "it has commits on no remote"},
+	}
+	for _, check := range checks {
+		cmd := exec.Command("git", append([]string{"-C", path}, check.args...)...)
+		output, err := cmd.Output()
+		if err != nil {
+			return "it can't be checked for local work"
+		}
+		if len(strings.TrimSpace(string(output))) > 0 {
+			return check.reason
+		}
+	}
+
+	return ""
+}
+
+// findOrphanedProjects returns the git clones, relative to configDir, that are
+// in a directory below configDir holding a project or worktree of the
+// configuration, and that neither are nor contain a project or worktree.
+// searched is false when no project or worktree lives below configDir.
+//
+// Only the directories that hold a project are searched, so a repository cloned
+// elsewhere (in a directory of notes, in another workspace) is never reported.
+// Hidden directories, symlinks and directories with a .git file (worktrees and
+// submodules, whose removal is left to git and to remove_orphaned_worktrees) are
+// never reported.
+//
+// Paths are compared by their physical directory, and directories by file
+// identity, so a project configured through a symlink, or with different letter
+// case on case-insensitive file systems, is never mistaken for an orphan.
+func findOrphanedProjects(configDir string, projects []dao.Project) ([]string, bool, error) {
+	root, err := filepath.EvalSymlinks(configDir)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to read config directory: %w", err)
+	}
+
+	// The project and worktree directories below the config directory, the
+	// directories between them and it, and the directories that hold them
+	var kept []os.FileInfo
+	var searchDirs []string
+	var searchInfos []os.FileInfo
+	keep := func(path string) {
+		path = physicalPath(path)
+		rel, err := filepath.Rel(root, path)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return // Not below the config directory
+		}
+
+		for dir := path; dir != root; dir = filepath.Dir(dir) {
+			if info, err := os.Stat(dir); err == nil {
+				kept = append(kept, info)
+			}
+		}
+
+		parent := filepath.Dir(path)
+		info, err := os.Stat(parent)
+		if err != nil {
+			return
+		}
+		for _, searched := range searchInfos {
+			if os.SameFile(info, searched) {
+				return
+			}
+		}
+		searchDirs = append(searchDirs, parent)
+		searchInfos = append(searchInfos, info)
+	}
+
+	for _, project := range projects {
+		// The path of a project of the config is already absolute: resolving it
+		// again would expand a $ in it
+		projectPath := project.Path
+		if !filepath.IsAbs(projectPath) {
+			projectPath, err = core.GetAbsolutePath(configDir, project.Path, project.Name)
+			if err != nil {
+				return nil, false, err
+			}
+		}
+		keep(projectPath)
+
+		for _, wt := range project.WorktreeList {
+			if filepath.IsAbs(wt.Path) {
+				keep(wt.Path)
+			} else {
+				keep(filepath.Join(projectPath, wt.Path))
+			}
+		}
+	}
+
+	if len(searchDirs) == 0 {
+		return nil, false, nil
+	}
+
+	isKept := func(info os.FileInfo) bool {
+		for _, k := range kept {
+			if os.SameFile(info, k) {
+				return true
+			}
+		}
+		return false
+	}
+
+	var orphanedPaths []string
+	for _, dir := range searchDirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue // Skip directories we can't read rather than aborting the sync
+		}
+
+		for _, entry := range entries {
+			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
+
+			path := filepath.Join(dir, entry.Name())
+			gitInfo, err := os.Lstat(filepath.Join(path, ".git"))
+			if err != nil || !gitInfo.IsDir() {
+				continue
+			}
+
+			info, err := entry.Info()
+			if err != nil || isKept(info) {
+				continue
+			}
+
+			relPath, err := filepath.Rel(root, path)
+			if err != nil {
+				return nil, false, err
+			}
+			orphanedPaths = append(orphanedPaths, relPath)
+		}
+	}
+	slices.Sort(orphanedPaths)
+
+	return orphanedPaths, true, nil
+}
+
+// physicalPath resolves the symlinks of path, which may not exist yet: those of
+// its deepest existing directory, with the rest of path joined to it.
+func physicalPath(path string) string {
+	path = filepath.Clean(path)
+	var tail []string
+	for {
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			return filepath.Join(append([]string{resolved}, tail...)...)
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return filepath.Join(append([]string{path}, tail...)...)
+		}
+		tail = append([]string{filepath.Base(path)}, tail...)
+		path = parent
+	}
+}
+
+func pluralizeDirectory(count int) string {
+	if count == 1 {
+		return "directory"
+	}
+	return "directories"
 }
